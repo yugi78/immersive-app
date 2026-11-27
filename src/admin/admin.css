@@ -1898,3 +1898,275 @@ select.bo-input {
 .bo-range2 input[type='range']::-moz-range-track {
   background: none;
 }
+
+/* ---- Onglet Interface : sous-onglets par écran ---- */
+.bo-itab {
+  display: grid;
+  gap: 12px;
+}
+.bo-itab__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bo-itab__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--bo-line);
+  border-radius: 999px;
+  background: var(--bo-surface);
+  color: var(--bo-ink, #1d1b18);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.bo-itab__tab:hover:not(:disabled) {
+  border-color: var(--bo-line-strong);
+}
+.bo-itab__tab.is-on {
+  border-color: var(--bo-accent);
+  background: var(--bo-accent-soft);
+  color: var(--bo-accent-ink);
+  font-weight: 600;
+}
+.bo-itab__tab.is-styles:not(.is-on) {
+  background: var(--bo-soft);
+}
+.bo-itab__tab:disabled {
+  border-style: dashed;
+  color: var(--bo-faint);
+  cursor: default;
+}
+.bo-itab__hint {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--bo-muted);
+}
+
+/* ---- Mise en évidence (sélection dans l'aperçu → réglage) ---- */
+@keyframes bo-flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px var(--bo-accent), 0 0 18px rgb(59 91 255 / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent, 0 0 0 transparent;
+  }
+}
+.bo-flash {
+  border-radius: var(--bo-radius);
+  animation: bo-flash 1.1s ease-out;
+}
+@keyframes bo-flash-ui {
+  0%,
+  60% {
+    outline-color: #3b5bff;
+    box-shadow: 0 0 0 6px rgb(59 91 255 / 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.bo-preview .bo-flash-ui {
+  outline: 3px solid #3b5bff !important;
+  outline-offset: 3px;
+  animation: bo-flash-ui 1.1s ease-out;
+}
+
+/* ---- Éléments d'un écran ---- */
+.bo-ds__elrow .bo-step__title b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bo-ds__changed {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bo-accent);
+}
+.bo-ds__el {
+  display: grid;
+  gap: 10px;
+}
+.bo-ds__cmpbox {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--bo-line-strong);
+  border-radius: 10px;
+  background: var(--bo-soft);
+}
+.bo-cut__row--top {
+  align-items: start;
+}
+.bo-cut__row--top > span:first-child {
+  padding-top: 6px;
+}
+.bo-ds__offset {
+  display: grid;
+  gap: 4px;
+}
+.bo-ds__offset .bo-ds__row {
+  grid-template-columns: auto auto auto auto;
+  justify-content: start;
+}
+.bo-ds__offlabel {
+  font-size: 12px;
+  color: var(--bo-muted);
+}
+.bo-ds__fontprev {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--bo-line);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.bo-ds__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.bo-error {
+  color: var(--bo-danger) !important;
+}
+
+/* ---- Icônes ---- */
+.bo-iconpick {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.bo-iconpick__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bo-iconpick__now {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #111;
+  color: #fff;
+}
+.bo-iconpick__now:empty::after {
+  content: '—';
+  font-size: 12px;
+}
+.bo-iconpick__now svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.bo-iconpick__label {
+  font-size: 12px;
+  color: var(--bo-muted);
+  margin-right: auto;
+}
+.bo-icons {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--bo-line);
+  border-radius: 10px;
+  background: var(--bo-surface);
+}
+.bo-icons__bar {
+  display: flex;
+  gap: 6px;
+}
+.bo-icons__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.bo-icons__item {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--bo-soft);
+  color: #1d1b18;
+  cursor: pointer;
+}
+.bo-icons__item:hover {
+  border-color: var(--bo-accent);
+  background: var(--bo-accent-soft);
+}
+.bo-icons__item svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---- Poignées 2D dans l'aperçu ---- */
+.bo-gizmo {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.bo-gizmo__box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid #3b5bff;
+  border-radius: 4px;
+  background: rgb(59 91 255 / 0.06);
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+.bo-gizmo__box:not(.is-main) {
+  border-style: dashed;
+}
+.bo-gizmo__tag {
+  position: absolute;
+  left: -1.5px;
+  bottom: calc(100% + 6px);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #3b5bff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bo-gizmo__h {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #3b5bff;
+  border-radius: 2px;
+  background: #fff;
+}
+.bo-gizmo__h--tl {
+  left: -5px;
+  top: -5px;
+}
+.bo-gizmo__h--tr {
+  right: -5px;
+  top: -5px;
+}
+.bo-gizmo__h--bl {
+  left: -5px;
+  bottom: -5px;
+}
+.bo-gizmo__h--br {
+  right: -5px;
+  bottom: -5px;
+}

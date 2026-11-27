@@ -346,19 +346,45 @@ const refId = (v: unknown, n: string) => str(v ?? '', n, /^[\w-]{0,40}$/);
 OBJECT_KEYS.design = {
   colors: (v, n) => idList(v, n, 32, (q, p) => ({ value: str(q.value, `${p}.value`, /^#[0-9a-f]{6}$/i) })),
   radii: (v, n) => idList(v, n, 32, (q, p) => ({ value: Math.min(positive(q.value, `${p}.value`), 999) })),
+  fonts: (v, n) =>
+    idList(v, n, 16, (q, p) => ({
+      family: str(q.family, `${p}.family`, /^[\w À-ÿ-]{1,60}$/),
+      // Fichier du site (media du projet) ou adresse https ; '' : police fournie avec l'application.
+      src: str(q.src ?? '', `${p}.src`, /^((\/|https:\/\/)[\w\-./%:]{1,300})?$/),
+    })),
+  font: (v, n) => refId(v, n),
   components: (v, n) =>
     idMap(v, n, 64, (q, p) => ({
       name: str(q.name ?? '', `${p}.name`),
-      kind: str(q.kind, `${p}.kind`, /^(button|panel|thumb)$/),
+      kind: str(q.kind, `${p}.kind`, /^(button|panel|thumb|text|point)$/),
       bg: refId(q.bg, `${p}.bg`),
       fg: refId(q.fg, `${p}.fg`),
       radius: refId(q.radius, `${p}.radius`),
+      ...(q.font ? { font: refId(q.font, `${p}.font`) } : {}),
     })),
   elements: (v, n) =>
-    idMap(v, n, 64, (q, p) => ({
-      ...(q.component != null ? { component: refId(q.component, `${p}.component`) } : {}),
-      ...(q.label != null ? { label: str(q.label, `${p}.label`) } : {}),
-    })),
+    idMap(v, n, 64, (q, p) => {
+      const off = (x: unknown, m: string): [number, number] | undefined => {
+        if (x == null) return undefined;
+        if (!Array.isArray(x) || x.length !== 2) throw new Error(`${m} doit être [x, y]`);
+        return [Math.max(-4000, Math.min(4000, Math.round(num(x[0], `${m}[0]`)))), Math.max(-4000, Math.min(4000, Math.round(num(x[1], `${m}[1]`))))];
+      };
+      const o = (q.offset ?? null) as Record<string, unknown> | null;
+      const desktop = o ? off(o.desktop, `${p}.offset.desktop`) : undefined;
+      const mobile = o ? off(o.mobile, `${p}.offset.mobile`) : undefined;
+      let icon: string | undefined;
+      if (q.icon != null && q.icon !== '') {
+        icon = str(q.icon, `${p}.icon`);
+        // SVG seul, sans script ni gestionnaire d'évènement (le site l'insère tel quel, nettoyé).
+        if (icon.length > 20000 || !/^\s*<svg[\s>]/i.test(icon) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(icon)) throw new Error(`${p}.icon : SVG invalide`);
+      }
+      return {
+        ...(q.component != null ? { component: refId(q.component, `${p}.component`) } : {}),
+        ...(q.label != null ? { label: str(q.label, `${p}.label`) } : {}),
+        ...(icon ? { icon } : {}),
+        ...(desktop || mobile ? { offset: { ...(desktop ? { desktop } : {}), ...(mobile ? { mobile } : {}) } } : {}),
+      };
+    }),
 };
 
 export type Patch = Record<string, Record<string, unknown>>;

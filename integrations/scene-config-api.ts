@@ -94,8 +94,8 @@ export default function sceneConfigApi(): AstroIntegration {
           try {
             const raw = new URL(req.url ?? '', 'http://x').searchParams.get('name') ?? '';
             // Nom de fichier sûr : lettres, chiffres, tirets ; extension d'image uniquement.
-            const m = /^([\w-]{1,80})\.(webp|jpe?g|png|avif)$/i.exec(raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-'));
-            if (!m) throw new Error('Nom de fichier invalide (webp, jpg, png ou avif)');
+            const m = /^([\w-]{1,80})\.(webp|jpe?g|png|avif|woff2)$/i.exec(raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-'));
+            if (!m) throw new Error('Nom de fichier invalide (webp, jpg, png, avif ou woff2)');
             const chunks: Buffer[] = [];
             let size = 0;
             for await (const chunk of req) {

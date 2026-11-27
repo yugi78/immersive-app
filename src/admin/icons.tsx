@@ -20,6 +20,20 @@ const Svg = ({ children, size = 18, ...p }: SVGProps<SVGSVGElement> & { size?: n
 type P = { size?: number };
 
 export const Icon = {
+  search: (p: P) => (
+    <Svg {...p}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-4.4-4.4" />
+    </Svg>
+  ),
+  palette: (p: P) => (
+    <Svg {...p}>
+      <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.7-1.5 1.6-1.5h2.1a4 4 0 0 0 4-4c0-4-3.8-7.2-8.5-7.2Z" />
+      <circle cx="7.8" cy="11" r="1" />
+      <circle cx="10.5" cy="7.3" r="1" />
+      <circle cx="15" cy="7.8" r="1" />
+    </Svg>
+  ),
   logo: (p: P) => (
     <Svg {...p} strokeWidth={1.6}>
       <path d="M4 20h16M6 20v-7M10 20v-7M14 20v-7M18 20v-7M4 13h16M6 13a6 6 0 0 1 12 0M12 4v3" />

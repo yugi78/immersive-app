@@ -103,7 +103,7 @@
   container: pvsplash / size;
   display: grid;
   align-items: end;
-  font-family: 'Mona Sans', system-ui, sans-serif;
+  font-family: var(--pv-font, 'Mona Sans', system-ui, sans-serif);
   font-stretch: 112%;
   color: #fff;
   -webkit-font-smoothing: antialiased;
@@ -143,6 +143,7 @@
 }
 .pv-splash__title {
   margin: 0;
+  color: var(--cmp-fg, inherit);
   font-size: clamp(34px, 6cqw, 64px);
   font-weight: 650;
   line-height: 1.02;
@@ -151,7 +152,7 @@
 .pv-splash__desc {
   font-size: 16px;
   line-height: 1.55;
-  color: rgb(255 255 255 / 0.86);
+  color: var(--cmp-fg, rgb(255 255 255 / 0.86));
   font-stretch: 100%;
 }
 .pv-splash__desc > :first-child {
@@ -171,7 +172,7 @@
   margin-top: 6px;
   padding: 0 28px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--cmp-r, 999px);
   background: rgb(255 255 255 / 0.18);
   color: #fff;
   font: inherit;
@@ -194,8 +195,8 @@
   position: relative;
 }
 .pv-splash.is-ready .pv-splash__btn {
-  background: #fff;
-  color: #000;
+  background: var(--cmp-bg, #fff);
+  color: var(--cmp-fg, #000);
   cursor: pointer;
 }
 .pv-splash.is-ready .pv-splash__fill {

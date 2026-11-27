@@ -13,7 +13,7 @@ import { isMobile } from './scene/renderer';
 import { createScenario, homePose } from './scene/scenario';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE } from './config/scenario';
 import { easeInOut } from './tour/path';
-import { designCss, normalizeDesign, type DesignConfig } from './config/design';
+import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
 import { createCamera, createOrbit } from './scene/orbit';
 import { computeReference, type SceneReference } from './scene/reference';
 import { prepareAsset } from './scene/prepare';
@@ -68,6 +68,8 @@ export interface Viewer {
   setStart(start: StartConfig): void;
   /** Affiche l'écran de démarrage (aperçu du back-office) ; au clic, le scénario est rejoué. */
   previewStart(): void;
+  /** Back-office : affiche un écran de l'interface ; œuvre affichée en visite (-1 sinon). */
+  ui: { show(screen: ScreenId, work?: number): void; readonly workIndex: number; readonly screen: ScreenId };
   /** Remplace le scénario d'ouverture à chaud (back-office). */
   setScenario(scenario: ScenarioConfig): void;
   /** Scénario : rejouer depuis le début, jouer une étape (aperçu), revenir à la vue de départ. */
@@ -119,7 +121,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let designCfg: DesignConfig = normalizeDesign(cfg.design);
   const designStyle = document.createElement('style');
   designStyle.dataset.pvDesign = '';
-  designStyle.textContent = designCss(designCfg);
+  designStyle.textContent = designCss(designCfg, withBase('/'));
   container.appendChild(designStyle);
   let startCfg: StartConfig = structuredClone(cfg.start);
   const direct = new URLSearchParams(location.search).has('direct') || location.hash.length > 1;
@@ -127,6 +129,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const progress = start ?? createProgress(container);
   /** Vrai tant que l'écran de démarrage attend : le scénario est figé sur sa première image. */
   let gated = !!start;
+  if (start) tagUi(container, designCfg);
   start?.entered.then(() => (gated = false));
 
   // Scène décrite par des OBJETS et des MATÉRIAUX (scene.json) ; l'ancien format à
@@ -476,6 +479,23 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
   scenarioHelpers();
 
+  /** Écran de démarrage affiché pour l'aperçu (back-office). */
+  let previewSplash: ReturnType<typeof createStartScreen> | null = null;
+  function previewStart() {
+    tour.cancel();
+    previewSplash?.dispose();
+    const screen = createStartScreen(container, startCfg);
+    previewSplash = screen;
+    tagUi(container, designCfg);
+    screen.hide();
+    gated = true;
+    scenario.replay();
+    screen.entered.then(() => {
+      gated = false;
+      if (previewSplash === screen) previewSplash = null;
+    });
+  }
+
   scenario.begin();
   const timer = new Timer();
   timer.connect(document);
@@ -646,20 +666,37 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       const d = normalizeDesign(next);
       if (JSON.stringify(d) === JSON.stringify(designCfg)) return;
       designCfg = d;
-      designStyle.textContent = designCss(designCfg);
+      designStyle.textContent = designCss(designCfg, withBase('/'));
       tourUi?.applyDesign();
+      tagUi(container, designCfg);
     },
     setStart(next) {
       startCfg = structuredClone(next);
       start?.update(startCfg);
+      previewSplash?.update(startCfg);
+      if (previewSplash) tagUi(container, designCfg);
     },
-    previewStart() {
-      tour.cancel();
-      const screen = createStartScreen(container, startCfg);
-      screen.hide();
-      gated = true;
-      scenario.replay();
-      screen.entered.then(() => (gated = false));
+    previewStart,
+    ui: {
+      show(screen, work = 0) {
+        if (screen === 'start') {
+          tourUi?.showScreen('exterior');
+          if (!previewSplash) previewStart();
+          return;
+        }
+        if (previewSplash) {
+          previewSplash.dispose();
+          previewSplash = null;
+          gated = false;
+        }
+        tourUi?.showScreen(screen, work);
+      },
+      get workIndex() {
+        return tour.active ? tour.status().index : -1;
+      },
+      get screen(): ScreenId {
+        return previewSplash ? 'start' : (tourUi?.currentScreen() ?? 'exterior');
+      },
     },
     setScenario(next) {
       if (JSON.stringify(next) === JSON.stringify(scenarioCfg)) return;

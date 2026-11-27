@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { tagUi, type DesignConfig } from '../config/design';
+import { tagUi, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -476,6 +476,7 @@ export function createTourUi(o: TourUiOptions) {
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'pv-spot';
+      dot.dataset.spot = String(k);
       dot.setAttribute('aria-label', `Point d'intérêt ${k + 1}`);
       dot.addEventListener('click', () => activate(k));
       const text = document.createElement('div');
@@ -487,6 +488,7 @@ export function createTourUi(o: TourUiOptions) {
     active = -1;
     cycle = 0;
     closeSpotCard();
+    applyDesign();
     // Desktop : premier point affiché d'emblée, puis cycle. Mobile : rien avant un tap.
     if (!MOBILE.matches) activate(0, false);
   }
@@ -877,6 +879,27 @@ export function createTourUi(o: TourUiOptions) {
     screen = s;
     applyScreen();
   }
+  /**
+   * Back-office : affiche un écran de l'interface (onglet Interface) ; ferme les
+   * fenêtres des autres écrans, lance ou quitte la visite selon le cas.
+   */
+  function showScreen(s: ScreenId, work = 0) {
+    if (s !== 'collection' && collectionOpen) openCollection(false);
+    if (s !== 'about' && aboutOpen) openAbout(false);
+    if (s !== 'map' && mapOpen) mapUi?.close();
+    if (s === 'exterior' || s === 'start') {
+      if (tour.active) tour.stop();
+    } else if (s === 'tour') {
+      if (!tour.active) tour.start(Math.max(0, Math.min(work, o.works().length - 1)));
+      else if (status.index !== work && work >= 0) tour.goTo(work);
+    } else if (s === 'map') {
+      if (!mapOpen) mapUi?.open(0);
+    } else if (s === 'collection') {
+      if (!collectionOpen) openCollection(true);
+    } else if (s === 'about') {
+      if (!aboutOpen) openAbout(true);
+    }
+  }
   const actions: Record<string, () => void> = {
     start: () => tour.start(0),
     prev: () => tour.prev(),
@@ -916,6 +939,7 @@ export function createTourUi(o: TourUiOptions) {
       goToWork,
       onToggle: (on) => {
         mapOpen = on;
+        applyDesign();
         if (on) {
           openCollection(false);
           if (screen === 'info') screen = 'auto';
@@ -1050,6 +1074,9 @@ export function createTourUi(o: TourUiOptions) {
     /** Œuvre demandée par le hash au chargement, ou -1. */
     /** Carte interactive (back-office : aperçu d'une vue). */
     openMap: (view = 0) => mapUi?.open(view),
+    showScreen,
+    /** Écran affiché (back-office). */
+    currentScreen: (): ScreenId => (collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : 'exterior'),
     closeMap: () => mapUi?.close(),
     initialIndex: () => (o.hash ? workFromHash() : -1),
     dispose() {

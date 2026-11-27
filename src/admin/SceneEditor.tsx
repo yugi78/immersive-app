@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createViewer, type Viewer } from '../viewer';
 import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneConfig, type StartConfig, type MapView, type TourBounds, type TourConfig, type TourHotspot, type UiConfig, type Vec3 } from '../viewer/config/types';
 import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
-import { bridge, useActiveWork, useViewer } from './bridge';
+import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
+import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
 import { checkbox, colorField, slider } from './fields';
 import { boundsField, Button, cameraPointsField, focusOffsetField, pointField, previewField } from './tourFields';
 import { Icon } from './icons';
@@ -344,9 +345,13 @@ function ViewerPreview(props: SceneProps) {
   const tab = usePuckState((s) => s.appState.ui.fieldTab);
   const activeWork = useActiveWork();
   const live = useViewer();
+  const screen = useUiScreen();
   useEffect(() => {
-    live?.editor?.setView({ tab: String(tab ?? 'Expérience'), activeWork, tourHelpers: props.showTourHelpers });
-  }, [live, tab, activeWork, props.showTourHelpers]);
+    // Repères de la visite : écran Visite guidée de l'onglet Interface.
+    const t = String(tab ?? 'Expérience');
+    const view = t === INTERFACE_TAB && screen === 'tour' ? 'Œuvres' : t;
+    live?.editor?.setView({ tab: view, activeWork, tourHelpers: props.showTourHelpers });
+  }, [live, tab, screen, activeWork, props.showTourHelpers]);
 
   return <div ref={el} className="pantheon-viewer bo-viewer" />;
 }
@@ -484,14 +489,6 @@ const config: Config<{}, Record<string, unknown>> = {
             découvre, puis l'apparence, puis les outils d'édition. */}
         <FieldTab label="Expérience">
           {fields.observerCut}
-          <FieldGroup label="Écran de démarrage" defaultExpanded>
-            {fields.startEnabled}
-            {fields.startTitle}
-            {fields.startDescription}
-            {fields.startImage}
-            {fields.startButton}
-            {fields.startPreview}
-          </FieldGroup>
           <FieldGroup label="Ouverture" defaultExpanded>
             {fields.scenario}
           </FieldGroup>
@@ -499,44 +496,8 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.focusOffset}
           </FieldGroup>
         </FieldTab>
-        <FieldTab label="Œuvres">
-          <FieldGroup label="Œuvres" defaultExpanded>
-            {fields.tourWorks}
-          </FieldGroup>
-          <FieldGroup label="Mouvement sur l’œuvre">
-            {fields.tourLoopSpeed}
-            {fields.tourResumeS}
-            {fields.tourCubeResumeS}
-            {fields.tourHotspotS}
-          </FieldGroup>
-          <FieldGroup label="Transitions entre œuvres">
-            {fields.tourEnterS}
-            {fields.tourBetweenS}
-            {fields.tourExitS}
-          </FieldGroup>
-          <FieldGroup label="Point central">
-            {fields.tourViaHub}
-            {fields.tourHub}
-          </FieldGroup>
-        </FieldTab>
-        <FieldTab label="Carte">
-          <FieldGroup label="Textes et fond" defaultExpanded>
-            {fields.mapTitle}
-            {fields.mapSubtitle}
-            {fields.mapHint}
-            {fields.mapBackground}
-          </FieldGroup>
-          <FieldGroup label="Points de vue" defaultExpanded>
-            {fields.mapViews}
-          </FieldGroup>
-          <FieldGroup label="Plan (vue de dessus)">
-            {fields.mapPlanRotDesktop}
-            {fields.mapPlanRotMobile}
-          </FieldGroup>
-          <FieldGroup label="Mini-carte">
-            {fields.minimapRotDesktop}
-            {fields.minimapRotMobile}
-          </FieldGroup>
+        <FieldTab label={INTERFACE_TAB}>
+          <InterfaceTab fields={fields} />
         </FieldTab>
         <FieldTab label="Rendu">
           <FieldGroup label="Découpes" defaultExpanded>
@@ -567,12 +528,6 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.dofFocusRange}
             {fields.dofAperture}
             {fields.dofMaxBlur}
-          </FieldGroup>
-        </FieldTab>
-        <FieldTab label="Design UI">
-          {fields.design}
-          <FieldGroup label="Fenêtre « À propos » : texte">
-            {fields.aboutHtml}
           </FieldGroup>
         </FieldTab>
         <FieldTab label="Outils">

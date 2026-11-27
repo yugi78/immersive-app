@@ -3,7 +3,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
 import { projectName } from './project';
 import { isFull, LOCAL } from './backend';
-import { bridge, useDevice, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
+import { bridge, useDevice, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
+import { INTERFACE_TAB } from './InterfaceTab';
+import { UiGizmo } from './UiGizmo';
+import { UI_ELEMENTS } from '../viewer/config/design';
 import { Icon } from './icons';
 import { StructurePanel } from './StructurePanel';
 import { AddressesDialog } from './Addresses';
@@ -16,21 +19,16 @@ const usePuck = createUsePuck();
  * outils d'édition (en bas).
  */
 export const TOOLS_TAB = 'Outils';
-export const DESIGN_TAB = 'Design UI';
 const TABS: { tab: string; label: string; icon: ReactNode; bottom?: boolean }[] = [
   { tab: 'Expérience', label: 'Expérience', icon: <Icon.play size={20} /> },
-  { tab: 'Œuvres', label: 'Œuvres', icon: <Icon.route size={20} /> },
-  { tab: 'Carte', label: 'Carte', icon: <Icon.map size={20} /> },
+  { tab: INTERFACE_TAB, label: 'Interface', icon: <Icon.layout size={20} /> },
   { tab: 'Rendu', label: 'Rendu', icon: <Icon.scene size={20} /> },
-  { tab: DESIGN_TAB, label: 'Design UI', icon: <Icon.layout size={20} /> },
   { tab: TOOLS_TAB, label: 'Outils', icon: <Icon.box size={20} />, bottom: true },
 ];
 const SUBTITLES: Record<string, string> = {
-  Expérience: 'Écran de démarrage, intro, boucle d’attente, prise en main',
-  Œuvres: 'Œuvres, parcours caméra, points d’intérêt, transitions',
-  Carte: 'Carte interactive, points de vue, mini-carte',
+  Expérience: 'Intro, boucle d’attente, modes, passages, vue de contrôle',
+  [INTERFACE_TAB]: 'Chaque écran : ses contenus et ses éléments ; Styles : la bibliothèque commune',
   Rendu: 'Découpes, brume, couleurs, flou',
-  [DESIGN_TAB]: 'Couleurs, arrondis, composants et textes de l’interface',
   [TOOLS_TAB]: isFull ? 'Objets 3D et matériaux (en local), repères' : 'Repères (outils d’édition)',
 };
 
@@ -205,6 +203,8 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
           </div>
           <PreviewToolbar />
           <UiSelectLayer />
+          <UiGizmo />
+          <PanelFlash />
         </main>
       </div>
     </div>
@@ -291,10 +291,10 @@ function PreviewToolbar() {
         className={`is-icon${uiSelect ? ' is-select' : ''}`}
         aria-pressed={uiSelect}
         aria-label="Sélectionner un élément de l’interface"
-        title="Sélectionner un élément de l’interface (onglet Design UI)"
+        title="Sélectionner un élément de l’interface (onglet Interface)"
         onClick={() => {
           bridge.setUiSelectMode(!uiSelect);
-          if (!uiSelect) dispatch({ type: 'setUi', ui: { fieldTab: DESIGN_TAB } });
+          if (!uiSelect) dispatch({ type: 'setUi', ui: { fieldTab: INTERFACE_TAB } });
         }}
       >
         <Icon.target size={16} />
@@ -303,13 +303,21 @@ function PreviewToolbar() {
   );
 }
 
+/** Champ Puck de la liste des œuvres (état d'ouverture des éléments : appState.ui.arrayState). */
+const WORKS_ARRAY = 'root_array_tourWorks';
+
 /**
- * Mode sélection (onglet Design UI) : au survol, les éléments de l'interface
- * publique (data-ui) s'entourent ; un clic sélectionne l'élément au lieu de l'activer.
- * L'élément sélectionné reste entouré.
+ * Mode sélection (onglet Interface) : au survol, les éléments de l'interface publique
+ * (data-ui) s'entourent ; un clic sélectionne l'élément au lieu de l'activer : l'onglet
+ * de son écran s'ouvre, l'élément est déplié, et pour un élément lié à une œuvre (titre,
+ * vignette, point d'intérêt…), la fiche de l'œuvre s'ouvre ; le réglage clignote.
  */
 function UiSelectLayer() {
   const dispatch = usePuck((s) => s.dispatch);
+  const ui = usePuck((s) => s.appState.ui);
+  const works = usePuck((s) => (s.appState.data.root?.props as { tourWorks?: unknown[] } | undefined)?.tourWorks);
+  const latest = useRef({ ui, works });
+  latest.current = { ui, works };
   const on = useUiSelectMode();
   const selected = useUiSelected();
   useEffect(() => {
@@ -317,14 +325,46 @@ function UiSelectLayer() {
     if (!preview) return;
     preview.classList.toggle('bo-uiselect', on);
     if (!on) return;
+    const openWork = (index: number) => {
+      const n = latest.current.works?.length ?? 0;
+      if (index < 0 || index >= n) return;
+      const cur = latest.current.ui.arrayState?.[WORKS_ARRAY];
+      const items = cur?.items?.length ? cur.items : Array.from({ length: n }, (_, i) => ({ _arrayId: `${WORKS_ARRAY}-${i}`, _originalIndex: i, _currentIndex: i }));
+      const item = items[index];
+      if (!item) return;
+      dispatch({ type: 'setUi', ui: { arrayState: { ...latest.current.ui.arrayState, [WORKS_ARRAY]: { items, openId: item._arrayId } } } });
+    };
     const pick = (e: Event) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-ui]');
       if (!t || !preview.contains(t)) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.type !== 'click') return;
-      bridge.setUiSelected(t.dataset.ui ?? null);
-      dispatch({ type: 'setUi', ui: { fieldTab: DESIGN_TAB } });
+      const id = t.dataset.ui ?? '';
+      const def = UI_ELEMENTS.find((x) => x.id === id);
+      const viewer = bridge.viewer;
+      if (!def || !viewer) return;
+      // Écran : celui qu'affiche l'aperçu s'il contient l'élément (rien n'est relancé).
+      const shown = viewer.ui.screen;
+      bridge.setUiScreen(def.screens.includes(shown) ? shown : def.screens[0]);
+      dispatch({ type: 'setUi', ui: { fieldTab: INTERFACE_TAB } });
+      bridge.setUiSelected(id);
+      let work = -1;
+      if (def.work === 'index') work = Number(t.closest<HTMLElement>('[data-work]')?.dataset.work ?? -1);
+      else if (def.work) work = viewer.ui.workIndex;
+      if (work >= 0 && def.workTab) {
+        openWork(work);
+        bridge.setWorkTab(String(work), def.workTab);
+        const spot = def.work === 'spot' ? Number(t.dataset.spot ?? -1) : -1;
+        bridge.flashPanel(spot >= 0 ? `spot:${work}:${spot}` : `work:${work}`);
+      } else bridge.flashPanel(`el:${id}`);
+      // Dans l'aperçu aussi, l'élément clignote.
+      preview.querySelectorAll<HTMLElement>(`[data-ui="${CSS.escape(id)}"]`).forEach((x) => {
+        x.classList.remove('bo-flash-ui');
+        void x.offsetWidth;
+        x.classList.add('bo-flash-ui');
+        window.setTimeout(() => x.classList.remove('bo-flash-ui'), 1100);
+      });
     };
     // Capture : avant l'interface publique, qui ne doit pas réagir.
     for (const type of ['click', 'pointerdown', 'pointerup']) preview.addEventListener(type, pick, true);
@@ -340,6 +380,35 @@ function UiSelectLayer() {
     document.head.appendChild(style);
     return () => style.remove();
   }, [selected]);
+  return null;
+}
+
+/**
+ * Mise en évidence d'un réglage du panneau (data-flash-key) : défilement jusqu'à lui,
+ * puis un halo bleu pendant 1 s. Le réglage peut n'apparaître qu'après un rendu
+ * (onglet ou fiche qui s'ouvre) : on le cherche pendant un court instant.
+ */
+function PanelFlash() {
+  const flash = useFlash();
+  useEffect(() => {
+    if (!flash) return;
+    let tries = 0;
+    let timer = 0;
+    const find = () => {
+      const el = document.querySelector<HTMLElement>(`.bo-panel [data-flash-key="${CSS.escape(flash.key)}"]`);
+      if (!el) {
+        if (++tries < 25) timer = window.setTimeout(find, 60);
+        return;
+      }
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.remove('bo-flash');
+      void el.offsetWidth;
+      el.classList.add('bo-flash');
+      timer = window.setTimeout(() => el.classList.remove('bo-flash'), 1100);
+    };
+    timer = window.setTimeout(find, 60);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
   return null;
 }
 

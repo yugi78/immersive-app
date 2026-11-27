@@ -10,10 +10,14 @@
   /* Version mobile selon la largeur de ce conteneur (@container pv), pas de la fenêtre. */
   container: pv / size;
   pointer-events: none;
-  font-family: 'Mona Sans', system-ui, sans-serif;
+  font-family: var(--pv-font, 'Mona Sans', system-ui, sans-serif);
   font-stretch: 112%;
   color: var(--pv-white);
   -webkit-font-smoothing: antialiased;
+}
+/* Police propre à un composant (onglet Interface › Styles), sinon celle de l'interface. */
+:is(.pv-ui, .pv-splash) [data-cmp] {
+  font-family: var(--cmp-font);
 }
 .pv-ui button {
   font: inherit;
@@ -69,6 +73,7 @@
 }
 .pv-title {
   margin: 0;
+  color: var(--cmp-fg, inherit);
   font-size: clamp(40px, 5.6cqw, 76px);
   font-weight: 640;
   font-stretch: 125%;
@@ -81,6 +86,7 @@
 }
 .pv-author {
   margin: 8px 0 0 3px;
+  color: var(--cmp-fg, inherit);
   font-size: 13px;
   font-weight: 450;
 }
@@ -176,6 +182,7 @@
 
 /* ---- Fiche « En savoir plus » ---- */
 .pv-info {
+  color: var(--cmp-fg, inherit);
   position: absolute;
   left: clamp(16px, 2cqw, 24px);
   top: 170px;
@@ -248,7 +255,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #111;
+  background: var(--cmp-bg, #111);
   box-shadow: 0 0 0 2px rgb(255 255 255 / 0.25);
   transition: background 0.3s ease, box-shadow 0.3s ease;
 }
@@ -259,13 +266,14 @@
   inset: -12px;
 }
 .pv-spot.is-active {
-  background: var(--pv-white);
+  background: var(--cmp-fg, var(--pv-white));
   box-shadow: 0 0 0 4px rgb(255 255 255 / 0.25), 0 0 18px rgb(255 255 255 / 0.6);
 }
 .pv-spot.is-edge {
   box-shadow: 0 0 0 4px rgb(255 255 255 / 0.25), 0 0 0 9px rgb(255 255 255 / 0.12);
 }
 .pv-spot__text {
+  color: var(--cmp-fg, inherit);
   position: absolute;
   left: 0;
   top: 0;
@@ -359,8 +367,8 @@
   width: 134px;
   height: 158px;
   padding: 6px 6px 8px;
-  border-radius: 12px;
-  background: #000;
+  border-radius: var(--cmp-r, 12px);
+  background: var(--cmp-bg, #000);
   overflow: hidden;
   pointer-events: auto;
 }
@@ -620,8 +628,9 @@
   min-height: 0;
   margin-top: 40px;
   padding: 18px 8px 0 10px;
-  border-radius: 12px;
-  background: var(--pv-black);
+  border-radius: var(--cmp-r, 12px);
+  background: var(--cmp-bg, var(--pv-black));
+  color: var(--cmp-fg, inherit);
 }
 .pv-collection__head {
   display: flex;
@@ -673,7 +682,8 @@
   position: relative;
   align-self: start;
   aspect-ratio: 4 / 3;
-  border-radius: 12px;
+  border-radius: var(--cmp-r, 12px);
+  color: var(--cmp-fg, inherit);
   overflow: hidden;
   background: #1a1a1a;
 }
@@ -735,6 +745,7 @@
   background: rgb(0 0 0 / 0.86);
 }
 .pv-about__text {
+  color: var(--cmp-fg, inherit);
   max-width: min(620px, calc(100% - 48px));
   max-height: calc(100% - 200px);
   overflow-y: auto;
@@ -1030,6 +1041,7 @@
   cursor: grabbing;
 }
 .pv-map__head {
+  color: var(--cmp-fg, inherit);
   position: absolute;
   top: clamp(16px, 3.5cqh, 30px);
   left: 30px;
@@ -1350,6 +1362,10 @@
   /* Le rond est centré sur le point de l'œuvre, le titre à sa droite. */
   translate: -6px -50%;
 }
+.pv-ext-dot .pv-map__dot,
+.pv-map__dots .pv-map__dot[data-cmp] {
+  background: var(--cmp-fg, var(--pv-white));
+}
 .pv-ext-dot .pv-map__dot {
   position: relative;
   display: block;
@@ -1375,5 +1391,22 @@
 @media (hover: none) {
   .pv-ext-dot span {
     display: none;
+  }
+}
+
+/* ---- Décalage des éléments (onglet Interface : poignées de l'aperçu) ----
+   --ox / --oy : décalage choisi ; les éléments déjà centrés par translate le gardent. */
+:is(.pv-ui, .pv-splash) [data-ui]:not(.pv-ext-dot, .pv-spot, .pv-spot__text, .pv-map__dot) {
+  translate: var(--ox, 0px) var(--oy, 0px);
+}
+.pv-ui .pv-strip[data-ui],
+.pv-ui .pv-overlay__close[data-ui],
+.pv-ui .pv-info-close--bottom[data-ui],
+.pv-ui .pv-resume[data-ui] {
+  translate: calc(-50% + var(--ox, 0px)) var(--oy, 0px);
+}
+@container pv (max-width: 719px) {
+  .pv-ui .pv-strip[data-ui] {
+    translate: var(--ox, 0px) var(--oy, 0px);
   }
 }

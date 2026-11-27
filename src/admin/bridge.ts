@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { Viewer } from '../viewer';
+import type { ScreenId } from '../viewer/config/design';
+
+/** Sous-onglet de l'onglet Interface : la bibliothèque de styles, ou un écran. */
+export type InterfaceScreen = 'styles' | ScreenId;
 
 /**
  * Lien entre les champs Puck et l'aperçu 3D : les champs sur mesure (points,
@@ -21,6 +25,10 @@ let uiSelectMode = false;
 /** Vue de l'aperçu : l'expérience, ou une caméra de contrôle (orbite, vol libre). */
 let viewMode: 'experience' | 'orbit' | 'fly' = 'experience';
 let uiSelected: string | null = null;
+let uiScreen: InterfaceScreen = 'tour';
+/** Demande de mise en évidence d'un réglage du panneau (data-flash-key), avec un compteur. */
+let flash: { key: string; n: number } | null = null;
+let flashN = 0;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
@@ -104,6 +112,23 @@ export const bridge = {
     uiSelected = id;
     notify();
   },
+  get uiScreen() {
+    return uiScreen;
+  },
+  /** Écran de l'onglet Interface (l'aperçu l'affiche). */
+  setUiScreen(s: InterfaceScreen) {
+    if (s === uiScreen) return;
+    uiScreen = s;
+    notify();
+  },
+  get flash() {
+    return flash;
+  },
+  /** Fait défiler le panneau jusqu'au réglage `key` et le met en évidence 1 s. */
+  flashPanel(key: string) {
+    flash = { key, n: ++flashN };
+    notify();
+  },
   subscribe(l: () => void) {
     listeners.add(l);
     return () => {
@@ -130,3 +155,7 @@ export const useUiSelectMode = () => useSyncExternalStore(bridge.subscribe, () =
 export const useUiSelected = () => useSyncExternalStore(bridge.subscribe, () => uiSelected);
 /** Vue de l'aperçu (expérience, orbite de contrôle, vol libre). */
 export const useViewMode = () => useSyncExternalStore(bridge.subscribe, () => viewMode);
+/** Écran de l'onglet Interface. */
+export const useUiScreen = () => useSyncExternalStore(bridge.subscribe, () => uiScreen);
+/** Dernière demande de mise en évidence. */
+export const useFlash = () => useSyncExternalStore(bridge.subscribe, () => flash);

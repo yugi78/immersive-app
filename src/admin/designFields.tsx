@@ -1,22 +1,33 @@
 import type { CustomField } from '@puckeditor/core';
-import { useState } from 'react';
-import { componentOf, UI_ELEMENTS, type ComponentKind, type DesignComponent, type DesignConfig } from '../viewer/config/design';
-import { bridge, useUiSelected, useUiSelectMode } from './bridge';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  cleanSvg,
+  componentOf,
+  UI_ELEMENTS,
+  type ComponentKind,
+  type DesignComponent,
+  type DesignConfig,
+  type DesignElement,
+  type Offset,
+  type ScreenId,
+} from '../viewer/config/design';
+import { uploadImage } from './backend';
+import { bridge, useDevice, useUiScreen, useUiSelected, useUiSelectMode } from './bridge';
 import { Icon } from './icons';
 import { Button } from './tourFields';
 
 /**
- * Onglet « Design UI » : le design de l'interface publique.
- * - Rien de sélectionné : les STYLES (couleurs, arrondis) et les COMPOSANTS.
- * - Un élément sélectionné (clic dans l'aperçu en mode sélection) : son texte, son
- *   composant, puis le composant lui-même (modifié pour tous les éléments qui l'utilisent).
- * Une seule valeur Puck (`design`), au format de content.json.
+ * Onglet « Interface » : le design de l'interface publique, une seule valeur Puck
+ * (`design`, au format de content.json), affichée selon le sous-onglet :
+ * - Styles : la bibliothèque (couleurs, arrondis, polices, composants) ;
+ * - un écran : ses éléments (texte, composant, icône, position).
  */
 
 type D = DesignConfig;
-const KIND_LABEL: Record<ComponentKind, string> = { button: 'Bouton', panel: 'Panneau', thumb: 'Vignette' };
+const KIND_LABEL: Record<ComponentKind, string> = { button: 'Bouton', panel: 'Panneau', thumb: 'Vignette', text: 'Texte', point: 'Point' };
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 7)}`;
 const radiusLabel = (v: number) => (v >= 999 ? 'pilule' : `${v} px`);
+const stamp = () => Date.now().toString(36);
 
 function ColorSelect({ value, design, onChange, allowNone, readOnly }: { value: string; design: D; onChange: (id: string) => void; allowNone?: boolean; readOnly?: boolean }) {
   const c = design.colors.find((x) => x.id === value);
@@ -35,120 +46,324 @@ function ColorSelect({ value, design, onChange, allowNone, readOnly }: { value: 
   );
 }
 
-/** Réglages d'un composant (fond, texte et icône, arrondi). */
+function FontSelect({ value, design, onChange, readOnly, inherit }: { value: string; design: D; onChange: (id: string) => void; readOnly?: boolean; inherit?: boolean }) {
+  return (
+    <select className="bo-input" value={value} disabled={readOnly} onChange={(e) => onChange(e.currentTarget.value)}>
+      {inherit && <option value="">Police de l’interface</option>}
+      {design.fonts.map((f) => (
+        <option key={f.id} value={f.id}>
+          {f.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Réglages d'un composant, selon sa nature. */
 function ComponentEditor({ id, design, onChange, readOnly }: { id: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const c = design.components[id];
   if (!c) return null;
   const set = (patch: Partial<DesignComponent>) => onChange({ ...design, components: { ...design.components, [id]: { ...c, ...patch } } });
   const users = UI_ELEMENTS.filter((e) => componentOf(design, e.id) === id).map((e) => e.name);
+  const boxed = c.kind === 'button' || c.kind === 'panel' || c.kind === 'thumb';
   return (
     <div className="bo-ds__comp">
       <label className="bo-cut__row">
         <span>Nom</span>
         <input className="bo-input" value={c.name} disabled={readOnly} onChange={(e) => set({ name: e.currentTarget.value })} />
       </label>
-      <label className="bo-cut__row">
-        <span>Fond</span>
-        <ColorSelect value={c.bg} design={design} allowNone readOnly={readOnly} onChange={(bg) => set({ bg })} />
-      </label>
-      <label className="bo-cut__row">
-        <span>Texte et icône</span>
-        <ColorSelect value={c.fg} design={design} readOnly={readOnly} onChange={(fg) => set({ fg })} />
-      </label>
-      <label className="bo-cut__row">
-        <span>Arrondi</span>
-        <select className="bo-input" value={c.radius} disabled={readOnly} onChange={(e) => set({ radius: e.currentTarget.value })}>
-          {design.radii.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} ({radiusLabel(r.value)})
-            </option>
-          ))}
-        </select>
-      </label>
+      {c.kind === 'point' ? (
+        <>
+          <label className="bo-cut__row">
+            <span>Point</span>
+            <ColorSelect value={c.fg} design={design} readOnly={readOnly} onChange={(fg) => set({ fg })} />
+          </label>
+          <label className="bo-cut__row">
+            <span>Point inactif</span>
+            <ColorSelect value={c.bg} design={design} readOnly={readOnly} onChange={(bg) => set({ bg })} />
+          </label>
+        </>
+      ) : (
+        <>
+          {boxed && (
+            <label className="bo-cut__row">
+              <span>Fond</span>
+              <ColorSelect value={c.bg} design={design} allowNone readOnly={readOnly} onChange={(bg) => set({ bg })} />
+            </label>
+          )}
+          <label className="bo-cut__row">
+            <span>{boxed ? 'Texte et icône' : 'Couleur'}</span>
+            <ColorSelect value={c.fg} design={design} readOnly={readOnly} onChange={(fg) => set({ fg })} />
+          </label>
+          {boxed && (
+            <label className="bo-cut__row">
+              <span>Arrondi</span>
+              <select className="bo-input" value={c.radius} disabled={readOnly} onChange={(e) => set({ radius: e.currentTarget.value })}>
+                {design.radii.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({radiusLabel(r.value)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="bo-cut__row">
+            <span>Police</span>
+            <FontSelect value={c.font ?? ''} design={design} inherit readOnly={readOnly} onChange={(font) => set({ font })} />
+          </label>
+        </>
+      )}
       <small className="bo-scn__hint">Utilisé par : {users.length ? users.join(', ') : 'aucun élément'}.</small>
     </div>
   );
 }
 
-/** Volet d'un élément sélectionné dans l'aperçu. */
-function ElementPanel({ elementId, design, onChange, readOnly }: { elementId: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
-  const def = UI_ELEMENTS.find((e) => e.id === elementId);
-  if (!def) return null;
-  const el = design.elements[elementId] ?? {};
-  const cmp = componentOf(design, elementId);
-  const setEl = (patch: { component?: string; label?: string }) => onChange({ ...design, elements: { ...design.elements, [elementId]: { ...el, ...patch } } });
-  const comps = Object.entries(design.components).filter(([, c]) => c.kind === def.kind);
+// ---- Icônes ----------------------------------------------------------------------------
+
+type IconNode = [string, Record<string, string | number>][];
+let lucide: Promise<{ nodes: Record<string, IconNode>; tags: Record<string, string[]> }> | null = null;
+/** Bibliothèque Lucide (libre, licence ISC), chargée à la première ouverture du sélecteur. */
+const loadLucide = () =>
+  (lucide ??= Promise.all([import('lucide-static/icon-nodes.json'), import('lucide-static/tags.json')]).then(([n, t]) => ({
+    nodes: (n.default ?? n) as unknown as Record<string, IconNode>,
+    tags: (t.default ?? t) as unknown as Record<string, string[]>,
+  })));
+const attrEsc = (v: string | number) => String(v).replace(/[&"<>]/g, '');
+const toSvg = (nodes: IconNode) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${nodes
+    .map(([tag, attrs]) => `<${tag.replace(/[^a-z]/gi, '')} ${Object.entries(attrs).map(([k, v]) => `${k.replace(/[^\w-]/g, '')}="${attrEsc(v)}"`).join(' ')}/>`)
+    .join('')}</svg>`;
+/** Quelques mots français → mots-clés de la bibliothèque (en anglais). */
+const FR: Record<string, string> = {
+  carte: 'map', plan: 'map', maison: 'house', accueil: 'house', partager: 'share', fermer: 'x', croix: 'x', fleche: 'arrow', lecture: 'play',
+  pause: 'pause', grille: 'grid', collection: 'grid', cube: 'box', retour: 'undo', oeil: 'eye', voir: 'eye', recherche: 'search', etoile: 'star',
+  coeur: 'heart', musee: 'landmark', monument: 'landmark', eglise: 'church', photo: 'camera', position: 'map-pin', lieu: 'map-pin', son: 'volume',
+  ecran: 'maximize', agrandir: 'maximize', info: 'info', aide: 'help', main: 'hand', tourner: 'rotate', orbite: 'orbit', livre: 'book', lien: 'link',
+  telecharger: 'download', menu: 'menu', reglages: 'settings', calendrier: 'calendar', horloge: 'clock', personne: 'user', boussole: 'compass',
+};
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+function IconLibrary({ onPick, onClose }: { onPick: (svg: string) => void; onClose: () => void }) {
+  const [lib, setLib] = useState<Awaited<ReturnType<typeof loadLucide>> | null>(null);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    let on = true;
+    loadLucide().then((l) => on && setLib(l));
+    return () => {
+      on = false;
+    };
+  }, []);
+  const results = useMemo(() => {
+    if (!lib) return [];
+    const words = fold(q)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => FR[w] ?? w);
+    const names = Object.keys(lib.nodes);
+    if (!words.length) return names.slice(0, 120);
+    // Rang : nom exact, nom qui commence par le mot, nom qui le contient, puis mots-clés.
+    const rank = (n: string) =>
+      words.reduce((acc, w) => {
+        if (n === w) return acc;
+        if (n.startsWith(w)) return acc + 1;
+        if (n.includes(w)) return acc + 2;
+        if (lib.tags[n]?.some((t) => t === w)) return acc + 3;
+        if (lib.tags[n]?.some((t) => t.includes(w))) return acc + 4;
+        return Infinity;
+      }, 0);
+    return names
+      .map((n) => [n, rank(n)] as const)
+      .filter(([, r]) => r < Infinity)
+      .sort((a, b) => a[1] - b[1] || a[0].length - b[0].length)
+      .slice(0, 120)
+      .map(([n]) => n);
+  }, [lib, q]);
   return (
-    <div className="bo-scn__wrap">
-      <div className="bo-ds__crumb">
-        <button type="button" className="bo-ds__back" onClick={() => bridge.setUiSelected(null)}>
-          Styles
-        </button>
-        <span aria-hidden="true">›</span>
-        <b>{def.name}</b>
+    <div className="bo-icons">
+      <div className="bo-icons__bar">
+        <input className="bo-input" autoFocus placeholder="Rechercher (carte, maison, partager…)" value={q} onChange={(e) => setQ(e.currentTarget.value)} />
+        <Button variant="ghost" icon={<Icon.close size={15} />} title="Fermer" onClick={onClose} />
       </div>
-      <section className="bo-scn">
-        <header className="bo-scn__head">
-          <span>
-            <b>Cet élément</b>
-            {def.hint && <small>{def.hint}</small>}
-          </span>
-        </header>
-        <div className="bo-scn__body">
-          {def.label !== undefined && (
-            <label className="bo-cut__row">
-              <span>Texte</span>
-              <input className="bo-input" value={el.label ?? def.label} disabled={readOnly} onChange={(e) => setEl({ label: e.currentTarget.value })} />
-            </label>
-          )}
-          <label className="bo-cut__row">
-            <span>Composant</span>
-            <select className="bo-input" value={cmp} disabled={readOnly} onChange={(e) => setEl({ component: e.currentTarget.value })}>
-              {comps.map(([id, c]) => (
-                <option key={id} value={id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="bo-scn__bar">
-            <Button
-              variant="dashed"
-              icon={<Icon.plus size={15} />}
-              disabled={readOnly}
-              title="Crée un composant à partir de celui-ci, réservé à cet élément"
-              onClick={() => {
-                const src = design.components[cmp];
-                if (!src) return;
-                const id = newId('cmp');
-                onChange({
-                  ...design,
-                  components: { ...design.components, [id]: { ...src, name: `${src.name} (${def.name})` } },
-                  elements: { ...design.elements, [elementId]: { ...el, component: id } },
-                });
-              }}
-            >
-              Composant à part
-            </Button>
-          </div>
+      {!lib ? (
+        <small className="bo-scn__hint">Chargement de la bibliothèque…</small>
+      ) : (
+        <div className="bo-icons__grid">
+          {results.map((n) => {
+            const svg = toSvg(lib.nodes[n]);
+            return <button key={n} type="button" title={n} className="bo-icons__item" onClick={() => onPick(svg)} dangerouslySetInnerHTML={{ __html: svg }} />;
+          })}
+          {!results.length && <small className="bo-scn__hint">Aucune icône pour « {q} ».</small>}
         </div>
-      </section>
-      <section className="bo-scn">
-        <header className="bo-scn__head">
-          <span>
-            <b>Composant « {design.components[cmp]?.name ?? cmp} »</b>
-            <small>Le modifier change tous les éléments qui l’utilisent</small>
-          </span>
-        </header>
-        <div className="bo-scn__body">
-          <ComponentEditor id={cmp} design={design} onChange={onChange} readOnly={readOnly} />
-        </div>
-      </section>
+      )}
+      <small className="bo-scn__hint">Icônes Lucide (licence libre ISC) · {lib ? Object.keys(lib.nodes).length : '…'} icônes</small>
     </div>
   );
 }
 
-/** Styles (couleurs, arrondis) et composants : volet sans sélection. */
+function IconPicker({ value, onChange, readOnly }: { value: string | undefined; onChange: (svg: string | undefined) => void; readOnly?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <div className="bo-iconpick">
+      <div className="bo-iconpick__row">
+        <span className="bo-iconpick__now" aria-hidden="true" dangerouslySetInnerHTML={{ __html: value ? cleanSvg(value) : '' }} />
+        <span className="bo-iconpick__label">{value ? 'Icône choisie' : 'Icône d’origine'}</span>
+        <Button icon={<Icon.search size={15} />} disabled={readOnly} onClick={() => setOpen(!open)}>
+          Bibliothèque
+        </Button>
+        <Button icon={<Icon.upload size={15} />} disabled={readOnly} title="Importer un fichier SVG" onClick={() => file.current?.click()}>
+          SVG
+        </Button>
+        {value && <Button variant="ghost" icon={<Icon.undo size={15} />} title="Remettre l’icône d’origine" disabled={readOnly} onClick={() => onChange(undefined)} />}
+        <input
+          ref={file}
+          type="file"
+          accept=".svg,image/svg+xml"
+          hidden
+          onChange={async (e) => {
+            const f = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (!f) return;
+            const svg = cleanSvg(await f.text());
+            setError(svg ? '' : 'Ce fichier n’est pas un SVG utilisable (20 Ko max, sans script).');
+            if (svg) onChange(svg);
+          }}
+        />
+      </div>
+      {error && <small className="bo-scn__hint bo-error">{error}</small>}
+      {open && (
+        <IconLibrary
+          onClose={() => setOpen(false)}
+          onPick={(svg) => {
+            onChange(svg);
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---- Polices -------------------------------------------------------------------------------
+
+/** Récupère le fichier woff2 (caractères latins) d'une police Google Fonts, pour l'héberger avec le site. */
+async function fetchGoogleFont(family: string): Promise<Blob> {
+  const fam = encodeURIComponent(family.trim()).replace(/%20/g, '+');
+  for (const q of [`family=${fam}:wght@100..900`, `family=${fam}`]) {
+    const res = await fetch(`https://fonts.googleapis.com/css2?${q}&display=swap`);
+    if (!res.ok) continue;
+    const css = await res.text();
+    // Une règle par jeu de caractères : on garde le latin (ou la dernière).
+    const faces = css.split('@font-face').slice(1);
+    const latin = faces.find((f) => /U\+0000-00FF/.test(f)) ?? faces[faces.length - 1];
+    const url = latin && /url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/.exec(latin)?.[1];
+    if (!url) continue;
+    const file = await fetch(url);
+    if (file.ok) return file.blob();
+  }
+  throw new Error(`Police « ${family} » introuvable sur Google Fonts`);
+}
+
+function FontsSection({ design, onChange, readOnly }: { design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [google, setGoogle] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+  const used = (id: string) => design.font === id || Object.values(design.components).some((c) => c.font === id);
+  const add = (family: string, src: string) => {
+    const fam = family.replace(/[^\w À-ÿ-]/g, '').trim().slice(0, 60) || 'Police';
+    onChange({ ...design, fonts: [...design.fonts, { id: newId('f'), name: fam, family: fam, src }] });
+  };
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bo-scn__section">
+      <div className="bo-scn__sechead">
+        <b>Polices</b>
+        <small>Hébergées avec le site ; chaque composant peut avoir la sienne</small>
+      </div>
+      <label className="bo-cut__row">
+        <span>Police de l’interface</span>
+        <FontSelect value={design.font} design={design} readOnly={readOnly} onChange={(font) => onChange({ ...design, font })} />
+      </label>
+      {design.fonts.map((f, i) => (
+        <div key={f.id} className="bo-ds__row">
+          <span className="bo-ds__fontprev" style={{ fontFamily: `'${f.family}', system-ui` }} aria-hidden="true">
+            Aa
+          </span>
+          <input
+            className="bo-input"
+            value={f.name}
+            disabled={readOnly}
+            aria-label="Nom de la police"
+            onChange={(e) => onChange({ ...design, fonts: design.fonts.map((x, j) => (j === i ? { ...x, name: e.currentTarget.value } : x)) })}
+          />
+          <span className="bo-field__hint">{f.src ? 'importée' : 'fournie'}</span>
+          <Button
+            variant="ghost"
+            icon={<Icon.trash size={15} />}
+            title={used(f.id) ? 'Utilisée' : f.src ? 'Supprimer' : 'Police fournie avec l’application'}
+            disabled={readOnly || used(f.id) || !f.src}
+            onClick={() => onChange({ ...design, fonts: design.fonts.filter((_, j) => j !== i) })}
+          />
+        </div>
+      ))}
+      <div className="bo-ds__row">
+        <input className="bo-input" placeholder="Nom sur Google Fonts (ex. Inter)" value={google} disabled={readOnly || busy} onChange={(e) => setGoogle(e.currentTarget.value)} />
+        <Button
+          icon={<Icon.plus size={15} />}
+          disabled={readOnly || busy || !google.trim()}
+          title="Télécharge la police depuis Google Fonts et l’ajoute aux fichiers du site"
+          onClick={() =>
+            run(async () => {
+              const blob = await fetchGoogleFont(google);
+              const name = google.trim();
+              const url = await uploadImage(blob, `police-${fold(name).replace(/[^a-z0-9]+/g, '-')}-${stamp()}.woff2`);
+              add(name, url);
+              setGoogle('');
+            })
+          }
+        >
+          Ajouter
+        </Button>
+      </div>
+      <Button variant="dashed" icon={<Icon.upload size={15} />} disabled={readOnly || busy} onClick={() => file.current?.click()}>
+        Importer un fichier .woff2
+      </Button>
+      <input
+        ref={file}
+        type="file"
+        accept=".woff2,font/woff2"
+        hidden
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (!f) return;
+          run(async () => {
+            const base = f.name.replace(/\.woff2$/i, '');
+            const url = await uploadImage(f, `police-${fold(base).replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${stamp()}.woff2`);
+            add(base.replace(/[-_]+/g, ' '), url);
+          });
+        }}
+      />
+      {busy && <small className="bo-scn__hint">Ajout de la police…</small>}
+      {error && <small className="bo-scn__hint bo-error">{error}</small>}
+    </div>
+  );
+}
+
+// ---- Bibliothèque (sous-onglet Styles) ------------------------------------------------------
+
 function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const [openCmp, setOpenCmp] = useState<string | null>(null);
   const colorUsed = (id: string) => Object.values(design.components).some((c) => c.bg === id || c.fg === id);
@@ -220,26 +435,41 @@ function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: 
         </Button>
       </div>
 
+      <FontsSection design={design} onChange={onChange} readOnly={readOnly} />
+
       <div className="bo-scn__section">
         <div className="bo-scn__sechead">
           <b>Composants</b>
-          <small>Modèles réutilisés par les éléments de l’interface</small>
+          <small>Modèles réutilisés par les éléments de chaque écran</small>
         </div>
         {Object.entries(design.components).map(([id, c]) => {
           const bg = design.colors.find((x) => x.id === c.bg)?.value;
           const fg = design.colors.find((x) => x.id === c.fg)?.value;
           const r = design.radii.find((x) => x.id === c.radius)?.value ?? 0;
+          const font = design.fonts.find((f) => f.id === (c.font || design.font));
+          const boxed = c.kind !== 'text' && c.kind !== 'point';
           return (
-            <section key={id} className={`bo-scn bo-step${openCmp === id ? ' is-open' : ''}`}>
+            <section key={id} data-flash-key={`cmp:${id}`} className={`bo-scn bo-step${openCmp === id ? ' is-open' : ''}`}>
               <header className="bo-scn__head bo-step__head">
                 <button type="button" className="bo-step__toggle" aria-expanded={openCmp === id} onClick={() => setOpenCmp(openCmp === id ? null : id)}>
-                  <span className="bo-ds__preview" style={{ background: bg ?? 'transparent', color: fg, borderRadius: Math.min(r, 14) }} aria-hidden="true">
-                    Aa
+                  <span
+                    className="bo-ds__preview"
+                    style={{
+                      background: c.kind === 'point' ? '#2b2b2b' : boxed ? (bg ?? 'transparent') : '#2b2b2b',
+                      color: fg,
+                      borderRadius: c.kind === 'point' ? 999 : Math.min(r, 14),
+                      fontFamily: font ? `'${font.family}', system-ui` : undefined,
+                    }}
+                    aria-hidden="true"
+                  >
+                    {c.kind === 'point' ? <i className="bo-ds__dot" style={{ background: fg }} /> : 'Aa'}
                   </span>
                   <span className="bo-step__title">
                     <b>{c.name}</b>
                     <small>
-                      {KIND_LABEL[c.kind]} · {design.colors.find((x) => x.id === c.bg)?.name ?? 'sans fond'} / {design.colors.find((x) => x.id === c.fg)?.name ?? '—'}
+                      {KIND_LABEL[c.kind]} · {boxed ? `${design.colors.find((x) => x.id === c.bg)?.name ?? 'sans fond'} / ` : ''}
+                      {design.colors.find((x) => x.id === c.fg)?.name ?? '—'}
+                      {c.font ? ` · ${font?.name ?? ''}` : ''}
                     </small>
                   </span>
                 </button>
@@ -260,18 +490,171 @@ function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: 
   );
 }
 
-function DesignUI({ value, onChange, readOnly }: { value: D; onChange: (v: D) => void; readOnly?: boolean }) {
+// ---- Éléments d'un écran -----------------------------------------------------------------
+
+function OffsetEditor({ value, onChange, readOnly }: { value: DesignElement['offset']; onChange: (o: DesignElement['offset']) => void; readOnly?: boolean }) {
+  const device = useDevice();
+  const cur: Offset = value?.[device] ?? [0, 0];
+  const set = (o: Offset) => onChange({ ...value, [device]: o });
+  const num = (k: 0 | 1, label: string) => (
+    <label className="bo-mini">
+      {label}
+      <input
+        type="number"
+        step={1}
+        value={cur[k]}
+        disabled={readOnly}
+        onChange={(e) => {
+          const n = Math.round(Number(e.currentTarget.value));
+          if (!Number.isFinite(n)) return;
+          set(k === 0 ? [n, cur[1]] : [cur[0], n]);
+        }}
+      />
+      px
+    </label>
+  );
+  return (
+    <div className="bo-ds__offset">
+      <div className="bo-ds__row">
+        <span className="bo-ds__offlabel">{device === 'mobile' ? 'Mobile' : 'Écran large'}</span>
+        {num(0, 'X')}
+        {num(1, 'Y')}
+        {(cur[0] || cur[1]) !== 0 && <Button variant="ghost" icon={<Icon.undo size={15} />} title="Remettre à sa place" disabled={readOnly} onClick={() => set([0, 0])} />}
+      </div>
+      <small className="bo-scn__hint">Glisser les poignées bleues dans l’aperçu. Réglage propre à l’aperçu {device === 'mobile' ? 'mobile' : 'écran large'} (bouton en haut).</small>
+    </div>
+  );
+}
+
+function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const def = UI_ELEMENTS.find((e) => e.id === elementId);
+  const [cmpOpen, setCmpOpen] = useState(false);
+  if (!def) return null;
+  const el = design.elements[elementId] ?? {};
+  const cmp = componentOf(design, elementId);
+  const setEl = (patch: Partial<DesignElement>) => {
+    const next: DesignElement = { ...el, ...patch };
+    for (const k of Object.keys(next) as (keyof DesignElement)[]) if (next[k] === undefined) delete next[k];
+    onChange({ ...design, elements: { ...design.elements, [elementId]: next } });
+  };
+  const comps = Object.entries(design.components).filter(([, c]) => c.kind === def.kind);
+  return (
+    <div className="bo-ds__el">
+      {def.hint && <small className="bo-scn__hint">{def.hint}</small>}
+      {def.label !== undefined && (
+        <label className="bo-cut__row">
+          <span>Texte</span>
+          <input className="bo-input" value={el.label ?? def.label} disabled={readOnly} onChange={(e) => setEl({ label: e.currentTarget.value })} />
+        </label>
+      )}
+      <label className="bo-cut__row">
+        <span>Composant</span>
+        <select className="bo-input" value={cmp} disabled={readOnly} onChange={(e) => setEl({ component: e.currentTarget.value })}>
+          {comps.map(([id, c]) => (
+            <option key={id} value={id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="bo-scn__bar">
+        <Button icon={cmpOpen ? <Icon.chevronUp size={15} /> : <Icon.chevronDown size={15} />} onClick={() => setCmpOpen(!cmpOpen)}>
+          Modifier le composant
+        </Button>
+        <Button
+          variant="dashed"
+          icon={<Icon.plus size={15} />}
+          disabled={readOnly}
+          title="Crée un composant à partir de celui-ci, réservé à cet élément"
+          onClick={() => {
+            const src = design.components[cmp];
+            if (!src) return;
+            const id = newId('cmp');
+            onChange({
+              ...design,
+              components: { ...design.components, [id]: { ...src, name: `${src.name} (${def.name})` } },
+              elements: { ...design.elements, [elementId]: { ...el, component: id } },
+            });
+          }}
+        >
+          Composant à part
+        </Button>
+      </div>
+      {cmpOpen && (
+        <div className="bo-ds__cmpbox">
+          <small className="bo-scn__hint">« {design.components[cmp]?.name ?? cmp} » : le modifier change tous les éléments qui l’utilisent.</small>
+          <ComponentEditor id={cmp} design={design} onChange={onChange} readOnly={readOnly} />
+        </div>
+      )}
+      {def.icon && (
+        <div className="bo-cut__row bo-cut__row--top">
+          <span>Icône</span>
+          <IconPicker value={el.icon} readOnly={readOnly} onChange={(icon) => setEl({ icon })} />
+        </div>
+      )}
+      {!def.fixed ? (
+        <div className="bo-cut__row bo-cut__row--top">
+          <span>Position</span>
+          <OffsetEditor value={el.offset} readOnly={readOnly} onChange={(offset) => setEl({ offset })} />
+        </div>
+      ) : (
+        <small className="bo-scn__hint">Position calculée par l’application (suit la 3D).</small>
+      )}
+    </div>
+  );
+}
+
+function ScreenElements({ screen, design, onChange, readOnly }: { screen: ScreenId; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const selected = useUiSelected();
   const selectMode = useUiSelectMode();
+  const list = UI_ELEMENTS.filter((e) => e.screens.includes(screen));
   return (
     <div className="bo-scn__wrap">
       <div className="bo-ds__select-bar">
         <Button variant={selectMode ? 'primary' : undefined} on={selectMode} icon={<Icon.target size={15} />} onClick={() => bridge.setUiSelectMode(!selectMode)}>
-          {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner un élément'}
+          {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner dans l’aperçu'}
         </Button>
       </div>
-      {selected ? <ElementPanel elementId={selected} design={value} onChange={onChange} readOnly={readOnly} /> : <StylesPanel design={value} onChange={onChange} readOnly={readOnly} />}
+      {list.map((def) => {
+        const on = selected === def.id;
+        const c = design.components[componentOf(design, def.id)];
+        const changed = !!design.elements[def.id] && Object.keys(design.elements[def.id]).length > 0;
+        return (
+          <section key={def.id} data-flash-key={`el:${def.id}`} className={`bo-scn bo-step bo-ds__elrow${on ? ' is-open' : ''}`}>
+            <header className="bo-scn__head bo-step__head">
+              <button type="button" className="bo-step__toggle" aria-expanded={on} onClick={() => bridge.setUiSelected(on ? null : def.id)}>
+                <span className="bo-step__title">
+                  <b>
+                    {def.name}
+                    {changed && <i className="bo-ds__changed" title="Modifié" />}
+                  </b>
+                  <small>
+                    {KIND_LABEL[def.kind]} · {c?.name ?? '—'}
+                  </small>
+                </span>
+              </button>
+              <span className="bo-step__chev" aria-hidden="true">
+                {on ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
+              </span>
+            </header>
+            {on && (
+              <div className="bo-scn__body">
+                <ElementEditor elementId={def.id} design={design} onChange={onChange} readOnly={readOnly} />
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
+  );
+}
+
+function DesignUI({ value, onChange, readOnly }: { value: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const screen = useUiScreen();
+  return screen === 'styles' ? (
+    <StylesPanel design={value} onChange={onChange} readOnly={readOnly} />
+  ) : (
+    <ScreenElements screen={screen} design={value} onChange={onChange} readOnly={readOnly} />
   );
 }
 

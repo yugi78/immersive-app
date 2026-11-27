@@ -141,6 +141,7 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
         {list.map((h, j) => (
           <div
             key={h.id}
+            data-flash-key={`spot:${work}:${j}`}
             draggable
             onDragStart={(e) => {
               // Pas de glisser depuis la zone de texte (sélection du texte).
@@ -320,6 +321,9 @@ function WorkTabsUI({ name }: { name: string }) {
   useLayoutEffect(() => {
     const fieldset = ref.current?.closest<HTMLElement>('[class*="_ArrayFieldItem-fieldset_"]');
     if (fieldset) fieldset.dataset.boTab = tab;
+    // Repère pour la sélection dans l'aperçu (clic sur un titre d'œuvre → cette fiche).
+    const item = fieldset?.parentElement;
+    if (item) item.dataset.flashKey = `work:${id}`;
   }, [tab]);
   return (
     <div ref={ref} className="bo-seg bo-worktabs" role="tablist" aria-label="Réglages de l'œuvre">

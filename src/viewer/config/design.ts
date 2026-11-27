@@ -1,13 +1,14 @@
 /**
  * Design de l'interface publique (content.json → design), en trois niveaux :
  *
- *   STYLES      couleurs et arrondis nommés (« Noir », « Bouton »…), partagés partout
- *   COMPOSANTS  modèles réutilisés (bouton sombre, bandeau…) : fond, texte/icône,
- *               arrondi → des styles ; changer un style change tous ses composants
- *   ÉLÉMENTS    chaque élément réel de l'interface (data-ui) : son composant, son texte
+ *   STYLES      couleurs, arrondis et polices nommés (« Noir », « Bouton »…), partagés
+ *   COMPOSANTS  modèles réutilisés (bouton sombre, bandeau, point…) : fond, texte/icône,
+ *               arrondi, police → des styles ; changer un style change ses composants
+ *   ÉLÉMENTS    chaque élément réel de l'interface (data-ui), rangé par ÉCRAN : son
+ *               composant, son texte, son icône, son décalage (desktop / mobile)
  *
- * Rendu : des variables CSS (--pv-c-<couleur>, --pv-r-<arrondi>, --cmp-*) injectées
- * dans la page ; sans réglage, l'interface est identique à sa version d'origine.
+ * Rendu : des variables CSS (--pv-c-<couleur>, --pv-r-<arrondi>, --cmp-*) et des règles
+ * injectées dans la page ; sans réglage, l'interface est identique à sa version d'origine.
  */
 
 export interface DesignColor {
@@ -22,50 +23,126 @@ export interface DesignRadius {
   /** px ; 999 : pilule (bords entièrement arrondis). */
   value: number;
 }
-export type ComponentKind = 'button' | 'panel' | 'thumb';
+export interface DesignFont {
+  id: string;
+  name: string;
+  /** Famille CSS (nom de la police). */
+  family: string;
+  /** Fichier woff2 (adresse du site) ; '' : police fournie avec l'application. */
+  src: string;
+}
+export type ComponentKind = 'button' | 'panel' | 'thumb' | 'text' | 'point';
 export interface DesignComponent {
   name: string;
   kind: ComponentKind;
-  /** Couleur de fond (id), ou '' : aucune. */
+  /** Couleur de fond (id), ou '' : aucune. Point : couleur du point. */
   bg: string;
-  /** Couleur du texte et des icônes (id). */
+  /** Couleur du texte et des icônes (id). Point : couleur du point actif. */
   fg: string;
   /** Arrondi (id). */
   radius: string;
+  /** Police (id) ; absente ou '' : celle de l'interface. */
+  font?: string;
 }
+/** Décalage d'un élément depuis sa place d'origine, en px [x, y]. */
+export type Offset = [number, number];
 export interface DesignElement {
   /** Composant (id) ; absent : celui d'origine. */
   component?: string;
   /** Texte affiché ; absent : celui d'origine. */
   label?: string;
+  /** Icône (balisage SVG) ; absente : celle d'origine. */
+  icon?: string;
+  /** Décalage en écran large et en mobile. */
+  offset?: { desktop?: Offset; mobile?: Offset };
 }
 export interface DesignConfig {
   colors: DesignColor[];
   radii: DesignRadius[];
+  fonts: DesignFont[];
+  /** Police de l'interface (id). */
+  font: string;
   components: Record<string, DesignComponent>;
   elements: Record<string, DesignElement>;
 }
 
-/** Éléments réglables de l'interface publique (data-ui dans le DOM). */
-export const UI_ELEMENTS: { id: string; name: string; kind: ComponentKind; component: string; label?: string; hint?: string }[] = [
-  { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', hint: 'Barre de la vue extérieure' },
-  { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre' },
-  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection' },
-  { id: 'home', name: 'Bouton de sortie (monument)', kind: 'button', component: 'bouton-sombre', hint: 'Retour à la vue extérieure' },
-  { id: 'share', name: 'Bouton « Partager »', kind: 'button', component: 'bouton-sombre', label: 'Partager' },
-  { id: 'pause', name: 'Bouton pause', kind: 'button', component: 'bouton-clair' },
-  { id: 'orbit', name: 'Bouton orbite libre (cube)', kind: 'button', component: 'bouton-sombre' },
-  { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair' },
-  { id: 'more', name: 'Bouton « Découvrir »', kind: 'button', component: 'bouton-clair', label: 'Découvrir' },
-  { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair' },
-  { id: 'arrows', name: 'Flèches œuvre précédente / suivante', kind: 'button', component: 'texte' },
-  { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos' },
-  { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau' },
-  { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette' },
-  { id: 'mapcard', name: 'Encart d’une œuvre (carte)', kind: 'panel', component: 'encart' },
-  { id: 'mapgo', name: 'Bouton « Voir l’œuvre » (carte)', kind: 'button', component: 'bouton-clair', label: 'Voir l’œuvre' },
-  { id: 'mapback', name: 'Bouton « Lancer / Retour à la visite » (carte)', kind: 'button', component: 'bouton-sombre' },
+/** Écrans de l'interface publique (onglets de l'onglet Interface). */
+export type ScreenId = 'start' | 'exterior' | 'tour' | 'map' | 'collection' | 'about';
+export const SCREENS: { id: ScreenId; name: string; hint: string }[] = [
+  { id: 'start', name: 'Démarrage', hint: 'Écran affiché avant l’expérience : titre, description, bouton' },
+  { id: 'exterior', name: 'Vue extérieure', hint: 'Orbite autour du monument : barre de départ, points des œuvres' },
+  { id: 'tour', name: 'Visite guidée', hint: 'Œuvres, points d’intérêt, bandeau, commandes' },
+  { id: 'map', name: 'Carte', hint: 'Carte interactive, points de vue, mini-carte' },
+  { id: 'collection', name: 'Collection', hint: 'Grille de toutes les œuvres' },
+  { id: 'about', name: 'À propos', hint: 'Crédits' },
 ];
+
+/**
+ * Lien d'un élément avec une œuvre : un clic dessus ouvre la fiche de cette œuvre.
+ * 'current' : l'œuvre affichée ; 'index' : data-work de l'élément ; 'spot' : point
+ * d'intérêt (data-spot) de l'œuvre affichée.
+ */
+export type WorkLink = 'current' | 'index' | 'spot';
+export interface UiElementDef {
+  id: string;
+  name: string;
+  kind: ComponentKind;
+  component: string;
+  screens: ScreenId[];
+  label?: string;
+  hint?: string;
+  /** L'icône peut être changée. */
+  icon?: boolean;
+  /** Position calculée par l'application (points projetés) : pas de déplacement. */
+  fixed?: boolean;
+  work?: WorkLink;
+  /** Section de la fiche d'œuvre à ouvrir (infos, points…). */
+  workTab?: string;
+}
+
+/** Éléments réglables de l'interface publique (data-ui dans le DOM). */
+export const UI_ELEMENTS: UiElementDef[] = [
+  // Démarrage
+  { id: 'splashtitle', name: 'Titre', kind: 'text', component: 'titre', screens: ['start'] },
+  { id: 'splashdesc', name: 'Description', kind: 'text', component: 'legende', screens: ['start'] },
+  { id: 'splashbtn', name: 'Bouton « Entrer »', kind: 'button', component: 'bouton-clair', screens: ['start'], hint: 'Son texte se règle plus haut' },
+  // Vue extérieure
+  { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', screens: ['exterior'] },
+  { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour'], icon: true },
+  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour'], icon: true },
+  { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
+  { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où la découpe laisse voir l’œuvre' },
+  // Visite guidée
+  { id: 'title', name: 'Titre de l’œuvre', kind: 'text', component: 'titre', screens: ['tour'], work: 'current', workTab: 'infos' },
+  { id: 'author', name: 'Auteur', kind: 'text', component: 'legende', screens: ['tour'], work: 'current', workTab: 'infos' },
+  { id: 'more', name: 'Bouton « Découvrir »', kind: 'button', component: 'bouton-clair', label: 'Découvrir', screens: ['tour'], icon: true },
+  { id: 'info', name: 'Fiche « Découvrir »', kind: 'text', component: 'legende', screens: ['tour'], work: 'current', workTab: 'contenu' },
+  { id: 'spot', name: 'Points d’intérêt', kind: 'point', component: 'point', screens: ['tour'], fixed: true, work: 'spot', workTab: 'points' },
+  { id: 'spottext', name: 'Texte des points d’intérêt', kind: 'text', component: 'legende', screens: ['tour'], fixed: true, work: 'current', workTab: 'points' },
+  { id: 'arrows', name: 'Flèches œuvre précédente / suivante', kind: 'button', component: 'texte', screens: ['tour'] },
+  { id: 'share', name: 'Bouton « Partager »', kind: 'button', component: 'bouton-sombre', label: 'Partager', screens: ['tour'], icon: true },
+  { id: 'pause', name: 'Bouton pause', kind: 'button', component: 'bouton-clair', screens: ['tour'] },
+  { id: 'orbit', name: 'Bouton orbite libre (cube)', kind: 'button', component: 'bouton-sombre', screens: ['tour'], icon: true },
+  { id: 'home', name: 'Bouton de sortie (monument)', kind: 'button', component: 'bouton-sombre', screens: ['tour', 'map'], icon: true, hint: 'Retour à la vue extérieure' },
+  { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair', screens: ['tour'], icon: true },
+  { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
+  { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette', screens: ['tour'], work: 'index', workTab: 'infos' },
+  { id: 'minimap', name: 'Mini-carte « Plans »', kind: 'panel', component: 'bandeau', screens: ['tour', 'map'] },
+  { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair', screens: ['tour', 'collection', 'about'], icon: true },
+  // Carte
+  { id: 'maptitle', name: 'Titre et consigne', kind: 'text', component: 'legende', screens: ['map'] },
+  { id: 'mapcard', name: 'Encart d’une œuvre', kind: 'panel', component: 'encart', screens: ['map'] },
+  { id: 'mapgo', name: 'Bouton « Voir l’œuvre »', kind: 'button', component: 'bouton-clair', label: 'Voir l’œuvre', screens: ['map'], icon: true },
+  { id: 'mapback', name: 'Bouton « Lancer / Retour à la visite »', kind: 'button', component: 'bouton-sombre', screens: ['map'], icon: true },
+  { id: 'mapdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['map'], fixed: true, work: 'index', workTab: 'infos' },
+  // Collection
+  { id: 'collpanel', name: 'Fenêtre Collection', kind: 'panel', component: 'bandeau', screens: ['collection'] },
+  { id: 'card', name: 'Cartes des œuvres', kind: 'thumb', component: 'carte-oeuvre', screens: ['collection'], work: 'index', workTab: 'infos' },
+  // À propos
+  { id: 'abouttext', name: 'Texte des crédits', kind: 'text', component: 'legende', screens: ['about'] },
+];
+
+export const DEFAULT_FONT: DesignFont = { id: 'mona-sans', name: 'Mona Sans', family: 'Mona Sans', src: '' };
 
 export const DEFAULT_DESIGN: DesignConfig = {
   colors: [
@@ -78,6 +155,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     { id: 'bandeau', name: 'Bandeau', value: 12 },
     { id: 'petit', name: 'Petit', value: 9 },
   ],
+  fonts: [DEFAULT_FONT],
+  font: DEFAULT_FONT.id,
   components: {
     'bouton-sombre': { name: 'Bouton sombre', kind: 'button', bg: 'noir', fg: 'blanc', radius: 'bouton' },
     'bouton-clair': { name: 'Bouton clair', kind: 'button', bg: 'blanc', fg: 'noir', radius: 'bouton' },
@@ -85,6 +164,10 @@ export const DEFAULT_DESIGN: DesignConfig = {
     bandeau: { name: 'Bandeau', kind: 'panel', bg: 'noir', fg: 'blanc', radius: 'bandeau' },
     encart: { name: 'Encart', kind: 'panel', bg: 'noir', fg: 'blanc', radius: 'carte' },
     vignette: { name: 'Vignette', kind: 'thumb', bg: '', fg: 'blanc', radius: 'petit' },
+    'carte-oeuvre': { name: 'Carte d’œuvre', kind: 'thumb', bg: '', fg: 'blanc', radius: 'bandeau' },
+    titre: { name: 'Titre', kind: 'text', bg: '', fg: 'blanc', radius: 'bouton' },
+    legende: { name: 'Texte courant', kind: 'text', bg: '', fg: 'blanc', radius: 'bouton' },
+    point: { name: 'Point', kind: 'point', bg: 'noir', fg: 'blanc', radius: 'bouton' },
   },
   elements: {},
 };
@@ -94,29 +177,71 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
   const d = DEFAULT_DESIGN;
   const colors = raw?.colors?.length ? raw.colors : d.colors;
   const radii = raw?.radii?.length ? raw.radii : d.radii;
+  const fonts = raw?.fonts?.length ? raw.fonts : d.fonts;
+  const allFonts = [...fonts, ...d.fonts.filter((f) => !fonts.some((x) => x.id === f.id))];
   return {
     // Les styles d'origine sont toujours présents (les composants y pointent).
     colors: [...colors, ...d.colors.filter((c) => !colors.some((x) => x.id === c.id))],
     radii: [...radii, ...d.radii.filter((r) => !radii.some((x) => x.id === r.id))],
+    fonts: allFonts,
+    font: allFonts.some((f) => f.id === raw?.font) ? raw!.font! : d.font,
     components: { ...structuredClone(d.components), ...raw?.components },
     elements: { ...raw?.elements },
   };
 }
 
 const safeId = (id: string) => id.replace(/[^\w-]/g, '');
+const cssStr = (s: string) => `'${s.replace(/[\\'"\n\r<>]/g, '')}'`;
+const safeUrl = (u: string) => (/^(\/|https:\/\/)[\w\-./%:]+$/.test(u) ? u : '');
+const px = (n: unknown) => `${Math.round(Number(n) || 0)}px`;
 
-/** Feuille de style générée : variables des styles, puis des composants. */
-export function designCss(d: DesignConfig, scope = '.pv-ui, .pv-splash') {
+/**
+ * Feuille de style générée : polices, variables des styles, composants, décalages.
+ * `base` : préfixe des adresses du site (sous-dossier de GitHub Pages).
+ */
+export function designCss(d: DesignConfig, base = '') {
+  const scope = '.pv-ui, .pv-splash';
+  const fontFaces = d.fonts
+    .filter((f) => f.src && safeUrl(f.src))
+    .map((f) => `@font-face { font-family: ${cssStr(f.family)}; src: url('${f.src.startsWith('/') ? base.replace(/\/$/, '') + f.src : f.src}') format('woff2'); font-weight: 100 900; font-display: swap; }`)
+    .join('\n');
+  const family = (id: string | undefined) => {
+    const f = d.fonts.find((x) => x.id === id);
+    return f ? `${cssStr(f.family)}, system-ui, sans-serif` : '';
+  };
   const vars = [
     ...d.colors.map((c) => `--pv-c-${safeId(c.id)}: ${/^#[0-9a-f]{6}$/i.test(c.value) ? c.value : '#000000'};`),
     ...d.radii.map((r) => `--pv-r-${safeId(r.id)}: ${Math.max(0, Number(r.value) || 0)}px;`),
+    family(d.font) ? `--pv-font: ${family(d.font)};` : '',
   ].join(' ');
   const col = (id: string) => (id ? `var(--pv-c-${safeId(id)})` : 'initial');
   const rad = (id: string) => (id ? `var(--pv-r-${safeId(id)})` : 'initial');
   const comps = Object.entries(d.components)
-    .map(([id, c]) => `.pv-ui [data-cmp="${safeId(id)}"] { --cmp-bg: ${c.bg ? col(c.bg) : 'transparent'}; --cmp-fg: ${col(c.fg)}; --cmp-r: ${rad(c.radius)}; }`)
+    .map(
+      ([id, c]) =>
+        `:is(.pv-ui, .pv-splash) [data-cmp="${safeId(id)}"] { --cmp-bg: ${c.bg ? col(c.bg) : 'transparent'}; --cmp-fg: ${col(c.fg)}; --cmp-r: ${rad(c.radius)}; --cmp-font: ${family(c.font) || 'inherit'}; }`,
+    )
     .join('\n');
-  return `${scope} { ${vars} }\n${comps}`;
+  // Décalages : écran large, puis mobile (largeur du conteneur, comme le reste de l'interface).
+  const offs = (which: 'desktop' | 'mobile') =>
+    Object.entries(d.elements)
+      .map(([id, e]) => {
+        const o = e.offset?.[which];
+        return o && (o[0] || o[1]) ? `:is(.pv-ui, .pv-splash) [data-ui="${safeId(id)}"] { --ox: ${px(o[0])}; --oy: ${px(o[1])}; }` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  const desk = offs('desktop');
+  const mob = offs('mobile');
+  return [
+    fontFaces,
+    `${scope} { ${vars} }`,
+    comps,
+    desk ? `@container pv (min-width: 720px) { ${desk} }\n@container pvsplash (min-width: 720px) { ${desk} }` : '',
+    mob ? `@container pv (max-width: 719px) { ${mob} }\n@container pvsplash (max-width: 719px) { ${mob} }` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /** Composant d'un élément (choisi, sinon d'origine). */
@@ -125,38 +250,87 @@ export const componentOf = (d: DesignConfig, elementId: string) =>
 
 /** Où trouver chaque élément dans l'interface publique (sélecteurs CSS). */
 export const UI_SELECTORS: Record<string, string> = {
+  splashtitle: '.pv-splash__title',
+  splashdesc: '.pv-splash__desc',
+  splashbtn: '.pv-splash__btn',
   go: '.pv-start__go',
-  map: '.pv-start__icon[data-act="map"], .pv-row [data-act="map"]',
+  map: '.pv-start__icon[data-act="map"], .pv-row [data-act="map"], .pv-minimap__expand',
   collection: '.pv-start__icon[data-act="collection"], .pv-coll',
-  home: '[data-act="stop"], [data-map="home"]',
+  about: '.pv-about-btn',
+  extdot: '.pv-ext-dot',
+  title: '.pv-head .pv-title',
+  author: '.pv-author',
+  more: '.pv-more',
+  info: '.pv-info',
+  spot: '.pv-spot',
+  spottext: '.pv-spot__text, .pv-spotcard',
+  arrows: '.pv-arrow',
   share: '.pv-share',
   pause: '.pv-pause',
   orbit: '.pv-orbit',
+  home: '[data-act="stop"], [data-map="home"]',
   resume: '.pv-resume',
-  more: '.pv-more',
-  close: '.pv-info-close, .pv-info-close--bottom, .pv-overlay__close',
-  arrows: '.pv-arrow',
-  about: '.pv-about-btn',
   strip: '.pv-strip',
   thumb: '.pv-thumb',
+  minimap: '.pv-minimap',
+  close: '.pv-info-close, .pv-info-close--bottom, .pv-overlay__close',
+  maptitle: '.pv-map__head',
   mapcard: '.pv-map__card',
   mapgo: '.pv-map__card-go',
   mapback: '.pv-map__back',
+  mapdot: '.pv-map__dots .pv-map__dot',
+  collpanel: '.pv-collection__panel',
+  card: '.pv-card',
+  abouttext: '.pv-about__text',
 };
 
+/** Icônes d'origine (remises quand l'icône choisie est retirée). */
+const originalIcons = new WeakMap<Element, string>();
+
+/** Balisage SVG sûr : un seul <svg>, sans script, gestionnaire d'évènement ni lien externe. */
+export function cleanSvg(markup: string): string {
+  const m = /<svg[\s\S]*<\/svg>/i.exec(markup ?? '');
+  if (!m) return '';
+  let s = m[0];
+  if (/<script|<foreignObject|<iframe/i.test(s)) return '';
+  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href|xlink:href)\s*=\s*("|')\s*(?!#)[^"']*\2/gi, '');
+  return s.length <= 20000 ? s : '';
+}
+
 /**
- * Marque les éléments de l'interface (data-ui, data-cmp) et applique leurs textes.
- * À rappeler quand une partie de l'interface est (re)construite.
+ * Marque les éléments de l'interface (data-ui, data-cmp) et applique leurs textes et
+ * icônes. À rappeler quand une partie de l'interface est (re)construite.
  */
 export function tagUi(root: ParentNode, d: DesignConfig) {
   for (const def of UI_ELEMENTS) {
     const sel = UI_SELECTORS[def.id];
     if (!sel) continue;
+    const conf = d.elements[def.id];
     root.querySelectorAll<HTMLElement>(sel).forEach((el) => {
       el.dataset.ui = def.id;
       el.dataset.cmp = componentOf(d, def.id);
+      if (def.icon) {
+        // Pilule : icône dans <i> ; bouton rond : le <svg> lui-même.
+        const holder = el.querySelector<HTMLElement>(':scope > i') ?? el;
+        const svg = holder.querySelector(':scope > svg');
+        if (svg) {
+          if (!originalIcons.has(el)) originalIcons.set(el, svg.outerHTML);
+          const want = (conf?.icon && cleanSvg(conf.icon)) || originalIcons.get(el)!;
+          if (svg.outerHTML !== want) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = want;
+            const next = tpl.content.firstElementChild;
+            if (next) {
+              next.setAttribute('aria-hidden', 'true');
+              svg.replaceWith(next);
+              // Une icône remise à l'origine garde la même référence pour la prochaine fois.
+              if (!conf?.icon) originalIcons.set(el, next.outerHTML);
+            }
+          }
+        }
+      }
       if (def.label === undefined) return;
-      const label = d.elements[def.id]?.label ?? def.label;
+      const label = conf?.label ?? def.label;
       // Le texte est dans un <span> (bouton avec icône) ou directement dans le bouton.
       const target = el.querySelector('span') ?? (el.children.length === 0 ? el : null);
       if (target && target.textContent !== label) target.textContent = label;
