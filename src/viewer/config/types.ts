@@ -148,6 +148,40 @@ export interface ScenarioPoint {
   durationMs: number;
 }
 
+/** Point d'un plan animé : position de la caméra et point regardé. */
+export interface ShotPoint {
+  position: Vec3;
+  target: Vec3;
+}
+
+/**
+ * Plan animé : chemin de caméra parcouru du premier au dernier point en `durationMs`,
+ * selon une courbe de vitesse (cubic-bezier [x1, y1, x2, y2], comme en CSS).
+ */
+export interface Shot {
+  id: string;
+  name: string;
+  points: ShotPoint[];
+  durationMs: number;
+  ease: [number, number, number, number];
+  /** Arrivée sur ce plan depuis le précédent : coupe franche, ou raccord doux (durée des raccords). */
+  enter: 'cut' | 'blend';
+  /** Chemin fermé : revient au premier point sans à-coup (boucle d'un seul plan). */
+  closed: boolean;
+  /** Découpe pendant ce plan. */
+  cut: string[];
+}
+
+/** Parcours animé (mode) : suite de plans, rejouée ou non. */
+export interface MotionMode {
+  enabled: boolean;
+  shots: Shot[];
+  /** Rejoue la suite à la fin ; sinon retour à la vue extérieure. */
+  repeat: boolean;
+  /** Un geste du visiteur rend la main (vue extérieure, sur place). */
+  interruptible: boolean;
+}
+
 /**
  * Scénario de l'expérience :
  *
@@ -159,7 +193,7 @@ export interface ScenarioPoint {
  *
  * Chaque élément porte sa découpe (formes de la bibliothèque, onglet Rendu).
  */
-export type ModeId = 'orbit' | 'tour';
+export type ModeId = 'orbit' | 'tour' | 'motion';
 export type PassageId = 'orbit>tour' | 'tour>orbit';
 
 /** Trajet de caméra : arrivée du ciel (paramétrique) ou points de passage, sur une durée totale. */
@@ -231,11 +265,12 @@ export interface TourMode {
 export interface ScenarioConfig {
   intro: IntroConfig;
   /** Boucle d'attente : à l'accueil (avant le premier geste) et sur inactivité en vue extérieure. */
-  loop: { enabled: boolean; points: ScenarioPoint[]; cut: string[] };
+  loop: { enabled: boolean; shots: Shot[] };
   /** Mode où arrive le visiteur après l'accueil. */
   firstMode: ModeId;
   orbit: OrbitMode;
   tour: TourMode;
+  motion: MotionMode;
   passages: Record<PassageId, Passage>;
   /** Raccords de l'accueil (intro → boucle → premier mode), et fondu de chaque forme. */
   blend: { durationMs: number; cut: string[]; cutFade: Record<string, number> };

@@ -11,6 +11,7 @@ import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
 import { createScenario, homePose } from './scene/scenario';
+import { playableShots } from './config/motion';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE } from './config/scenario';
 import { easeInOut } from './tour/path';
 import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
@@ -73,7 +74,17 @@ export interface Viewer {
   /** Remplace le scénario d'ouverture à chaud (back-office). */
   setScenario(scenario: ScenarioConfig): void;
   /** Scénario : rejouer depuis le début, jouer une étape (aperçu), revenir à la vue de départ. */
-  scenario: { replay(): void; playLoop(): void; playPassage(id: PassageId): void; goHome(): void; readonly state: string; readonly part: string };
+  scenario: {
+    replay(): void;
+    playLoop(from?: number): void;
+    playMotion(from?: number): void;
+    playPassage(id: PassageId): void;
+    goHome(): void;
+    readonly state: string;
+    readonly part: string;
+    /** Plan en cours (boucle, parcours animé) et son avancement. */
+    readonly shot: { kind: 'loop' | 'motion'; index: number; id: string; progress: number } | null;
+  };
   /** Caméra (back-office) : pose courante, placement, vue de départ depuis la caméra. */
   view: {
     pose(): { position: Vec3; target: Vec3 };
@@ -428,6 +439,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       hash: opts.urlHash ?? true,
       viewCamera: () => editorTools?.viewCamera ?? camera,
       design: () => designCfg,
+      motion: {
+        available: () => scenarioCfg.motion.enabled && playableShots(scenarioCfg.motion.shots).length > 0,
+        active: () => scenario.inMotion,
+        start: () => scenario.enterMotion(),
+        stop: () => scenario.leaveMotion(),
+      },
     });
     const i = tourUi!.initialIndex();
     if (i >= 0) tour.start(i);
@@ -473,7 +490,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     editorTools.setScenarioHelpers({
       paths,
-      loops: c.loop.enabled ? [{ id: 'loop', points: c.loop.points.map((x) => x.position) }] : [],
+      // Plans de la boucle d'attente et du parcours animé (repères scn:<loop|motion>.<plan>:<n>).
+      loops: [
+        ...(c.loop.enabled ? c.loop.shots.map((x) => ({ id: `loop.${x.id}`, points: x.points.map((p) => p.position), closed: x.closed })) : []),
+        ...(c.motion.enabled ? c.motion.shots.map((x) => ({ id: `motion.${x.id}`, points: x.points.map((p) => p.position), closed: x.closed })) : []),
+      ],
       homes: [{ id: 'orbit', position: r(poses.orbit.position) }],
     });
   }
@@ -742,7 +763,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         tour.cancel();
         scenario.replay();
       },
-      playLoop: () => scenario.playLoop(),
+      playLoop: (from) => scenario.playLoop(from),
+      playMotion: (from) => scenario.playMotion(from),
+      get shot() {
+        return scenario.shot;
+      },
       playPassage: (id) => scenario.playPassage(id),
       goHome: () => {
         tour.cancel();

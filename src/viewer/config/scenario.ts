@@ -1,9 +1,11 @@
-import type { IntroConfig, ModeId, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Vec3 } from './types';
+import type { IntroConfig, ModeId, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Shot, Vec3 } from './types';
+import { normalizeShot, shotFromLoopPoints } from './motion';
 
 /** Modes de l'expérience (libellés du back-office). */
 export const MODES: { id: ModeId | 'walk'; label: string; hint: string; soon?: boolean }[] = [
   { id: 'orbit', label: 'Vue extérieure', hint: 'Orbite autour du bâtiment' },
   { id: 'tour', label: 'Visite guidée', hint: 'Œuvre par œuvre' },
+  { id: 'motion', label: 'Parcours animé', hint: 'Plans de caméra enchaînés' },
   { id: 'walk', label: 'Visite à pied', hint: 'Bientôt', soon: true },
 ];
 export const modeLabel = (id: ModeId) => MODES.find((m) => m.id === id)?.label ?? id;
@@ -36,7 +38,7 @@ export function defaultScenario(): ScenarioConfig {
       interruptible: true,
       endAtNext: true,
     },
-    loop: { enabled: false, points: [], cut: [] },
+    loop: { enabled: false, shots: [] },
     firstMode: 'orbit',
     orbit: {
       start: { distance: 120, azimuthDeg: 200, elevationDeg: 25 },
@@ -49,9 +51,18 @@ export function defaultScenario(): ScenarioConfig {
       cut: [],
     },
     tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {}, edgeRange: {} },
+    motion: { enabled: false, shots: [], repeat: true, interruptible: true },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     blend: { durationMs: 2500, cut: [], cutFade: {} },
   };
+}
+
+/** Boucle d'attente : ancienne forme (points avec durées) → plans. */
+type LoopRaw = { enabled?: boolean; shots?: Partial<Shot>[]; points?: ScenarioPoint[]; cut?: string[] };
+function loopOf(raw: LoopRaw | undefined): ScenarioConfig['loop'] {
+  if (raw?.shots) return { enabled: !!raw.enabled, shots: raw.shots.map(normalizeShot) };
+  const pts = raw?.points ?? [];
+  return { enabled: !!raw?.enabled && pts.length >= 3, shots: pts.length ? [shotFromLoopPoints(pts, raw?.cut ?? [])] : [] };
 }
 
 // ---- Conversion des anciens formats --------------------------------------------------
@@ -154,7 +165,7 @@ function fromV2(v: V2): ScenarioConfig {
   const idle = (control?.idle as { action?: string; afterMs?: number } | undefined) ?? {};
   return {
     intro,
-    loop: { enabled: !!loop && loopPoints.length >= 3 && (first?.id === loop.id || byId(intro.enabled ? path?.onEnd : '')?.id === loop.id), points: loopPoints, cut: loop?.cut ?? [] },
+    loop: loopOf({ enabled: !!loop && loopPoints.length >= 3 && (first?.id === loop.id || byId(intro.enabled ? path?.onEnd : '')?.id === loop.id), points: loopPoints, cut: loop?.cut ?? [] }),
     firstMode: after?.kind === 'tour' ? 'tour' : 'orbit',
     orbit: control
       ? {
@@ -164,6 +175,7 @@ function fromV2(v: V2): ScenarioConfig {
         }
       : d.orbit,
     tour: { ...defaultScenario().tour, startWork: (tour?.startWork as number | undefined) ?? 0 },
+    motion: d.motion,
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     blend: { durationMs: v.blendMs ?? 2500, cut: control?.arriveCut ?? [], cutFade: {} },
   };
@@ -189,7 +201,7 @@ function fromV1(v1: V1, use: Use): ScenarioConfig {
       interruptible: (i.interruptible as boolean) ?? false,
       cut: ids(use.intro),
     },
-    loop: { enabled: loopOk, points: v1.loop?.points ?? [], cut: ids(use.loop) },
+    loop: loopOf({ enabled: loopOk, points: v1.loop?.points ?? [], cut: ids(use.loop) }),
     firstMode: 'orbit',
     orbit: {
       ...pickOrbit(v1.control ?? {}, d.orbit),
@@ -197,6 +209,7 @@ function fromV1(v1: V1, use: Use): ScenarioConfig {
       cut: ids(use.orbit),
     },
     tour: defaultScenario().tour,
+    motion: d.motion,
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     blend: { durationMs: v1.blendMs ?? 2500, cut: ids(use.transit), cutFade: {} },
   };
@@ -214,10 +227,11 @@ function normalizeBase(raw: Legacy): ScenarioConfig {
     const c = s as ScenarioConfig;
     return {
       intro: { ...d.intro, ...c.intro },
-      loop: { ...d.loop, ...c.loop },
+      loop: loopOf(c.loop as LoopRaw),
       firstMode: c.firstMode ?? 'orbit',
       orbit: { ...d.orbit, ...c.orbit, start: { ...d.orbit.start, ...c.orbit.start }, idle: { ...d.orbit.idle, ...c.orbit.idle } },
       tour: { ...d.tour, ...c.tour },
+      motion: { ...d.motion, ...c.motion, shots: (c.motion?.shots ?? []).map(normalizeShot) },
       passages: { 'orbit>tour': { ...newPassage(), ...c.passages['orbit>tour'] }, 'tour>orbit': { ...newPassage(), ...c.passages['tour>orbit'] } },
       blend: { ...d.blend, ...c.blend },
     };

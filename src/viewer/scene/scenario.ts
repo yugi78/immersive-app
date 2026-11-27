@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { OrbitMode, PassageId, ScenarioConfig, ScenarioPoint } from '../config/types';
+import type { OrbitMode, PassageId, ScenarioConfig, Shot } from '../config/types';
+import { cubicBezier, playableShots } from '../config/motion';
 import { easeInOut, Path } from '../tour/path';
 import { createIntro } from './intro';
 import type { SceneReference } from './reference';
@@ -19,9 +20,11 @@ import type { SceneReference } from './reference';
  * extérieure, l'inactivité déclenche la rotation automatique ou la boucle d'attente.
  */
 
-export type ScenarioState = 'intro' | 'blend' | 'loop' | 'passage' | 'control' | 'paused';
+export type ScenarioState = 'intro' | 'blend' | 'loop' | 'motion' | 'passage' | 'control' | 'paused';
 /** Partie de l'expérience en cours (découpe, back-office). */
-export type ScenarioPart = 'intro' | 'loop' | 'orbit' | 'tour' | PassageId | 'blend';
+export type ScenarioPart = 'intro' | 'loop' | 'motion' | 'orbit' | 'tour' | PassageId | 'blend';
+/** Suite de plans : boucle d'attente ou parcours animé. */
+export type SequenceKind = 'loop' | 'motion';
 
 const v3 = (p: readonly number[]) => new Vector3(p[0], p[1], p[2]);
 const lookQuat = (from: Vector3, target: Vector3, up: Vector3) =>
@@ -38,34 +41,35 @@ export function homePose(orbit: Pick<OrbitMode, 'start'>, focus: Vector3) {
 }
 
 /**
- * Boucle de points : positions et points regardés sur deux splines Catmull-Rom
- * fermées, chaque segment parcouru dans la durée de son point d'arrivée.
+ * Chemin d'un plan : positions et points regardés sur deux splines Catmull-Rom, avancés
+ * ensemble (mêmes points aux mêmes instants). La position avance à vitesse constante le
+ * long du chemin, modulée par la courbe de vitesse du plan.
  */
-function createLoopPath(points: ScenarioPoint[]) {
-  const n = points.length;
-  const pos = points.map((p) => v3(p.position));
-  const tgt = points.map((p) => v3(p.target));
-  const usable = n >= 3;
-  const posCurve = usable ? new CatmullRomCurve3(pos, true, 'centripetal') : null;
-  const tgtCurve = usable ? new CatmullRomCurve3(tgt, true, 'centripetal') : null;
-  const durations = Array.from({ length: usable ? n : 0 }, (_, i) => Math.max(points[(i + 1) % n].durationMs, 1) / 1000);
-  const total = durations.reduce((a, b) => a + b, 0);
-  function at(time: number, outPos: Vector3, outTgt: Vector3) {
-    if (!posCurve || !tgtCurve) {
-      if (n) {
-        outPos.copy(pos[0]);
-        outTgt.copy(tgt[0]);
+export function createShotCurve(shot: Shot) {
+  const pos = shot.points.map((p) => v3(p.position));
+  const tgt = shot.points.map((p) => v3(p.target));
+  const closed = shot.closed && pos.length >= 3;
+  const posCurve = new CatmullRomCurve3(pos, closed, 'centripetal');
+  posCurve.arcLengthDivisions = 400;
+  const tgtCurve = new CatmullRomCurve3(tgt, closed, 'centripetal');
+  const length = pos.length >= 2 ? posCurve.getLength() : 0;
+  const ease = cubicBezier(shot.ease);
+  return {
+    length,
+    /** Pose à la fraction `k` (0–1) de la durée du plan. */
+    at(k: number, outPos: Vector3, outTgt: Vector3) {
+      if (pos.length < 2) {
+        outPos.copy(pos[0] ?? outPos);
+        outTgt.copy(tgt[0] ?? outTgt);
+        return;
       }
-      return;
-    }
-    let t = ((time % total) + total) % total;
-    let i = 0;
-    while (i < n - 1 && t > durations[i]) t -= durations[i++];
-    const g = (i + Math.min(t / durations[i], 1)) / n;
-    posCurve.getPoint(g, outPos);
-    tgtCurve.getPoint(g, outTgt);
-  }
-  return { at };
+      const u = ease(Math.min(Math.max(k, 0), 1));
+      // Caméra immobile (panoramique sur place) : pas de longueur, avancement direct.
+      const t = length > 1e-3 ? posCurve.getUtoTmapping(u, 0) : u;
+      posCurve.getPoint(t, outPos);
+      tgtCurve.getPoint(t, outTgt);
+    },
+  };
 }
 
 interface Options {
@@ -102,14 +106,29 @@ export function createScenario(o: Options) {
 
   let sky: ReturnType<typeof createIntro> | null = null;
   let way: { path: Path; look: Vector3; nextLook: Vector3 | null; duration: number; time: number; done: () => void } | null = null;
-  let loop: { path: ReturnType<typeof createLoopPath>; time: number } | null = null;
+  /** Suite de plans en cours (boucle d'attente ou parcours animé). */
+  let seq: {
+    kind: SequenceKind;
+    shots: Shot[];
+    index: number;
+    curve: ReturnType<typeof createShotCurve>;
+    duration: number;
+    time: number;
+    repeat: boolean;
+    onEnd: () => void;
+  } | null = null;
+  /** Suite en cours, y compris pendant un raccord entre deux plans. */
+  let seqKind: SequenceKind | null = null;
   let blend: { fromPos: Vector3; toPos: Vector3; fromQ: Quaternion; toQ: Quaternion; fromTgt: Vector3; toTgt: Vector3; time: number; duration: number; then: () => void } | null = null;
   /** Après une prise en main sur place : la cible d'orbite glisse vers le focus. */
   let retarget = false;
   let idleTimer: number | undefined;
 
   const cfg = () => o.config();
-  const loopOk = () => cfg().loop.enabled && cfg().loop.points.length >= 3;
+  const loopShots = () => playableShots(cfg().loop.shots);
+  const motionShots = () => playableShots(cfg().motion.shots);
+  const loopOk = () => cfg().loop.enabled && loopShots().length > 0;
+  const motionOk = () => cfg().motion.enabled && motionShots().length > 0;
   const orbitPose = () => homePose(cfg().orbit, reference.focus);
 
   function markReady() {
@@ -121,16 +140,18 @@ export function createScenario(o: Options) {
     blend = null;
     sky = null;
     way = null;
-    loop = null;
+    seq = null;
+    seqKind = null;
     retarget = false;
   }
 
   // ---- Poses de départ --------------------------------------------------------------
 
-  const loopPose = () => {
-    const p = cfg().loop.points[0];
+  const shotPose = (shot: Shot | undefined) => {
+    const p = shot?.points[0];
     return p ? { position: v3(p.position), target: v3(p.target) } : null;
   };
+  const loopPose = () => shotPose(loopShots()[0]);
   /** Départ de ce qui suit l'intro : la boucle d'attente, ou le premier mode. */
   const afterIntroPose = () => (loopOk() ? loopPose() : cfg().firstMode === 'orbit' ? orbitPose() : null);
 
@@ -222,14 +243,57 @@ export function createScenario(o: Options) {
     clearIdle();
     stopMotion();
     loopFromIdle = fromIdle;
-    const pose = loopPose();
-    if (!pose) return goFirstMode();
-    blendTo(pose, () => {
-      markReady();
-      loop = { path: createLoopPath(cfg().loop.points), time: 0 };
-      state = 'loop';
-      part = 'loop';
-    });
+    if (!loopOk()) return goFirstMode();
+    playSequence('loop', loopShots(), 0, true, () => {}, true);
+  }
+
+  // ---- Plans enchaînés ------------------------------------------------------------------
+
+  /**
+   * Joue une suite de plans à partir du plan `from`. Entrée dans un plan : coupe franche
+   * (la caméra saute à son premier point) ou raccord doux, selon le plan ; `blendIn` :
+   * raccord doux pour le premier plan joué quoi qu'il arrive (arrivée depuis l'accueil).
+   */
+  function playSequence(kind: SequenceKind, shots: Shot[], from: number, repeat: boolean, onEnd: () => void, blendIn = false) {
+    stopMotion();
+    clearIdle();
+    seqKind = kind;
+    controls.enabled = false;
+    controls.autoRotate = false;
+    if (!shots.length) return onEnd();
+    const run = (index: number, first: boolean) => {
+      const shot = shots[index];
+      const curve = createShotCurve(shot);
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const begin = () => {
+        markReady();
+        seq = { kind, shots, index, curve, duration: Math.max(shot.durationMs, 100) / 1000 * (reduced ? 2 : 1), time: 0, repeat, onEnd };
+        state = kind;
+        part = kind;
+        curve.at(0, camera.position, lookTarget);
+        camera.lookAt(lookTarget);
+      };
+      const pose = shotPose(shot)!;
+      if ((first && blendIn) || shot.enter === 'blend') blendTo(pose, begin);
+      else begin();
+    };
+    nextShot = (index) => run(index, false);
+    run(Math.min(Math.max(from, 0), shots.length - 1), true);
+  }
+  let nextShot: (index: number) => void = () => {};
+
+  /** Parcours animé : depuis la vue extérieure (bouton) ou comme premier mode. */
+  function enterMotion(from = 0) {
+    if (!motionOk()) return;
+    if (o.tour.active) o.tour.cancel();
+    loopFromIdle = false;
+    const m = cfg().motion;
+    playSequence('motion', motionShots(), from, m.repeat, () => blendTo(orbitPose(), () => enterOrbit(reference.focus)));
+  }
+  /** Fin du parcours animé (bouton « Quitter ») : retour à la vue de départ. */
+  function leaveMotion() {
+    stopMotion();
+    blendTo(orbitPose(), () => enterOrbit(reference.focus));
   }
 
   /** Premier mode après l'accueil. `onSpot` : la vue extérieure démarre là où est la caméra. */
@@ -237,6 +301,7 @@ export function createScenario(o: Options) {
     stopMotion();
     markReady();
     if (cfg().firstMode === 'tour') return startTourNow(cfg().tour.startWork);
+    if (cfg().firstMode === 'motion' && motionOk()) return enterMotion();
     if (onSpot) return takeOver();
     blendTo(orbitPose(), () => enterOrbit(reference.focus));
   }
@@ -341,9 +406,11 @@ export function createScenario(o: Options) {
   // déjà tourner la vue quand il donne la main.
   const onInput = () => {
     if (o.flying?.()) return;
-    if (state === 'loop') {
+    if (state === 'loop' || (state === 'blend' && seqKind === 'loop')) {
       if (loopFromIdle) takeOver();
       else goFirstMode(true);
+    } else if (state === 'motion' || (state === 'blend' && seqKind === 'motion')) {
+      if (cfg().motion.interruptible) takeOver();
     } else if (state === 'intro' && cfg().intro.interruptible) goFirstMode(true);
     else if (state === 'blend' && ready) takeOver();
   };
@@ -379,10 +446,20 @@ export function createScenario(o: Options) {
         way = null;
         done();
       }
-    } else if (state === 'loop' && loop) {
-      loop.time += delta;
-      loop.path.at(loop.time, camera.position, lookTarget);
+    } else if ((state === 'loop' || state === 'motion') && seq) {
+      seq.time += delta;
+      const k = seq.duration > 0 ? Math.min(seq.time / seq.duration, 1) : 1;
+      seq.curve.at(k, camera.position, lookTarget);
       camera.lookAt(lookTarget);
+      if (k >= 1) {
+        const { index, shots, repeat, onEnd } = seq;
+        if (index + 1 < shots.length) nextShot(index + 1);
+        else if (repeat) nextShot(0);
+        else {
+          seq = null;
+          onEnd();
+        }
+      }
     } else if (state === 'blend' && blend) {
       blend.time += delta;
       const k = Math.min(blend.time / blend.duration, 1);
@@ -409,7 +486,8 @@ export function createScenario(o: Options) {
       case 'intro':
         return { ids: c.intro.cut, progress: null };
       case 'loop':
-        return { ids: c.loop.cut, progress: null };
+      case 'motion':
+        return { ids: seq?.shots[seq.index]?.cut ?? [], progress: null };
       case 'orbit':
         return { ids: c.orbit.cut, progress: null };
       case 'blend':
@@ -432,8 +510,18 @@ export function createScenario(o: Options) {
     },
     /** Trajet, boucle, raccord ou passage en cours : le scénario pilote la caméra. */
     get driving() {
-      return state === 'intro' || state === 'loop' || state === 'blend' || state === 'passage';
+      return state === 'intro' || state === 'loop' || state === 'motion' || state === 'blend' || state === 'passage';
     },
+    /** Plan en cours d'une suite (boucle, parcours animé), ou null. */
+    get shot() {
+      return seq ? { kind: seq.kind, index: seq.index, id: seq.shots[seq.index].id, progress: seq.duration > 0 ? Math.min(seq.time / seq.duration, 1) : 1 } : null;
+    },
+    /** Parcours animé en cours (plans ou raccord entre deux plans). */
+    get inMotion() {
+      return seqKind === 'motion';
+    },
+    enterMotion,
+    leaveMotion,
     lookTarget,
     cutNow,
     begin,
@@ -467,11 +555,21 @@ export function createScenario(o: Options) {
       if (i.enabled) runIntro();
       else afterIntro();
     },
-    /** Joue la boucle d'attente (aperçu). */
-    playLoop() {
+    /** Joue la boucle d'attente (aperçu), à partir d'un plan. */
+    playLoop(from = 0) {
       previewing = true;
       if (o.tour.active) o.tour.cancel();
-      startLoop(true);
+      loopFromIdle = true;
+      if (!loopShots().length) return;
+      playSequence('loop', loopShots(), from, true, () => {}, from === 0);
+    },
+    /** Joue le parcours animé (aperçu), à partir d'un plan. */
+    playMotion(from = 0) {
+      previewing = true;
+      if (o.tour.active) o.tour.cancel();
+      const shots = motionShots();
+      if (!shots.length) return;
+      playSequence('motion', shots, from, cfg().motion.repeat, () => blendTo(orbitPose(), () => enterOrbit(reference.focus)));
     },
     /** Joue un passage (aperçu) : depuis la vue de départ, ou depuis la première œuvre. */
     playPassage(id: PassageId) {

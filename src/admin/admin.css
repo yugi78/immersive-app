@@ -2170,3 +2170,97 @@ select.bo-input {
   right: -5px;
   bottom: -5px;
 }
+
+/* ---- Plans animés (boucle d'attente, parcours animé) ---- */
+.bo-shots {
+  display: grid;
+  gap: 8px;
+}
+.bo-shots__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bo-shot .bo-step__head {
+  position: relative;
+  overflow: hidden;
+}
+.bo-shot.is-playing {
+  border-color: var(--bo-accent);
+}
+.bo-shot__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--bo-accent);
+}
+.bo-ease {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.bo-ease__svg {
+  width: 168px;
+  height: 168px;
+  touch-action: none;
+  user-select: none;
+}
+.bo-ease__box {
+  fill: var(--bo-soft);
+  stroke: var(--bo-line);
+}
+.bo-ease__diag {
+  stroke: var(--bo-line-strong);
+  stroke-dasharray: 3 3;
+}
+.bo-ease__curve {
+  fill: none;
+  stroke: var(--bo-accent);
+  stroke-width: 2.5;
+}
+.bo-ease__arm {
+  stroke: var(--bo-faint);
+  stroke-width: 1.2;
+}
+.bo-ease__handle {
+  fill: #fff;
+  stroke: var(--bo-accent);
+  stroke-width: 2;
+  cursor: grab;
+}
+.bo-ease__handle.is-drag {
+  fill: var(--bo-accent);
+  cursor: grabbing;
+}
+.bo-ease__label {
+  font-size: 9px;
+  fill: var(--bo-muted);
+}
+.bo-ease__side {
+  display: grid;
+  gap: 8px;
+}
+.bo-ease__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bo-ease__presets button {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--bo-line);
+  border-radius: 999px;
+  background: var(--bo-surface);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bo-ease__presets button.is-on {
+  border-color: var(--bo-accent);
+  background: var(--bo-accent-soft);
+  color: var(--bo-accent-ink);
+  font-weight: 600;
+}

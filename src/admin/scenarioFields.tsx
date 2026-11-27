@@ -1,7 +1,9 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, MODES, modeLabel, PASSAGES } from '../viewer/config/scenario';
-import type { CutPreset, ModeId, Passage, PassageId, ScenarioConfig, ScenarioPoint, Vec3 } from '../viewer/config/types';
+import type { CutPreset, ModeId, Passage, PassageId, ScenarioConfig, Vec3 } from '../viewer/config/types';
+import { playableShots } from '../viewer/config/motion';
+import { ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
 import { Slider, Switch } from './fields';
 import { Icon } from './icons';
@@ -222,99 +224,6 @@ function CutPicker({ label, value, presets, onChange, readOnly, fades, onFades }
   );
 }
 
-/** Points de la boucle d'attente (position + point regardé + durée), réordonnables. */
-function LoopPoints({ points, onChange, readOnly }: { points: ScenarioPoint[]; onChange: (p: ScenarioPoint[]) => void; readOnly?: boolean }) {
-  const viewer = useViewer();
-  const [drag, setDrag] = useState<number | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
-  const set = (i: number, patch: Partial<ScenarioPoint>) => onChange(points.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= points.length || from === to) return;
-    const next = [...points];
-    const [p] = next.splice(from, 1);
-    next.splice(to, 0, p);
-    onChange(next);
-  };
-  const fromCamera = (): Pick<ScenarioPoint, 'position' | 'target'> | null => {
-    const pose = viewer?.view.pose();
-    return pose ? { position: pose.position, target: pose.target } : null;
-  };
-  return (
-    <div className="bo-scn__points">
-      {points.map((p, i) => (
-        <div
-          key={i}
-          className={`bo-item${drag === i ? ' is-drag' : ''}`}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (drag !== null) move(drag, i);
-            setDrag(null);
-          }}
-        >
-          <div className="bo-item__head">
-            <span className="bo-item__handle">
-              <span
-                className="bo-grip"
-                draggable={!readOnly}
-                title="Glisser pour changer l'ordre"
-                onDragStart={(e) => {
-                  setDrag(i);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
-                onDragEnd={() => setDrag(null)}
-              >
-                <Icon.grip size={16} />
-              </span>
-              <span className="bo-num bo-num--loop">{i + 1}</span>
-              <label className="bo-mini" title={i === 0 ? 'Durée pour revenir du dernier point à celui-ci (fermeture de la boucle)' : 'Durée pour venir du point précédent'}>
-                {i === 0 ? 'retour en' : 'en'}
-                <input
-                  type="number"
-                  min={0.1}
-                  step={0.1}
-                  value={sec(p.durationMs)}
-                  disabled={readOnly}
-                  onChange={(e) => {
-                    const n = Number(e.currentTarget.value);
-                    if (Number.isFinite(n) && n > 0) set(i, { durationMs: ms(n) });
-                  }}
-                />
-                s
-              </label>
-            </span>
-            <span className="bo-scn__actions">
-              <GizmoButton markerKey={`scn:loop:${i}`} label="" onMove={(position) => set(i, { position })} />
-              <Button variant="ghost" icon={<Icon.camera size={15} />} title="Remplacer par la vue actuelle de la caméra" disabled={readOnly || !viewer} onClick={() => {
-                const pose = fromCamera();
-                if (pose) set(i, pose);
-              }} />
-              <Button variant="ghost" icon={<Icon.eye size={15} />} title="Placer la caméra sur ce point" disabled={!viewer} onClick={() => viewer?.view.setPose(p.position, p.target)} />
-              <Button variant="ghost" icon={open === i ? <Icon.chevronUp size={15} /> : <Icon.chevronDown size={15} />} title="Coordonnées" onClick={() => setOpen(open === i ? null : i)} />
-              <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce point" disabled={readOnly} onClick={() => onChange(points.filter((_, j) => j !== i))} />
-            </span>
-          </div>
-          {open === i && (
-            <div className="bo-scn__coords">
-              <small>Position de la caméra</small>
-              <XYZ value={p.position} onChange={(position: Vec3) => set(i, { position })} readOnly={readOnly} />
-              <small>Point regardé</small>
-              <XYZ value={p.target} onChange={(target: Vec3) => set(i, { target })} readOnly={readOnly} />
-            </div>
-          )}
-        </div>
-      ))}
-      <Button variant="dashed" icon={<Icon.plus size={15} />} disabled={readOnly || !viewer} onClick={() => {
-        const pose = fromCamera();
-        if (pose) onChange([...points, { ...pose, durationMs: points.at(-1)?.durationMs ?? 3000 }]);
-      }}>
-        Ajouter la vue actuelle
-      </Button>
-      {points.length < 3 && <p className="bo-scn__warn">Au moins 3 points pour former une boucle.</p>}
-    </div>
-  );
-}
-
 /** Points de passage d'un trajet, et son point regardé. `id` : clé des repères 3D (intro, orbit>tour…). */
 function Waypoints(p: { id: string; waypoints: Vec3[]; look: Vec3 | null; endsOnNext: boolean; onChange: (v: { waypoints?: Vec3[]; look?: Vec3 | null }) => void; readOnly?: boolean; children?: ReactNode }) {
   const viewer = useViewer();
@@ -423,7 +332,12 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const works = useMemo(() => (tourWorks ?? []).map((w, i) => w.infos?.title || `Œuvre ${i + 1}`), [tourWorks]);
   const patch = <K extends keyof S>(k: K, v: Partial<S[K]>) => onChange({ ...s, [k]: { ...(s[k] as object), ...v } } as S);
   const setPassage = (id: PassageId, v: Partial<Passage>) => onChange({ ...s, passages: { ...s.passages, [id]: { ...s.passages[id], ...v } } });
-  const loopOk = s.loop.enabled && s.loop.points.length >= 3;
+  const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
+  const m = s.motion;
+  const motionShots = playableShots(m.shots);
+  const cutOfShot = (label: string) => (shot: { cut: string[] }, set: (cut: string[]) => void) => (
+    <CutPicker label={label} value={shot.cut} presets={presets} readOnly={readOnly} onChange={set} />
+  );
   const i = s.intro;
   const o = s.orbit;
 
@@ -485,19 +399,13 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           icon={<Icon.rotate size={15} />}
           tone="loop"
           title="Boucle d’attente"
-          summary={s.loop.enabled ? `${s.loop.points.length} points · jusqu’au premier geste` : 'Désactivée'}
+          summary={s.loop.enabled ? `${s.loop.shots.length} plan${s.loop.shots.length > 1 ? 's' : ''} · jusqu’au premier geste` : 'Désactivée'}
           enabled={s.loop.enabled}
           onToggle={(enabled) => patch('loop', { enabled })}
           readOnly={readOnly}
         >
-          <LoopPoints points={s.loop.points} readOnly={readOnly} onChange={(points) => patch('loop', { points })} />
-          <CutPicker label="Découpe pendant la boucle" value={s.loop.cut} presets={presets} readOnly={readOnly} onChange={(cut) => patch('loop', { cut })} />
-          <div className="bo-scn__bar">
-            <Button icon={<Icon.play size={15} />} disabled={!viewer || !loopOk} onClick={() => viewer?.scenario.playLoop()}>
-              Jouer la boucle
-            </Button>
-          </div>
-          <p className="bo-scn__help">Revient aussi en vue extérieure après une inactivité, si vous le choisissez.</p>
+          <ShotList kind="loop" shots={s.loop.shots} readOnly={readOnly} onChange={(shots) => patch('loop', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
+          <p className="bo-scn__help">Les plans s’enchaînent puis reprennent au premier, jusqu’au premier geste. Revient aussi en vue extérieure après une inactivité, si vous le choisissez.</p>
         </Card>
         <Link text={`raccord ${fmtS(s.blend.durationMs)}`} />
         <label className="bo-cut__row bo-scn__first">
@@ -505,6 +413,9 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           <select className="bo-input" value={s.firstMode} disabled={readOnly} onChange={(e) => onChange({ ...s, firstMode: e.currentTarget.value as ModeId })}>
             <option value="orbit">{modeLabel('orbit')}</option>
             <option value="tour">{modeLabel('tour')}</option>
+            <option value="motion" disabled={!m.enabled || !motionShots.length}>
+              {modeLabel('motion')}
+            </option>
           </select>
         </label>
         <div className="bo-scn__raccords">
@@ -547,7 +458,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             options={[
               { value: 'none', label: 'Rien' },
               { value: 'rotate', label: 'Rotation' },
-              { value: 'loop', label: 'Boucle d’attente', disabled: !loopOk, title: loopOk ? undefined : 'Activez une boucle d’attente d’au moins 3 points' },
+              { value: 'loop', label: 'Boucle d’attente', disabled: !loopOk, title: loopOk ? undefined : 'Activez une boucle d’attente avec au moins un plan de 2 points' },
             ]}
           />
           {o.idle.action !== 'none' && <Slider label="Après" min={1} max={120} step={0.5} unit="s" value={sec(o.idle.afterMs)} readOnly={readOnly} onChange={(v) => patch('orbit', { idle: { ...o.idle, afterMs: ms(v) } })} />}
@@ -590,8 +501,25 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           </div>
           <p className="bo-scn__help">Les œuvres et leurs parcours se règlent dans l’onglet Œuvres.</p>
         </Card>
-        {MODES.filter((m) => m.soon).map((m) => (
-          <Card key={m.id} icon={<Icon.fly size={15} />} tone="soon" title={m.label} summary="Bientôt" soon enabled={false} />
+        <Card
+          icon={<Icon.camera size={15} />}
+          tone="loop"
+          title={modeLabel('motion')}
+          summary={m.enabled ? `Bouton « Parcours animé » · ${m.shots.length} plan${m.shots.length > 1 ? 's' : ''}${m.repeat ? ' · en boucle' : ''}` : 'Désactivé'}
+          enabled={m.enabled}
+          onToggle={(enabled) => patch('motion', { enabled })}
+          readOnly={readOnly}
+        >
+          <p className="bo-scn__help">
+            Une suite de plans de caméra : chaque plan est un chemin parcouru du premier au dernier point, à la vitesse et selon la courbe choisies ; d’un plan à
+            l’autre, la caméra coupe (cut) ou fait un raccord doux. Le visiteur le lance avec le bouton « Parcours animé » de la vue extérieure.
+          </p>
+          <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
+          <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
+          <Switch label="Un geste rend la main" hint="Le visiteur passe en vue extérieure, sur place" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
+        </Card>
+        {MODES.filter((x) => x.soon).map((x) => (
+          <Card key={x.id} icon={<Icon.fly size={15} />} tone="soon" title={x.label} summary="Bientôt" soon enabled={false} />
         ))}
       </Section>
 

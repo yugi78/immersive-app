@@ -179,6 +179,36 @@ const waypoints = (v: unknown, n: string) => {
   return w.map((p, i) => vec3(p, `${n}[${i}]`));
 };
 const lookOf = (v: unknown, n: string) => (v == null ? null : vec3(v, n));
+/** Plans animés (boucle d'attente, parcours animé). */
+const shots = (v: unknown, n: string) => {
+  if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
+  if (v.length > 32) throw new Error(`${n} : 32 plans au plus`);
+  const seen = new Set<string>();
+  return v.map((x, i) => {
+    const q = (x ?? {}) as Record<string, unknown>;
+    const p = `${n}[${i}]`;
+    const id = str(q.id, `${p}.id`, /^[\w-]{1,40}$/);
+    if (seen.has(id)) throw new Error(`${p}.id en double`);
+    seen.add(id);
+    const pts = q.points ?? [];
+    if (!Array.isArray(pts) || pts.length > 64) throw new Error(`${p}.points : 64 points au plus`);
+    const ease = q.ease;
+    if (!Array.isArray(ease) || ease.length !== 4) throw new Error(`${p}.ease doit être [x1, y1, x2, y2]`);
+    return {
+      id,
+      name: str(q.name ?? '', `${p}.name`),
+      points: pts.map((pt, j) => {
+        const r = (pt ?? {}) as Record<string, unknown>;
+        return { position: vec3(r.position, `${p}.points[${j}].position`), target: vec3(r.target, `${p}.points[${j}].target`) };
+      }),
+      durationMs: positive(q.durationMs, `${p}.durationMs`),
+      ease: ease.map((e, k) => Math.min(Math.max(num(e, `${p}.ease[${k}]`), 0), 1)),
+      enter: str(q.enter ?? 'cut', `${p}.enter`, /^(cut|blend)$/),
+      closed: bool(q.closed ?? false, `${p}.closed`),
+      cut: cutIds(q.cut, `${p}.cut`),
+    };
+  });
+};
 /** Fondu de chaque forme sur un trajet : { id: part du trajet (0,01–0,5) }. */
 const fades = (v: unknown, n: string) => {
   if (v == null) return {};
@@ -222,9 +252,18 @@ OBJECT_KEYS.scenario = {
   },
   loop: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    return { enabled: bool(q.enabled, `${n}.enabled`), points: scenarioPoints(q.points ?? [], `${n}.points`), cut: cutIds(q.cut, `${n}.cut`) };
+    return { enabled: bool(q.enabled, `${n}.enabled`), shots: shots(q.shots ?? [], `${n}.shots`) };
   },
-  firstMode: (v, n) => str(v, n, /^(orbit|tour)$/),
+  motion: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    return {
+      enabled: bool(q.enabled ?? false, `${n}.enabled`),
+      shots: shots(q.shots ?? [], `${n}.shots`),
+      repeat: bool(q.repeat ?? true, `${n}.repeat`),
+      interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
+    };
+  },
+  firstMode: (v, n) => str(v, n, /^(orbit|tour|motion)$/),
   orbit: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
     const st = (q.start ?? {}) as Record<string, unknown>;

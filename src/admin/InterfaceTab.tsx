@@ -121,6 +121,13 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
         </>
       )}
 
+      {screen === 'motion' && (
+        <>
+          <p className="bo-scn__help">Les plans du parcours se règlent dans Expérience › Modes › Parcours animé.</p>
+          {elements}
+        </>
+      )}
+
       {screen === 'collection' && elements}
 
       {screen === 'about' && (

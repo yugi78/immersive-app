@@ -70,7 +70,7 @@ export interface ScenarioHelpers {
   /** Trajets point par point : points de passage, point regardé, arrivée sur l'étape suivante. */
   paths: { id: string; waypoints: Vec3[]; look: Vec3; end: Vec3 | null }[];
   /** Boucles d'attente : positions des points. */
-  loops: { id: string; points: Vec3[] }[];
+  loops: { id: string; points: Vec3[]; closed?: boolean }[];
   /** Prises en main : vue de départ. */
   homes: { id: string; position: Vec3 }[];
 }
@@ -272,7 +272,7 @@ export function createEditorTools(ctx: EditorContext) {
   function setScenarioHelpers(h: ScenarioHelpers) {
     const keys = JSON.stringify([
       h.paths.map((p) => [p.id, p.waypoints.length, !!p.end]),
-      h.loops.map((l) => [l.id, l.points.length]),
+      h.loops.map((l) => [l.id, l.points.length, l.closed !== false]),
       h.homes.map((x) => x.id),
     ]);
     if (keys !== scnKeys) {
@@ -324,7 +324,7 @@ export function createEditorTools(ctx: EditorContext) {
     }
     for (const l of h.loops) {
       l.points.forEach((w, j) => put(`scn:${l.id}:${j}`, w));
-      setLine(`scn:${l.id}:path`, l.points, true);
+      setLine(`scn:${l.id}:path`, l.points, l.closed !== false);
     }
   }
 

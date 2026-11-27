@@ -67,11 +67,12 @@ export interface DesignConfig {
 }
 
 /** Écrans de l'interface publique (onglets de l'onglet Interface). */
-export type ScreenId = 'start' | 'exterior' | 'tour' | 'map' | 'collection' | 'about';
+export type ScreenId = 'start' | 'exterior' | 'tour' | 'motion' | 'map' | 'collection' | 'about';
 export const SCREENS: { id: ScreenId; name: string; hint: string }[] = [
   { id: 'start', name: 'Démarrage', hint: 'Écran affiché avant l’expérience : titre, description, bouton' },
   { id: 'exterior', name: 'Vue extérieure', hint: 'Orbite autour du monument : barre de départ, points des œuvres' },
   { id: 'tour', name: 'Visite guidée', hint: 'Œuvres, points d’intérêt, bandeau, commandes' },
+  { id: 'motion', name: 'Parcours animé', hint: 'Plans de caméra enchaînés (réglés dans Expérience › Modes)' },
   { id: 'map', name: 'Carte', hint: 'Carte interactive, points de vue, mini-carte' },
   { id: 'collection', name: 'Collection', hint: 'Grille de toutes les œuvres' },
   { id: 'about', name: 'À propos', hint: 'Crédits' },
@@ -111,6 +112,8 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour'], icon: true },
   { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour'], icon: true },
   { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
+  { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior'], hint: 'Affiché si le parcours animé est activé' },
+  { id: 'motionstop', name: 'Bouton « Quitter le parcours »', kind: 'button', component: 'bouton-clair', label: 'Quitter le parcours', screens: ['motion'], icon: true },
   { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où la découpe laisse voir l’œuvre' },
   // Visite guidée
   { id: 'title', name: 'Titre de l’œuvre', kind: 'text', component: 'titre', screens: ['tour'], work: 'current', workTab: 'infos' },
@@ -253,7 +256,9 @@ export const UI_SELECTORS: Record<string, string> = {
   splashtitle: '.pv-splash__title',
   splashdesc: '.pv-splash__desc',
   splashbtn: '.pv-splash__btn',
-  go: '.pv-start__go',
+  go: '.pv-start__go:not(.pv-start__motion)',
+  motiongo: '.pv-start__motion',
+  motionstop: '.pv-motion-stop',
   map: '.pv-start__icon[data-act="map"], .pv-row [data-act="map"], .pv-minimap__expand',
   collection: '.pv-start__icon[data-act="collection"], .pv-coll',
   about: '.pv-about-btn',

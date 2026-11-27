@@ -39,6 +39,8 @@ export interface TourUiOptions {
   hash: boolean;
   /** Design de l'interface (onglet Design UI) : composants et textes des éléments. */
   design?: () => DesignConfig;
+  /** Parcours animé (mode du scénario) : disponible, en cours, lancer, quitter. */
+  motion?: { available(): boolean; active(): boolean; start(): void; stop(): void };
 }
 
 type Screen = 'exterior' | 'auto' | 'info';
@@ -149,9 +151,11 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
+    <button type="button" class="pv-pill pv-motion-stop" data-act="motion-stop"><span>Quitter le parcours</span><i>${ICONS.close}</i></button>
     <div class="pv-start">
       <button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>
       <button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="start">Visite guidée</button>
+      <button type="button" class="pv-pill pv-pill--dark pv-start__go pv-start__motion" data-act="motion">Parcours animé</button>
       <button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="collection" aria-label="Ouvrir la collection">${ICONS.grid}</button>
     </div>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
@@ -203,6 +207,8 @@ export function createTourUi(o: TourUiOptions) {
     minimapCanvas: $<HTMLCanvasElement>('.pv-minimap canvas'),
     minimapDots: $('.pv-minimap__dots'),
     start: $('.pv-start'),
+    motionGo: $('.pv-start__motion'),
+    motionStop: $('.pv-motion-stop'),
     collection: $('.pv-collection'),
     collectionGrid: $('.pv-collection__grid'),
     collectionCount: $('.pv-collection__count'),
@@ -273,6 +279,8 @@ export function createTourUi(o: TourUiOptions) {
   let arrivalHand = false;
 
   let shown = false;
+  /** Parcours animé en cours au dernier affichage (l'interface suit ses changements). */
+  let motionShown = false;
   function applyScreen() {
     const inTour = screen !== 'exterior';
     // Entrée et sortie (passage extérieur ↔ intérieur) : aucune interface, la
@@ -282,7 +290,11 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.resume, inTour && hidden && !transition && !mapOpen);
     if (show && !shown) animateTitle();
     shown = show;
-    fade(el.start, status.state === 'idle' && !collectionOpen && !mapOpen);
+    const inMotion = !!o.motion?.active();
+    motionShown = inMotion;
+    el.motionGo.style.display = o.motion?.available() ? '' : 'none';
+    fade(el.start, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
+    fade(el.motionStop, status.state === 'idle' && inMotion && !collectionOpen && !mapOpen);
     const mobile = MOBILE.matches;
     const info = show && screen === 'info';
     fade([el.head, el.veil], show);
@@ -299,9 +311,9 @@ export function createTourUi(o: TourUiOptions) {
     // Flèches du carrousel : écran de visite seulement (la fiche occupe le bord gauche).
     fade(el.arrows, show && screen === 'auto');
     // « À propos » : vue extérieure seulement.
-    fade(el.aboutBtn, status.state === 'idle' && !collectionOpen && !mapOpen);
+    fade(el.aboutBtn, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
     // Vue extérieure : points d'œuvre.
-    const ext = status.state === 'idle' && !collectionOpen && !mapOpen;
+    const ext = status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion;
     extShown = ext;
     fade(el.extDots, ext);
     fade(el.hotspots, show && screen === 'auto' && status.state === 'loop');
@@ -887,7 +899,11 @@ export function createTourUi(o: TourUiOptions) {
     if (s !== 'collection' && collectionOpen) openCollection(false);
     if (s !== 'about' && aboutOpen) openAbout(false);
     if (s !== 'map' && mapOpen) mapUi?.close();
-    if (s === 'exterior' || s === 'start') {
+    if (s !== 'motion' && o.motion?.active()) o.motion.stop();
+    if (s === 'motion') {
+      if (tour.active) tour.cancel();
+      if (!o.motion?.active()) o.motion?.start();
+    } else if (s === 'exterior' || s === 'start') {
       if (tour.active) tour.stop();
     } else if (s === 'tour') {
       if (!tour.active) tour.start(Math.max(0, Math.min(work, o.works().length - 1)));
@@ -914,6 +930,8 @@ export function createTourUi(o: TourUiOptions) {
     'info-open': () => setScreen('info'),
     'info-close': () => setScreen('auto'),
     'spot-close': () => closeSpotCard(),
+    motion: () => o.motion?.start(),
+    'motion-stop': () => o.motion?.stop(),
     // Provisoire : carte interactive (étape « Carte ») et orbite libre (étape « Cube »).
     map: () => mapUi?.open(0),
     // Cube : orbite libre, main qui secoue 1 s (sans texte), à chaque fois.
@@ -1053,6 +1071,7 @@ export function createTourUi(o: TourUiOptions) {
   return {
     /** Chaque image, après la mise à jour de la caméra. */
     update(dt: number) {
+      if (!!o.motion?.active() !== motionShown) applyScreen();
       measureT += dt;
       if (measureT > 0.5) {
         measureT = 0;
@@ -1076,7 +1095,8 @@ export function createTourUi(o: TourUiOptions) {
     openMap: (view = 0) => mapUi?.open(view),
     showScreen,
     /** Écran affiché (back-office). */
-    currentScreen: (): ScreenId => (collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : 'exterior'),
+    currentScreen: (): ScreenId =>
+      collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : 'exterior',
     closeMap: () => mapUi?.close(),
     initialIndex: () => (o.hash ? workFromHash() : -1),
     dispose() {

@@ -1410,3 +1410,15 @@
     translate: var(--ox, 0px) var(--oy, 0px);
   }
 }
+
+/* ---- Parcours animé : quitter ---- */
+.pv-motion-stop {
+  position: absolute;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  white-space: nowrap;
+}
+.pv-ui .pv-motion-stop[data-ui] {
+  translate: calc(-50% + var(--ox, 0px)) var(--oy, 0px);
+}
