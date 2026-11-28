@@ -1,4 +1,4 @@
-import { Box3Helper, Color, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
+import { Box3Helper, Color, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId } from './config/types';
 import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
@@ -70,7 +70,13 @@ export interface Viewer {
   /** Affiche l'écran de démarrage (aperçu du back-office) ; au clic, le scénario est rejoué. */
   previewStart(): void;
   /** Back-office : affiche un écran de l'interface ; œuvre affichée en visite (-1 sinon). */
-  ui: { show(screen: ScreenId, work?: number): void; readonly workIndex: number; readonly screen: ScreenId };
+  ui: {
+    show(screen: ScreenId, work?: number): void;
+    readonly workIndex: number;
+    readonly screen: ScreenId;
+    /** Back-office : glisser les pastilles de la timeline les place (null : désactivé). */
+    setTimelineEdit(cb: ((id: string, t: number) => void) | null): void;
+  };
   /** Remplace le scénario d'ouverture à chaud (back-office). */
   setScenario(scenario: ScenarioConfig): void;
   /** Scénario : rejouer depuis le début, jouer une étape (aperçu), revenir à la vue de départ. */
@@ -78,6 +84,8 @@ export interface Viewer {
     replay(): void;
     playLoop(from?: number): void;
     playMotion(from?: number): void;
+    /** Parcours animé : aller à la fraction `f` (0–1) de sa durée. */
+    seek(f: number): void;
     playPassage(id: PassageId): void;
     goHome(): void;
     readonly state: string;
@@ -421,6 +429,23 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Interface créée à la fin de l'intro (pas de visite pendant l'ouverture).
   // L'interface publique lance et quitte la visite par le scénario (passages : trajet
   // éventuel entre la vue extérieure et la visite) ; le reste passe à la visite.
+  // Points d'œuvre du parcours animé : rien entre la caméra et l'œuvre (scan, maquettes).
+  const lineOfSight = (() => {
+    const ray = new Raycaster();
+    const dir = new Vector3();
+    let targets: Object3D[] | null = null;
+    return (from: Vector3, to: Vector3) => {
+      targets ??= rootsWhere((x) => !!x.pick);
+      dir.subVectors(to, from);
+      const d = dir.length();
+      if (d < 0.5) return true;
+      ray.set(from, dir.normalize());
+      ray.near = 0.1;
+      ray.far = d - 0.6;
+      return ray.intersectObjects(targets, true).length === 0;
+    };
+  })();
+
   const uiTour = Object.assign(Object.create(tour) as typeof tour, {
     start: (i: number) => (tour.active ? tour.start(i) : scenario.enterTour(i)),
     stop: () => (tour.active ? scenario.leaveTour() : undefined),
@@ -444,7 +469,17 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         active: () => scenario.inMotion,
         start: () => scenario.enterMotion(),
         stop: () => scenario.leaveMotion(),
+        timeline: () => {
+          const m = scenarioCfg.motion;
+          const t = scenario.motionTimeline();
+          return { show: m.timeline, total: t.total, time: t.time, markers: m.markers };
+        },
+        seek: (time, hold) => scenario.seekMotion(time, hold),
+        release: () => scenario.release(),
+        looking: () => scenario.looking,
+        resume: () => scenario.resumeLook(),
       },
+      lineOfSight,
     });
     const i = tourUi!.initialIndex();
     if (i >= 0) tour.start(i);
@@ -677,7 +712,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView };
+  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -742,6 +777,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       get workIndex() {
         return tour.active ? tour.status().index : -1;
       },
+      setTimelineEdit(cb) {
+        tourUi?.setTimelineEdit(cb);
+      },
       get screen(): ScreenId {
         return previewSplash ? 'start' : (tourUi?.currentScreen() ?? 'exterior');
       },
@@ -792,6 +830,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       playLoop: (from) => scenario.playLoop(from),
       playMotion: (from) => scenario.playMotion(from),
+      seek: (f) => {
+        if (!scenario.inMotion) scenario.enterMotion();
+        scenario.seekMotion(f * scenario.motionTimeline().total);
+      },
       get shot() {
         return scenario.shot;
       },

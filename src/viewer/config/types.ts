@@ -178,7 +178,7 @@ export interface MotionMode {
   shots: Shot[];
   /** Rejoue la suite à la fin ; sinon retour à la vue extérieure. */
   repeat: boolean;
-  /** Un geste du visiteur rend la main (vue extérieure, sur place). */
+  /** Un geste du visiteur permet de regarder autour (le parcours s'arrête puis reprend). */
   interruptible: boolean;
   /**
    * Transition depuis la vue extérieure jusqu'au premier plan (et retour, à la sortie) :
@@ -187,6 +187,20 @@ export interface MotionMode {
    * À la sortie, les mêmes plages sont parcourues dans l'autre sens.
    */
   transition: { durationMs: number; outRange: Record<string, [number, number]>; inRange: Record<string, [number, number]> };
+  /** Regard libre (geste) : reprise automatique du parcours après ce délai sans geste (ms). */
+  resumeMs: number;
+  /** Timeline du parcours (barre au-dessus des boutons), avec ses pastilles. */
+  timeline: boolean;
+  /** Pastilles de la timeline : œuvre, et place sur le parcours (0–1 de la durée totale). */
+  markers: MotionMarker[];
+}
+
+export interface MotionMarker {
+  id: string;
+  /** Œuvre (index dans la visite) : son nom s'affiche avec la pastille. */
+  work: number;
+  /** Place sur le parcours, de 0 (début) à 1 (fin). */
+  t: number;
 }
 
 /**

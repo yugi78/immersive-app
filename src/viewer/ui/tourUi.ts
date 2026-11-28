@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { tagUi, type DesignConfig, type ScreenId } from '../config/design';
+import { tagUi, type BarAction, type BarScreen, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -39,8 +39,22 @@ export interface TourUiOptions {
   hash: boolean;
   /** Design de l'interface (onglet Design UI) : composants et textes des éléments. */
   design?: () => DesignConfig;
-  /** Parcours animé (mode du scénario) : disponible, en cours, lancer, quitter. */
-  motion?: { available(): boolean; active(): boolean; start(): void; stop(): void };
+  /** Parcours animé (mode du scénario) : disponible, en cours, lancer, quitter, timeline, regard libre. */
+  motion?: {
+    available(): boolean;
+    active(): boolean;
+    start(): void;
+    stop(): void;
+    /** Timeline : affichée ?, durée totale et instant courant (s), pastilles (place 0–1). */
+    timeline(): { show: boolean; total: number; time: number; markers: { id: string; t: number; work: number }[] };
+    /** Aller à l'instant `time` (s) ; `hold` : la tirette reste tenue. */
+    seek(time: number, hold: boolean): void;
+    release(): void;
+    looking(): boolean;
+    resume(): void;
+  };
+  /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
+  lineOfSight?: (from: Vector3, to: Vector3) => boolean;
 }
 
 type Screen = 'exterior' | 'auto' | 'info';
@@ -135,7 +149,7 @@ export function createTourUi(o: TourUiOptions) {
         <div class="pv-row__group">
           <button type="button" class="pv-round pv-round--dark pv-orbit" data-act="orbit" aria-label="Tourner librement autour de l'œuvre">${ICONS.cube}</button>
           <button type="button" class="pv-pill pv-pill--dark pv-coll" data-act="collection" aria-label="Ouvrir la collection"><span>Collection</span><i>${ICONS.grid}</i></button>
-          <button type="button" class="pv-round pv-round--dark pv-home pv-mobile" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.pantheon}</button>
+          <button type="button" class="pv-round pv-round--dark pv-home pv-mobile" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
         </div>
       </div>
       <div class="pv-strip">
@@ -146,18 +160,21 @@ export function createTourUi(o: TourUiOptions) {
           <button type="button" class="pv-spotcard__close" data-act="spot-close" aria-label="Fermer">${ICONS.close}</button>
         </div>
       </div>
-      <button type="button" class="pv-round pv-round--dark pv-home pv-home--corner" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.pantheon}</button>
+      <button type="button" class="pv-round pv-round--dark pv-home pv-home--corner" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
     </div>
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
-    <button type="button" class="pv-pill pv-motion-stop" data-act="motion-stop"><span>Quitter le parcours</span><i>${ICONS.close}</i></button>
-    <div class="pv-start">
-      <button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>
-      <button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="start">Visite guidée</button>
-      <button type="button" class="pv-pill pv-pill--dark pv-start__go pv-start__motion" data-act="motion">Parcours animé</button>
-      <button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="collection" aria-label="Ouvrir la collection">${ICONS.grid}</button>
+
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__center"></div><div class="pv-bar__corner"></div></div>
+    <div class="pv-bar pv-mbar" data-bar="motion">
+      <div class="pv-tl" aria-label="Timeline du parcours">
+        <div class="pv-tl__markers"></div>
+        <div class="pv-tl__track"><i class="pv-tl__fill"></i><button type="button" class="pv-tl__handle" aria-label="Position dans le parcours"></button></div>
+      </div>
+      <div class="pv-bar__center"></div><div class="pv-bar__corner"></div>
     </div>
+    <button type="button" class="pv-round pv-look-resume" data-act="look-resume" aria-label="Reprendre le parcours">${ICONS.back}</button>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
       <div class="pv-collection__panel">
         <div class="pv-collection__head"><h2>Collection</h2><span class="pv-collection__count"></span></div>
@@ -207,8 +224,13 @@ export function createTourUi(o: TourUiOptions) {
     minimapCanvas: $<HTMLCanvasElement>('.pv-minimap canvas'),
     minimapDots: $('.pv-minimap__dots'),
     start: $('.pv-start'),
-    motionGo: $('.pv-start__motion'),
-    motionStop: $('.pv-motion-stop'),
+    mbar: $('.pv-mbar'),
+    tl: $('.pv-tl'),
+    tlTrack: $('.pv-tl__track'),
+    tlFill: $('.pv-tl__fill'),
+    tlHandle: $('.pv-tl__handle'),
+    tlMarkers: $('.pv-tl__markers'),
+    lookResume: $('.pv-look-resume'),
     collection: $('.pv-collection'),
     collectionGrid: $('.pv-collection__grid'),
     collectionCount: $('.pv-collection__count'),
@@ -279,8 +301,9 @@ export function createTourUi(o: TourUiOptions) {
   let arrivalHand = false;
 
   let shown = false;
-  /** Parcours animé en cours au dernier affichage (l'interface suit ses changements). */
+  /** Parcours animé, regard libre au dernier affichage (l'interface suit leurs changements). */
   let motionShown = false;
+  let lookShown = false;
   function applyScreen() {
     const inTour = screen !== 'exterior';
     // Entrée et sortie (passage extérieur ↔ intérieur) : aucune interface, la
@@ -291,10 +314,14 @@ export function createTourUi(o: TourUiOptions) {
     if (show && !shown) animateTitle();
     shown = show;
     const inMotion = !!o.motion?.active();
+    const looking = inMotion && !!o.motion?.looking();
     motionShown = inMotion;
-    el.motionGo.style.display = o.motion?.available() ? '' : 'none';
+    lookShown = looking;
+    root.classList.toggle('is-motion', inMotion);
+    root.querySelectorAll<HTMLElement>('[data-act="motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
     fade(el.start, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
-    fade(el.motionStop, status.state === 'idle' && inMotion && !collectionOpen && !mapOpen);
+    fade(el.mbar, status.state === 'idle' && inMotion && !looking && !collectionOpen && !mapOpen);
+    fade(el.lookResume, status.state === 'idle' && looking && !collectionOpen && !mapOpen);
     const mobile = MOBILE.matches;
     const info = show && screen === 'info';
     fade([el.head, el.veil], show);
@@ -312,8 +339,8 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.arrows, show && screen === 'auto');
     // « À propos » : vue extérieure seulement.
     fade(el.aboutBtn, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
-    // Vue extérieure : points d'œuvre.
-    const ext = status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion;
+    // Vue extérieure et parcours animé : points d'œuvre.
+    const ext = status.state === 'idle' && !collectionOpen && !mapOpen;
     extShown = ext;
     fade(el.extDots, ext);
     fade(el.hotspots, show && screen === 'auto' && status.state === 'loop');
@@ -384,15 +411,25 @@ export function createTourUi(o: TourUiOptions) {
     const d = cutRel.addScaledVector(cutAxis, -t).length();
     return t > 1 && d < c.uCutRadius.value - c.uCutFeather.value;
   }
+  /** Parcours animé : œuvre en vue (ligne de vue libre), vérifiée une œuvre par image. */
+  const sight = new Map<number, boolean>();
+  let sightNext = 0;
   function updateExtDots(dt: number) {
     if (!extShown) return;
     const W = o.container.clientWidth;
     const H = o.container.clientHeight;
     const k = 1 - Math.exp(-8 * dt);
-    for (const d of extDots) {
+    const motion = !!o.motion?.active();
+    if (motion && extDots.length) {
+      const i = sightNext++ % extDots.length;
+      const c = cam();
+      sight.set(i, o.lineOfSight ? o.lineOfSight(c.position, extDots[i].pos) : true);
+    }
+    for (const [j, d] of extDots.entries()) {
       ndc.copy(d.pos).project(cam());
       const onScreen = ndc.z < 1 && Math.abs(ndc.x) < 0.95 && Math.abs(ndc.y) < 0.95;
-      d.a += ((onScreen && extVisible(d.pos) ? 1 : 0) - d.a) * k;
+      const seen = motion ? !!sight.get(j) : extVisible(d.pos);
+      d.a += ((onScreen && seen ? 1 : 0) - d.a) * k;
       d.btn.style.opacity = d.a.toFixed(3);
       d.btn.style.visibility = d.a < 0.02 ? 'hidden' : '';
       d.btn.style.transform = `translate(${((ndc.x + 1) / 2) * W}px, ${((1 - ndc.y) / 2) * H}px)`;
@@ -882,6 +919,173 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.about, on);
   }
 
+  // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
+  let barsKey = '';
+  function barButton(a: BarAction, screen: BarScreen) {
+    switch (a) {
+      case 'tour':
+        return `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="start">Visite guidée</button>`;
+      case 'motion':
+        return screen === 'motion' ? '' : `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="motion">Parcours animé</button>`;
+      case 'map':
+        return `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>`;
+      case 'collection':
+        return `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="collection" aria-label="Ouvrir la collection">${ICONS.grid}</button>`;
+      case 'exit':
+        return screen === 'exterior'
+          ? ''
+          : `<button type="button" class="pv-round pv-round--dark pv-home pv-start__icon" data-act="motion-stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
+    }
+  }
+  function buildBars() {
+    const bars = o.design?.().bars;
+    if (!bars) return;
+    const key = JSON.stringify(bars);
+    if (key === barsKey) return;
+    barsKey = key;
+    for (const screen of ['exterior', 'motion'] as BarScreen[]) {
+      const host = root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)!;
+      const b = bars[screen];
+      host.querySelector('.pv-bar__center')!.innerHTML = b.center.map((a) => barButton(a, screen)).join('');
+      host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? barButton(b.corner, screen) : '';
+    }
+  }
+
+  // ---- Timeline du parcours animé --------------------------------------------------------
+  /** Capture du pointeur (sans effet si le pointeur n'est plus actif). */
+  const capture = (t: HTMLElement, id: number) => {
+    try {
+      t.setPointerCapture(id);
+    } catch {
+      // Pointeur déjà relâché : rien à capturer.
+    }
+  };
+  /** Zoom (mobile) : facteur courant et voulu, centre (0–1), fin du maintien après relâché. */
+  const zoom = { k: 1, want: 1, center: 0.5, until: 0 };
+  let tlKey = '';
+  let tlDrag: { id: number; moved: boolean; x0: number; press: number } | null = null;
+  /** Back-office : glisser une pastille la déplace (au lieu d'y aller). */
+  let tlEdit: ((id: string, t: number) => void) | null = null;
+  let markerDrag: { id: string; el: HTMLElement } | null = null;
+  const win = () => {
+    const w = 1 / zoom.k;
+    const lo = Math.min(Math.max(zoom.center - w / 2, 0), 1 - w);
+    return { lo, w };
+  };
+  const toX = (f: number) => {
+    const { lo, w } = win();
+    return (f - lo) / w;
+  };
+  const fromClient = (x: number) => {
+    const r = el.tlTrack.getBoundingClientRect();
+    const u = Math.min(Math.max((x - r.left) / Math.max(r.width, 1), 0), 1);
+    const { lo, w } = win();
+    return lo + u * w;
+  };
+  function buildMarkers() {
+    const tl = o.motion?.timeline();
+    const works = o.works();
+    const key = JSON.stringify([tl?.markers, works.map((w) => w.title)]);
+    if (key === tlKey) return;
+    tlKey = key;
+    el.tlMarkers.innerHTML = (tl?.markers ?? [])
+      .map((m) => {
+        const w = works[m.work];
+        return `<button type="button" class="pv-tl__marker" data-marker="${esc(m.id)}" data-t="${m.t}" data-work="${m.work}" aria-label="${esc(w?.title ?? '')}"><span>${esc(w?.title ?? '')}</span></button>`;
+      })
+      .join('');
+    applyDesign();
+  }
+  function updateTimeline(dt: number) {
+    const tl = o.motion?.timeline();
+    const show = !!tl?.show && tl.total > 0;
+    el.tl.style.display = show ? '' : 'none';
+    if (!show || !tl) return;
+    buildMarkers();
+    // Zoom : maintenu 2 s après le relâché, puis retour.
+    if (zoom.want > 1 && !tlDrag && performance.now() > zoom.until) zoom.want = 1;
+    zoom.k += (zoom.want - zoom.k) * (1 - Math.exp(-10 * dt));
+    if (Math.abs(zoom.k - zoom.want) < 0.002) zoom.k = zoom.want;
+    el.tl.classList.toggle('is-zoomed', zoom.k > 1.05);
+    const f = tl.time / tl.total;
+    const x = toX(f);
+    el.tlFill.style.width = `${Math.min(Math.max(x, 0), 1) * 100}%`;
+    el.tlHandle.style.left = `${Math.min(Math.max(x, 0), 1) * 100}%`;
+    el.tlMarkers.querySelectorAll<HTMLElement>('.pv-tl__marker').forEach((m) => {
+      if (markerDrag?.el === m) return;
+      const t = Number(m.dataset.t);
+      const mx = toX(t);
+      m.style.left = `${mx * 100}%`;
+      m.style.visibility = mx < -0.01 || mx > 1.01 ? 'hidden' : '';
+      // Pastille de la zone où l'on est : son nom reste affiché.
+      m.classList.toggle('is-near', Math.abs(t - f) < 0.04);
+      m.classList.toggle('is-past', t <= f);
+    });
+  }
+  // Tirette et piste : aller / glisser ; appui long immobile (tactile) : zoom.
+  el.tlTrack.addEventListener('pointerdown', (e) => {
+    const tl = o.motion?.timeline();
+    if (!tl || !tl.total) return;
+    e.preventDefault();
+    capture(el.tlTrack, e.pointerId);
+    tlDrag = { id: e.pointerId, moved: false, x0: e.clientX, press: performance.now() };
+    const onHandle = (e.target as HTMLElement).closest('.pv-tl__handle');
+    if (!onHandle) o.motion!.seek(fromClient(e.clientX) * tl.total, true);
+    else o.motion!.seek(tl.time, true);
+    if (e.pointerType === 'touch' || MOBILE.matches) {
+      const start = tlDrag;
+      window.setTimeout(() => {
+        if (tlDrag === start && !start.moved) {
+          zoom.center = tl.time / tl.total;
+          zoom.want = 4;
+        }
+      }, 450);
+    }
+  });
+  el.tlTrack.addEventListener('pointermove', (e) => {
+    if (!tlDrag || e.pointerId !== tlDrag.id) return;
+    if (Math.abs(e.clientX - tlDrag.x0) > 6) tlDrag.moved = true;
+    if (!tlDrag.moved) return;
+    const tl = o.motion?.timeline();
+    if (tl) o.motion!.seek(fromClient(e.clientX) * tl.total, true);
+  });
+  const tlUp = (e: PointerEvent) => {
+    if (!tlDrag || e.pointerId !== tlDrag.id) return;
+    tlDrag = null;
+    o.motion?.release();
+    if (zoom.want > 1) zoom.until = performance.now() + 2000;
+  };
+  el.tlTrack.addEventListener('pointerup', tlUp);
+  el.tlTrack.addEventListener('pointercancel', tlUp);
+  // Pastilles : aller à la zone (ou, dans le back-office, glisser pour la placer).
+  el.tlMarkers.addEventListener('pointerdown', (e) => {
+    const m = (e.target as HTMLElement).closest<HTMLElement>('.pv-tl__marker');
+    if (!m || !tlEdit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    capture(m, e.pointerId);
+    markerDrag = { id: m.dataset.marker ?? '', el: m };
+  });
+  el.tlMarkers.addEventListener('pointermove', (e) => {
+    if (!markerDrag) return;
+    const t = fromClient(e.clientX);
+    markerDrag.el.dataset.t = String(t);
+    markerDrag.el.style.left = `${toX(t) * 100}%`;
+  });
+  el.tlMarkers.addEventListener('pointerup', () => {
+    if (!markerDrag) return;
+    const { id, el: m } = markerDrag;
+    markerDrag = null;
+    tlEdit?.(id, Math.round(Number(m.dataset.t) * 1000) / 1000);
+  });
+  el.tlMarkers.addEventListener('click', (e) => {
+    const m = (e.target as HTMLElement).closest<HTMLElement>('.pv-tl__marker');
+    const tl = o.motion?.timeline();
+    if (!m || !tl || tlEdit) return;
+    o.motion!.seek(Number(m.dataset.t) * tl.total, false);
+    if (zoom.want > 1) zoom.until = performance.now() + 2000;
+  });
+
   // ---- Actions -----------------------------------------------------------------------
   function goToWork(i: number) {
     if (tour.active) tour.goTo(i);
@@ -932,6 +1136,7 @@ export function createTourUi(o: TourUiOptions) {
     'spot-close': () => closeSpotCard(),
     motion: () => o.motion?.start(),
     'motion-stop': () => o.motion?.stop(),
+    'look-resume': () => o.motion?.resume(),
     // Provisoire : carte interactive (étape « Carte ») et orbite libre (étape « Cube »).
     map: () => mapUi?.open(0),
     // Cube : orbite libre, main qui secoue 1 s (sans texte), à chaque fois.
@@ -1042,7 +1247,9 @@ export function createTourUi(o: TourUiOptions) {
 
   /** Marque les éléments (composant, texte) selon le design ; après chaque reconstruction. */
   function applyDesign() {
-    if (o.design) tagUi(root, o.design());
+    if (!o.design) return;
+    buildBars();
+    tagUi(root, o.design());
   }
 
   let measureT = 0;
@@ -1071,7 +1278,9 @@ export function createTourUi(o: TourUiOptions) {
   return {
     /** Chaque image, après la mise à jour de la caméra. */
     update(dt: number) {
-      if (!!o.motion?.active() !== motionShown) applyScreen();
+      const inMotion = !!o.motion?.active();
+      if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();
+      if (inMotion) updateTimeline(dt);
       measureT += dt;
       if (measureT > 0.5) {
         measureT = 0;
@@ -1094,6 +1303,11 @@ export function createTourUi(o: TourUiOptions) {
     /** Carte interactive (back-office : aperçu d'une vue). */
     openMap: (view = 0) => mapUi?.open(view),
     showScreen,
+    /** Back-office : glisser les pastilles de la timeline les place (null : désactivé). */
+    setTimelineEdit(cb: ((id: string, t: number) => void) | null) {
+      tlEdit = cb;
+      el.tl.classList.toggle('is-edit', !!cb);
+    },
     /** Écran affiché (back-office). */
     currentScreen: (): ScreenId =>
       collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : 'exterior',

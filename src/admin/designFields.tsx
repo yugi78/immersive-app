@@ -10,6 +10,10 @@ import {
   type DesignElement,
   type Offset,
   type ScreenId,
+  BAR_ACTIONS,
+  type BarAction,
+  type BarConfig,
+  type BarScreen,
 } from '../viewer/config/design';
 import { uploadImage } from './backend';
 import { bridge, useDevice, useUiScreen, useUiSelected, useUiSelectMode } from './bridge';
@@ -200,47 +204,225 @@ function IconLibrary({ onPick, onClose }: { onPick: (svg: string) => void; onClo
   );
 }
 
-function IconPicker({ value, onChange, readOnly }: { value: string | undefined; onChange: (svg: string | undefined) => void; readOnly?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** Lit un fichier SVG (nettoyé) ; null s'il est inutilisable. */
+async function readSvg(f: File) {
+  const svg = cleanSvg(await f.text());
+  return svg ? { svg, name: f.name.replace(/\.svg$/i, '').replace(/[-_]+/g, ' ').slice(0, 40) || 'Icône' } : null;
+}
+
+/** Icônes du projet : grille (choix), ou liste éditable (onglet Styles). */
+function ProjectIcons({ icons, onPick, selected }: { icons: DesignConfig['icons']; onPick: (svg: string) => void; selected?: string }) {
+  if (!icons.length) return <small className="bo-scn__hint">Aucune icône dans ce projet : importez un SVG, il s’ajoutera ici.</small>;
+  return (
+    <div className="bo-icons__grid">
+      {icons.map((ic) => (
+        <button
+          key={ic.id}
+          type="button"
+          title={ic.name}
+          className={`bo-icons__item${selected === ic.svg ? ' is-on' : ''}`}
+          onClick={() => onPick(ic.svg)}
+          dangerouslySetInnerHTML={{ __html: cleanSvg(ic.svg) }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Choix d'une icône : bibliothèque DU PROJET (icônes importées, propres à ce projet,
+ * jamais visibles dans un autre), bibliothèque Lucide, import d'un SVG (ajouté à la
+ * bibliothèque du projet).
+ */
+function IconPicker({
+  value,
+  onChange,
+  library,
+  onImport,
+  readOnly,
+}: {
+  value: string | undefined;
+  onChange: (svg: string | undefined) => void;
+  library: DesignConfig['icons'];
+  /** Import : l'icône rejoint la bibliothèque du projet et est choisie. */
+  onImport: (icon: { svg: string; name: string }) => void;
+  readOnly?: boolean;
+}) {
+  const [open, setOpen] = useState<null | 'project' | 'lucide'>(null);
   const [error, setError] = useState('');
   const file = useRef<HTMLInputElement>(null);
   return (
     <div className="bo-iconpick">
       <div className="bo-iconpick__row">
         <span className="bo-iconpick__now" aria-hidden="true" dangerouslySetInnerHTML={{ __html: value ? cleanSvg(value) : '' }} />
-        <span className="bo-iconpick__label">{value ? 'Icône choisie' : 'Icône d’origine'}</span>
-        <Button icon={<Icon.search size={15} />} disabled={readOnly} onClick={() => setOpen(!open)}>
-          Bibliothèque
-        </Button>
-        <Button icon={<Icon.upload size={15} />} disabled={readOnly} title="Importer un fichier SVG" onClick={() => file.current?.click()}>
-          SVG
-        </Button>
-        {value && <Button variant="ghost" icon={<Icon.undo size={15} />} title="Remettre l’icône d’origine" disabled={readOnly} onClick={() => onChange(undefined)} />}
-        <input
-          ref={file}
-          type="file"
-          accept=".svg,image/svg+xml"
-          hidden
-          onChange={async (e) => {
-            const f = e.currentTarget.files?.[0];
-            e.currentTarget.value = '';
-            if (!f) return;
-            const svg = cleanSvg(await f.text());
-            setError(svg ? '' : 'Ce fichier n’est pas un SVG utilisable (20 Ko max, sans script).');
-            if (svg) onChange(svg);
-          }}
-        />
+        <span className="bo-iconpick__label">{value ? 'Icône choisie' : 'Icône par défaut'}</span>
+        {value && <Button variant="ghost" icon={<Icon.undo size={15} />} title="Remettre l’icône par défaut" disabled={readOnly} onClick={() => onChange(undefined)} />}
       </div>
+      <div className="bo-seg bo-seg--block">
+        <button type="button" className={open === 'project' ? 'is-on' : ''} disabled={readOnly} onClick={() => setOpen(open === 'project' ? null : 'project')}>
+          Projet ({library.length})
+        </button>
+        <button type="button" className={open === 'lucide' ? 'is-on' : ''} disabled={readOnly} onClick={() => setOpen(open === 'lucide' ? null : 'lucide')}>
+          Lucide
+        </button>
+        <button type="button" disabled={readOnly} title="Importer un fichier SVG (ajouté aux icônes du projet)" onClick={() => file.current?.click()}>
+          Importer
+        </button>
+      </div>
+      <input
+        ref={file}
+        type="file"
+        accept=".svg,image/svg+xml"
+        hidden
+        onChange={async (e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (!f) return;
+          const icon = await readSvg(f);
+          setError(icon ? '' : 'Ce fichier n’est pas un SVG utilisable (20 Ko max, sans script).');
+          if (icon) onImport(icon);
+        }}
+      />
       {error && <small className="bo-scn__hint bo-error">{error}</small>}
-      {open && (
+      {open === 'project' && (
+        <div className="bo-icons">
+          <ProjectIcons
+            icons={library}
+            selected={value}
+            onPick={(svg) => {
+              onChange(svg);
+              setOpen(null);
+            }}
+          />
+          <small className="bo-scn__hint">Icônes de ce projet uniquement.</small>
+        </div>
+      )}
+      {open === 'lucide' && (
         <IconLibrary
-          onClose={() => setOpen(false)}
+          onClose={() => setOpen(null)}
           onPick={(svg) => {
             onChange(svg);
-            setOpen(false);
+            setOpen(null);
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Onglet Styles : icônes du projet (importées, renommables, supprimables si inutilisées). */
+function ProjectIconsSection({ design, onChange, readOnly }: { design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+  const used = (svg: string) => Object.values(design.elements).some((e) => e.icon === svg);
+  return (
+    <div className="bo-scn__section">
+      <div className="bo-scn__sechead">
+        <b>Icônes du projet</b>
+        <small>Propres à ce projet (jamais visibles dans un autre) ; chaque SVG importé s’y ajoute</small>
+      </div>
+      {design.icons.map((ic, i) => (
+        <div key={ic.id} className="bo-ds__row">
+          <span className="bo-iconpick__now" aria-hidden="true" dangerouslySetInnerHTML={{ __html: cleanSvg(ic.svg) }} />
+          <input
+            className="bo-input"
+            value={ic.name}
+            disabled={readOnly}
+            aria-label="Nom de l’icône"
+            onChange={(e) => onChange({ ...design, icons: design.icons.map((x, j) => (j === i ? { ...x, name: e.currentTarget.value } : x)) })}
+          />
+          <span className="bo-field__hint">{used(ic.svg) ? 'utilisée' : ''}</span>
+          <Button
+            variant="ghost"
+            icon={<Icon.trash size={15} />}
+            title={used(ic.svg) ? 'Utilisée par un élément' : 'Supprimer'}
+            disabled={readOnly || used(ic.svg)}
+            onClick={() => onChange({ ...design, icons: design.icons.filter((_, j) => j !== i) })}
+          />
+        </div>
+      ))}
+      <Button variant="dashed" icon={<Icon.upload size={15} />} disabled={readOnly} onClick={() => file.current?.click()}>
+        Importer un SVG
+      </Button>
+      <input
+        ref={file}
+        type="file"
+        accept=".svg,image/svg+xml"
+        multiple
+        hidden
+        onChange={async (e) => {
+          const files = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = '';
+          const read = (await Promise.all(files.map(readSvg))).filter((x): x is { svg: string; name: string } => !!x);
+          setError(read.length < files.length ? 'Un fichier n’est pas un SVG utilisable (20 Ko max, sans script).' : '');
+          if (read.length) onChange({ ...design, icons: [...design.icons, ...read.map((x) => ({ id: newId('i'), ...x }))] });
+        }}
+      />
+      {error && <small className="bo-scn__hint bo-error">{error}</small>}
+    </div>
+  );
+}
+
+/** Boutons d'un écran : groupe centré (ordre, ajout, retrait) et bouton d'angle. */
+function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const bar = design.bars[screen];
+  const allowed = BAR_ACTIONS.filter((a) => !(screen === 'exterior' && a.id === 'exit') && !(screen === 'motion' && a.id === 'motion'));
+  const set = (patch: Partial<BarConfig>) => onChange({ ...design, bars: { ...design.bars, [screen]: { ...bar, ...patch } } });
+  const name = (id: BarAction) => BAR_ACTIONS.find((a) => a.id === id)?.name ?? id;
+  const free = allowed.filter((a) => !bar.center.includes(a.id) && bar.corner !== a.id);
+  const move = (i: number, to: number) => {
+    if (to < 0 || to >= bar.center.length) return;
+    const next = [...bar.center];
+    const [x] = next.splice(i, 1);
+    next.splice(to, 0, x);
+    set({ center: next });
+  };
+  return (
+    <div className="bo-scn__section" data-flash-key={`bar:${screen}`}>
+      <div className="bo-scn__sechead">
+        <b>Boutons de l’écran</b>
+        <small>Barre centrée en bas (de gauche à droite), et bouton d’angle en bas à droite</small>
+      </div>
+      {bar.center.map((a, i) => (
+        <div key={a} className="bo-ds__row bo-bar__row">
+          <span className="bo-num">{i + 1}</span>
+          <span className="bo-bar__name">{name(a)}</span>
+          <span className="bo-shot__order">
+            <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(i, i - 1)}>
+              <Icon.chevronUp size={14} />
+            </button>
+            <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === bar.center.length - 1} onClick={() => move(i, i + 1)}>
+              <Icon.chevronDown size={14} />
+            </button>
+          </span>
+          <Button variant="ghost" icon={<Icon.trash size={15} />} title="Retirer ce bouton" disabled={readOnly} onClick={() => set({ center: bar.center.filter((x) => x !== a) })} />
+        </div>
+      ))}
+      {free.length > 0 && (
+        <label className="bo-cut__row">
+          <span>Ajouter à la barre</span>
+          <select className="bo-input" value="" disabled={readOnly} onChange={(e) => e.currentTarget.value && set({ center: [...bar.center, e.currentTarget.value as BarAction] })}>
+            <option value="">Choisir…</option>
+            {free.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="bo-cut__row">
+        <span>Bouton d’angle (bas droite)</span>
+        <select className="bo-input" value={bar.corner ?? ''} disabled={readOnly} onChange={(e) => set({ corner: (e.currentTarget.value || null) as BarAction | null, center: bar.center.filter((x) => x !== e.currentTarget.value) })}>
+          <option value="">Aucun</option>
+          {allowed.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <small className="bo-scn__hint">L’apparence de chaque bouton (composant, texte, icône, position) se règle dans la liste ci-dessous.</small>
     </div>
   );
 }
@@ -437,6 +619,8 @@ function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: 
 
       <FontsSection design={design} onChange={onChange} readOnly={readOnly} />
 
+      <ProjectIconsSection design={design} onChange={onChange} readOnly={readOnly} />
+
       <div className="bo-scn__section">
         <div className="bo-scn__sechead">
           <b>Composants</b>
@@ -589,7 +773,19 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
       {def.icon && (
         <div className="bo-cut__row bo-cut__row--top">
           <span>Icône</span>
-          <IconPicker value={el.icon} readOnly={readOnly} onChange={(icon) => setEl({ icon })} />
+          <IconPicker
+            value={el.icon}
+            library={design.icons}
+            readOnly={readOnly}
+            onChange={(icon) => setEl({ icon })}
+            onImport={(icon) =>
+              onChange({
+                ...design,
+                icons: [...design.icons, { id: newId('i'), ...icon }],
+                elements: { ...design.elements, [elementId]: { ...el, icon: icon.svg } },
+              })
+            }
+          />
         </div>
       )}
       {!def.fixed ? (
@@ -615,6 +811,7 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
           {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner dans l’aperçu'}
         </Button>
       </div>
+      {(screen === 'exterior' || screen === 'motion') && <BarEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
       {list.map((def) => {
         const on = selected === def.id;
         const c = design.components[componentOf(design, def.id)];

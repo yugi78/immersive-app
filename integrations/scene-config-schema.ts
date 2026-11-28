@@ -261,6 +261,21 @@ OBJECT_KEYS.scenario = {
       shots: shots(q.shots ?? [], `${n}.shots`),
       repeat: bool(q.repeat ?? true, `${n}.repeat`),
       interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
+      resumeMs: Math.min(positive(q.resumeMs ?? 4000, `${n}.resumeMs`), 120000),
+      timeline: bool(q.timeline ?? true, `${n}.timeline`),
+      markers: (() => {
+        const v = q.markers ?? [];
+        if (!Array.isArray(v) || v.length > 64) throw new Error(`${n}.markers : 64 pastilles au plus`);
+        return v.map((x, i) => {
+          const r = (x ?? {}) as Record<string, unknown>;
+          const m = `${n}.markers[${i}]`;
+          return {
+            id: str(r.id, `${m}.id`, /^[\w-]{1,40}$/),
+            work: Math.max(0, Math.floor(num(r.work, `${m}.work`))),
+            t: Math.min(Math.max(num(r.t, `${m}.t`), 0), 1),
+          };
+        });
+      })(),
       transition: (() => {
         const t = (q.transition ?? {}) as Record<string, unknown>;
         const ranges = (v: unknown, m: string) => {
@@ -424,6 +439,25 @@ OBJECT_KEYS.design = {
       radius: refId(q.radius, `${p}.radius`),
       ...(q.font ? { font: refId(q.font, `${p}.font`) } : {}),
     })),
+  icons: (v, n) =>
+    idList(v, n, 64, (q, p) => {
+      const svg = str(q.svg, `${p}.svg`);
+      if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${p}.svg : SVG invalide`);
+      return { svg };
+    }),
+  bars: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const ACT = /^(tour|motion|map|collection|exit)$/;
+    const bar = (x: unknown, m: string) => {
+      const b = (x ?? {}) as Record<string, unknown>;
+      if (!Array.isArray(b.center) || b.center.length > 8) throw new Error(`${m}.center : 8 boutons au plus`);
+      return {
+        center: b.center.map((a, i) => str(a, `${m}.center[${i}]`, ACT)),
+        corner: b.corner == null ? null : str(b.corner, `${m}.corner`, ACT),
+      };
+    };
+    return { exterior: bar(q.exterior, `${n}.exterior`), motion: bar(q.motion, `${n}.motion`) };
+  },
   elements: (v, n) =>
     idMap(v, n, 64, (q, p) => {
       const off = (x: unknown, m: string): [number, number] | undefined => {

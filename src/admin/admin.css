@@ -2302,3 +2302,21 @@ select.bo-input {
 .bo-shot.is-drop {
   box-shadow: 0 -3px 0 var(--bo-accent);
 }
+
+/* ---- Boutons d'un écran ---- */
+.bo-bar__row {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.bo-bar__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.bo-icons__item.is-on {
+  border-color: var(--bo-accent);
+  background: var(--bo-accent-soft);
+}
+.bo-icons__item svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}

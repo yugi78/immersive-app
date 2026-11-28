@@ -554,7 +554,11 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             )}
           </div>
           <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
-          <Switch label="Un geste rend la main" hint="Le visiteur passe en vue extérieure, sur place" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
+          <Switch label="Regard libre au toucher" hint="Glisser fait regarder autour ; le parcours reprend avec le bouton ou après le délai" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
+          {m.interruptible && (
+            <Slider label="Reprise automatique après" min={1} max={30} step={0.5} unit="s" value={sec(m.resumeMs)} readOnly={readOnly} onChange={(v) => patch('motion', { resumeMs: ms(v) })} />
+          )}
+          <p className="bo-scn__help">Boutons de l’écran, timeline et pastilles : onglet Interface › Parcours animé.</p>
         </Card>
         {MODES.filter((x) => x.soon).map((x) => (
           <Card key={x.id} icon={<Icon.fly size={15} />} tone="soon" title={x.label} summary="Bientôt" soon enabled={false} />

@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { SCREENS } from '../viewer/config/design';
 import { bridge, useActiveWork, useUiScreen, useViewer, type InterfaceScreen } from './bridge';
 import { Icon } from './icons';
+import { MotionTimelineEditor } from './timelineFields';
 
 /** Libellé de l'onglet (FieldTab) qui contient l'interface publique. */
 export const INTERFACE_TAB = 'Interface';
@@ -123,6 +124,9 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
 
       {screen === 'motion' && (
         <>
+          <FieldGroup label="Timeline et pastilles" defaultExpanded>
+            <MotionTimelineEditor />
+          </FieldGroup>
           <p className="bo-scn__help">Les plans du parcours se règlent dans Expérience › Modes › Parcours animé.</p>
           {elements}
         </>

@@ -127,6 +127,15 @@ export function createScenario(o: Options) {
   } | null = null;
   /** Suite en cours, y compris pendant un raccord entre deux plans. */
   let seqKind: SequenceKind | null = null;
+  /**
+   * Parcours animé : regard libre (geste). Le parcours s'arrête, le visiteur tourne la
+   * tête (lacet, tangage) ; sans geste pendant `resumeMs`, ou avec le bouton, il reprend
+   * et le regard revient en douceur sur le chemin.
+   */
+  const look = { on: false, yaw: 0, pitch: 0, until: 0, down: false, x: 0, y: 0 };
+  /** Timeline : la tirette est tenue (le parcours ne progresse pas). */
+  let hold = false;
+  const UP = new Vector3(0, 1, 0);
   let blend: { fromPos: Vector3; toPos: Vector3; fromQ: Quaternion; toQ: Quaternion; fromTgt: Vector3; toTgt: Vector3; time: number; duration: number; then: () => void } | null = null;
   /** Après une prise en main sur place : la cible d'orbite glisse vers le focus. */
   let retarget = false;
@@ -151,6 +160,10 @@ export function createScenario(o: Options) {
     seq = null;
     seqKind = null;
     retarget = false;
+    look.on = false;
+    look.down = false;
+    look.yaw = look.pitch = 0;
+    hold = false;
   }
 
   // ---- Poses de départ --------------------------------------------------------------
@@ -273,14 +286,19 @@ export function createScenario(o: Options) {
       const shot = shots[index];
       const curve = createShotCurve(shot);
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const begin = () => {
+      const begin = (startAt = 0) => {
         markReady();
-        seq = { kind, shots, index, curve, duration: Math.max(shot.durationMs, 100) / 1000 * (reduced ? 2 : 1), time: 0, repeat, onEnd };
+        seq = { kind, shots, index, curve, duration: Math.max(shot.durationMs, 100) / 1000 * (reduced ? 2 : 1), time: startAt, repeat, onEnd };
         state = kind;
         part = kind;
-        curve.at(0, camera.position, lookTarget);
+        curve.at(seq.duration > 0 ? startAt / seq.duration : 0, camera.position, lookTarget);
         camera.lookAt(lookTarget);
       };
+      if (jumpTo !== null) {
+        const t = jumpTo;
+        jumpTo = null;
+        return begin(t);
+      }
       const pose = shotPose(shot)!;
       if (first && typeof blendIn === 'object') {
         enteringShot = shot;
@@ -289,9 +307,54 @@ export function createScenario(o: Options) {
       else begin();
     };
     nextShot = (index) => run(index, false);
+    jumpShot = (index, t) => {
+      jumpTo = t;
+      run(index, false);
+    };
     run(Math.min(Math.max(from, 0), shots.length - 1), true);
   }
   let nextShot: (index: number) => void = () => {};
+  /** Saut direct dans un plan, à un instant (timeline) : sans transition. */
+  let jumpShot: (index: number, time: number) => void = () => {};
+  let jumpTo: number | null = null;
+
+  /** Durées des plans du parcours (s), dans l'ordre. */
+  const motionDurations = () => motionShots().map((x) => Math.max(x.durationMs, 100) / 1000);
+  /** Timeline : durée totale et instant courant du parcours (s). */
+  function motionTimeline() {
+    const d = motionDurations();
+    const total = d.reduce((a, b) => a + b, 0);
+    let time = 0;
+    if (seq?.kind === 'motion') time = d.slice(0, seq.index).reduce((a, b) => a + b, 0) + Math.min(seq.time, seq.duration);
+    return { total, time };
+  }
+  /** Timeline : aller à l'instant `time` (s) du parcours ; `holdOn` : la tirette reste tenue. */
+  function seekMotion(time: number, holdOn = false) {
+    const d = motionDurations();
+    if (!d.length) return;
+    if (seqKind !== 'motion' || !seq) {
+      // Pas encore dans les plans (transition d'entrée) : on y entre directement.
+      if (!motionOk()) return;
+      const m = cfg().motion;
+      playSequence('motion', motionShots(), 0, m.repeat, motionOut);
+      if (!seq) return;
+    }
+    let t = Math.min(Math.max(time, 0), d.reduce((a, b) => a + b, 0) - 1e-3);
+    let i = 0;
+    while (i < d.length - 1 && t >= d[i]) t -= d[i++];
+    hold = holdOn;
+    endLook(true);
+    if (seq!.index === i) {
+      seq!.time = t;
+      seq!.curve.at(seq!.duration > 0 ? t / seq!.duration : 0, camera.position, lookTarget);
+      camera.lookAt(lookTarget);
+    } else jumpShot(i, t);
+  }
+  function endLook(instant = false) {
+    look.on = false;
+    look.down = false;
+    if (instant) look.yaw = look.pitch = 0;
+  }
   /** Plan visé par la transition d'entrée, ou quitté par celle de sortie (découpes entrantes). */
   let enteringShot: Shot | null = null;
 
@@ -429,13 +492,42 @@ export function createScenario(o: Options) {
     if (state === 'loop' || (state === 'blend' && seqKind === 'loop')) {
       if (loopFromIdle) takeOver();
       else goFirstMode(true);
-    } else if (state === 'motion' || (state === 'blend' && seqKind === 'motion')) {
-      if (cfg().motion.interruptible) takeOver();
+    } else if (state === 'motion') {
+      // Regard libre : géré par les gestes ci-dessous (pointerdown / move / up).
+    } else if (state === 'blend' && seqKind === 'motion') {
+      // Raccord entre deux plans ou transition d'entrée : on laisse finir.
     } else if (state === 'intro' && cfg().intro.interruptible) goFirstMode(true);
     else if (state === 'blend' && ready) takeOver();
   };
   o.dom.addEventListener('pointerdown', onInput, { capture: true });
   o.dom.addEventListener('wheel', onInput, { capture: true, passive: true });
+
+  // Parcours animé : glisser pour regarder autour (la caméra reste sur le chemin).
+  const onLookDown = (e: PointerEvent) => {
+    if (o.flying?.() || state !== 'motion' || !cfg().motion.interruptible) return;
+    look.on = true;
+    look.down = true;
+    look.x = e.clientX;
+    look.y = e.clientY;
+    look.until = Infinity;
+  };
+  const onLookMove = (e: PointerEvent) => {
+    if (!look.down) return;
+    const k = 0.0045;
+    look.yaw += (e.clientX - look.x) * k;
+    look.pitch = MathUtils.clamp(look.pitch + (e.clientY - look.y) * k, -1.2, 1.2);
+    look.x = e.clientX;
+    look.y = e.clientY;
+  };
+  const onLookUp = () => {
+    if (!look.down) return;
+    look.down = false;
+    look.until = performance.now() + Math.max(cfg().motion.resumeMs, 0);
+  };
+  o.dom.addEventListener('pointerdown', onLookDown);
+  window.addEventListener('pointermove', onLookMove);
+  window.addEventListener('pointerup', onLookUp);
+  window.addEventListener('pointercancel', onLookUp);
 
   /** Lance l'accueil (ou, en back-office, la vue extérieure). */
   function begin() {
@@ -467,11 +559,23 @@ export function createScenario(o: Options) {
         done();
       }
     } else if ((state === 'loop' || state === 'motion') && seq) {
-      seq.time += delta;
+      // Regard libre : le parcours attend ; reprise après le délai sans geste.
+      if (look.on && !look.down && performance.now() >= look.until) endLook();
+      if (!look.on && !hold) seq.time += delta;
       const k = seq.duration > 0 ? Math.min(seq.time / seq.duration, 1) : 1;
       seq.curve.at(k, camera.position, lookTarget);
       camera.lookAt(lookTarget);
-      if (k >= 1) {
+      if (!look.on) {
+        // Le regard revient sur le chemin en douceur.
+        const f = Math.exp(-4 * delta);
+        look.yaw *= f;
+        look.pitch *= f;
+        if (Math.abs(look.yaw) < 1e-4) look.yaw = 0;
+        if (Math.abs(look.pitch) < 1e-4) look.pitch = 0;
+      }
+      if (look.yaw) camera.rotateOnWorldAxis(UP, look.yaw);
+      if (look.pitch) camera.rotateX(look.pitch);
+      if (k >= 1 && !look.on && !hold) {
         const { index, shots, repeat, onEnd } = seq;
         if (index + 1 < shots.length) nextShot(index + 1);
         else if (repeat) nextShot(0);
@@ -554,6 +658,19 @@ export function createScenario(o: Options) {
     },
     enterMotion,
     leaveMotion,
+    motionTimeline,
+    seekMotion,
+    /** Fin de tirette tenue (timeline). */
+    release() {
+      hold = false;
+    },
+    /** Regard libre en cours (bouton « reprendre ») et reprise. */
+    get looking() {
+      return look.on;
+    },
+    resumeLook() {
+      endLook();
+    },
     lookTarget,
     cutNow,
     begin,
@@ -651,6 +768,10 @@ export function createScenario(o: Options) {
       controls.removeEventListener('end', onEnd);
       o.dom.removeEventListener('pointerdown', onInput, { capture: true });
       o.dom.removeEventListener('wheel', onInput, { capture: true });
+      o.dom.removeEventListener('pointerdown', onLookDown);
+      window.removeEventListener('pointermove', onLookMove);
+      window.removeEventListener('pointerup', onLookUp);
+      window.removeEventListener('pointercancel', onLookUp);
     },
   };
 }

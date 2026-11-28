@@ -580,7 +580,12 @@
 }
 
 /* ---- Vue extérieure : carte, « Visite guidée », collection ---- */
-.pv-start {
+.pv-bar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pv-bar__center {
   position: absolute;
   left: 50%;
   bottom: max(24px, env(safe-area-inset-bottom));
@@ -588,6 +593,29 @@
   align-items: center;
   gap: 10px;
   translate: -50% 0;
+}
+.pv-bar__corner {
+  position: absolute;
+  right: 44px;
+  bottom: 38px;
+}
+.pv-bar__corner .pv-start__icon {
+  width: 60px;
+  height: 60px;
+}
+@container pv (max-width: 719px) {
+  .pv-bar__corner {
+    right: 14px;
+    bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  .pv-bar__corner .pv-start__icon {
+    width: 46px;
+    height: 46px;
+  }
+  .pv-mbar .pv-bar__center {
+    left: 14px;
+    translate: none;
+  }
 }
 .pv-start__go {
   white-space: nowrap;
@@ -1411,14 +1439,138 @@
   }
 }
 
-/* ---- Parcours animé : quitter ---- */
-.pv-motion-stop {
+/* ---- Parcours animé : timeline, pastilles, regard libre ---- */
+.pv-tl {
   position: absolute;
   left: 50%;
-  bottom: max(24px, env(safe-area-inset-bottom));
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 66px);
+  width: min(620px, calc(100% - 64px));
+  height: 54px;
   translate: -50% 0;
-  white-space: nowrap;
+  pointer-events: none;
 }
-.pv-ui .pv-motion-stop[data-ui] {
+.pv-tl__track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+.pv-tl__track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cmp-bg, #000);
+  opacity: 0.55;
+}
+.pv-tl__fill {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cmp-fg, #fff);
+}
+.pv-tl__handle {
+  position: absolute;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cmp-fg, #fff);
+  box-shadow: 0 1px 8px rgb(0 0 0 / 0.45);
+  transition: scale 0.2s ease;
+}
+.pv-tl.is-zoomed .pv-tl__handle {
+  scale: 1.25;
+}
+.pv-tl.is-zoomed .pv-tl__track::before {
+  opacity: 0.8;
+}
+.pv-tl__markers {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 26px;
+  height: 24px;
+}
+.pv-tl__marker {
+  position: absolute;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  padding: 0;
+  border: 2px solid var(--cmp-fg, #fff);
+  border-radius: 50%;
+  background: var(--cmp-bg, #000);
+  pointer-events: auto;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.4);
+}
+.pv-tl__marker::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+.pv-tl__marker.is-past {
+  background: var(--cmp-fg, #fff);
+}
+.pv-tl__marker span {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  translate: -50% 4px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-style: italic;
+  font-weight: 640;
+  color: var(--pv-white);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
+  opacity: 0;
+  transition: opacity 0.25s ease, translate 0.25s ease;
+  pointer-events: none;
+}
+.pv-tl__marker:hover span,
+.pv-tl__marker:focus-visible span,
+.pv-tl__marker.is-near span,
+.pv-tl.is-zoomed .pv-tl__marker span {
+  opacity: 1;
+  translate: -50% 0;
+}
+.pv-tl.is-edit .pv-tl__marker {
+  cursor: ew-resize;
+  outline: 2px dashed #3b5bff;
+  outline-offset: 3px;
+}
+.pv-look-resume {
+  position: absolute;
+  left: 50%;
+  bottom: max(36px, calc(env(safe-area-inset-bottom) + 20px));
+  width: 52px;
+  height: 52px;
+  translate: -50% 0;
+}
+.pv-ui .pv-look-resume[data-ui] {
   translate: calc(-50% + var(--ox, 0px)) var(--oy, 0px);
+}
+.pv-look-resume svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2;
+}
+/* Parcours animé : les points d'œuvre en vue portent leur nom (mobile compris). */
+.pv-ui.is-motion .pv-ext-dot span {
+  display: block;
+  opacity: 1;
+  translate: 0 0;
 }

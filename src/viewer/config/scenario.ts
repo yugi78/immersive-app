@@ -54,7 +54,7 @@ export function defaultScenario(): ScenarioConfig {
       cut: [],
     },
     tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {}, edgeRange: {} },
-    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000, outRange: {}, inRange: {} } },
+    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000, outRange: {}, inRange: {} }, resumeMs: 4000, timeline: true, markers: [] },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     blend: { durationMs: 2500, cut: [], cutFade: {} },
   };

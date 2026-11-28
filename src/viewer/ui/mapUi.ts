@@ -58,7 +58,7 @@ export function createMapUi(o: MapUiOptions) {
     <div class="pv-map__views" role="tablist" aria-label="Vues">
     </div>
     <button type="button" class="pv-pill pv-pill--dark pv-map__back" data-map="back"><i>${ICONS.play}</i><span class="pv-map__back-text"></span></button>
-    <button type="button" class="pv-round pv-round--dark pv-home pv-map__home" data-map="home" aria-label="Revenir à la vue extérieure">${ICONS.pantheon}</button>`;
+    <button type="button" class="pv-round pv-round--dark pv-home pv-map__home" data-map="home" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
   o.root.appendChild(el);
 
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!;
