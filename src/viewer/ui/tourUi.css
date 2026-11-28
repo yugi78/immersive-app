@@ -2142,3 +2142,150 @@
 .pv-minimap.is-off {
   display: none !important;
 }
+
+/* ---- Maquette « visite auto v3 » (écran large) : ligne du bas, monument en haut à droite ---- */
+.pv-dock {
+  left: 22px;
+  right: 40px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+.pv-ui.has-strip .pv-dock {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px);
+}
+.pv-dock .pv-bar__left,
+.pv-dock .pv-bar__right {
+  height: 72px;
+  gap: 12px;
+}
+.pv-tl {
+  height: 72px;
+  padding-right: 28px;
+}
+.pv-dock__tl {
+  flex-basis: 728px;
+}
+/* Pilule avec icône (Retour à la visite, Observer…) : l'icône près du bord droit. */
+.pv-start__go:has(> i) {
+  gap: 14px;
+  padding: 0 8px 0 18px !important;
+}
+.pv-start__go > i {
+  width: 30px;
+  height: 30px;
+}
+.pv-start__go > i svg {
+  width: 17px;
+  height: 17px;
+}
+.pv-bar__top {
+  right: clamp(16px, 3.2cqw, 64px);
+}
+/* Carte : le monument aussi en haut à droite. */
+.pv-map__home {
+  top: clamp(16px, 4cqh, 44px);
+  right: clamp(16px, 3.2cqw, 64px);
+  bottom: auto;
+  width: 58px;
+  height: 58px;
+}
+@container pv (max-width: 719px) {
+  .pv-dock {
+    left: 12px;
+    right: 12px;
+  }
+  .pv-dock .pv-bar__left,
+  .pv-dock .pv-bar__right {
+    height: auto;
+    gap: 6px;
+  }
+  .pv-tl {
+    height: 60px;
+    padding-right: 18px;
+  }
+  .pv-bar__top {
+    right: 18px;
+  }
+  .pv-map__home {
+    top: max(20px, env(safe-area-inset-top));
+    right: 18px;
+    bottom: auto;
+    width: 52px;
+    height: 52px;
+  }
+}
+
+/* Ajustements « visite auto v3 » (écran large) : frise centrée sur l'écran, tailles des boutons. */
+.pv-dock {
+  right: 22px;
+}
+/* Retrait des boutons de droite : dans le groupe (les deux côtés gardent la même largeur,
+   la frise reste au centre de l'écran). */
+.pv-dock .pv-bar__right {
+  gap: 28px;
+  margin-right: 18px;
+}
+.pv-dock .pv-start__icon {
+  width: 42px;
+  height: 42px;
+}
+.pv-dock .pv-start__go {
+  height: 38px !important;
+  font-size: 15px !important;
+}
+.pv-dock .pv-start__go:has(> i) {
+  gap: 12px;
+  padding: 0 10px 0 14px !important;
+}
+/* « Retour à la visite » : plus grand, comme sur la maquette. */
+.pv-dock [data-el='back'] {
+  height: 50px !important;
+  font-size: 17px !important;
+  padding: 0 9px 0 18px !important;
+  gap: 18px !important;
+}
+.pv-dock [data-el='back'] > i {
+  width: 32px;
+  height: 32px;
+}
+/* Pilule sombre : icône seule, sans rond (Partager, Observer, Collection…). */
+.pv-pill--dark > i {
+  width: auto;
+  height: auto;
+  background: none;
+  color: inherit;
+}
+.pv-pill--dark > i svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+/* Découvrir et Partager sous le titre. */
+.pv-head__actions {
+  margin-top: 10px;
+  gap: 14px;
+}
+.pv-head__actions .pv-pill {
+  height: 38px;
+  font-size: 17px !important;
+  padding: 0 6px 0 14px;
+}
+.pv-head__actions .pv-pill--dark {
+  font-size: 14px !important;
+  padding: 0 12px 0 14px;
+}
+.pv-head__actions .pv-more i {
+  width: 28px;
+  height: 28px;
+}
+@container pv (max-width: 719px) {
+  .pv-dock {
+    right: 12px;
+  }
+  .pv-dock .pv-bar__right {
+    gap: 6px;
+    margin-right: 0;
+  }
+  .pv-head__actions {
+    margin-top: 18px;
+  }
+}

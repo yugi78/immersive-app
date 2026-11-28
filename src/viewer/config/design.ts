@@ -321,8 +321,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     exterior: { left: [], center: ['map', 'motion', 'collection'], right: [], free: [], corner: null, top: null },
     // Parcours et visite : boutons de part et d'autre de la timeline / frise, monument en haut
     // à droite (place de « à propos »). La carte : mini-carte (écran large), bouton (mobile).
-    motion: { left: [], center: [], right: ['orbit', 'collection'], free: [], corner: null, top: 'exit' },
-    tour: { left: ['back'], center: [], right: ['orbit', 'collection'], free: [], corner: null, top: 'exit' },
+    motion: { left: [], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },
+    tour: { left: ['back'], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },
     map: { left: [], center: [], right: [], free: [], corner: null, top: null },
     collection: { left: [], center: [], right: [], free: [], corner: null, top: null },
     about: { left: [], center: [], right: [], free: [], corner: null, top: null },
@@ -376,6 +376,11 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
         // Barre enregistrée avant l'emplacement « en haut à droite » : il reste vide si son
         // bouton d'origine est déjà placé ailleurs (pas de doublon).
         if (r && r.top === undefined) b.top = d.bars[sc].top && barItems(r).includes(d.bars[sc].top!) ? null : d.bars[sc].top;
+        // Le monument (sortie) n'est plus en bas à droite : il passe en haut à droite.
+        if (b.corner === 'exit' && !b.top) {
+          b.top = 'exit';
+          b.corner = null;
+        }
         return [sc, b];
       }),
     ) as Record<BarScreen, BarConfig>,
