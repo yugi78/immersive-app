@@ -486,6 +486,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         resume: () => scenario.resumeLook(),
         paused: () => scenario.motionPaused,
         back: () => scenario.backToMotion(),
+        observe: () => scenario.observe(),
         setPaused: (v) => scenario.setMotionPaused(v),
       },
       lineOfSight,

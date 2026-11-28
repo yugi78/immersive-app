@@ -774,6 +774,13 @@ export function createScenario(o: Options) {
     resumeLook() {
       endLook();
     },
+    /** Bouton « Observer » du parcours : regard libre jusqu'à la reprise (bouton ou après un geste). */
+    observe() {
+      if (state !== 'motion') return;
+      look.on = true;
+      look.down = false;
+      look.until = Infinity;
+    },
     lookTarget,
     cutNow,
     begin,

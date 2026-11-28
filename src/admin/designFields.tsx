@@ -470,10 +470,10 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     next.splice(to, 0, x);
     set({ [g]: next });
   };
-  const create = (where: BarGroup | 'corner') => {
+  const create = (where: BarGroup | 'corner' | 'top') => {
     const id = newId('b');
     const item = `btn:${id}` as BarItem;
-    const nextBar: BarConfig = where === 'corner' ? { ...bar, corner: item } : { ...bar, [where]: [...bar[where], item] };
+    const nextBar: BarConfig = where === 'corner' || where === 'top' ? { ...bar, [where]: item } : { ...bar, [where]: [...bar[where], item] };
     onChange({
       ...design,
       buttons: [...design.buttons, { id, label: 'Nouveau bouton', shape: 'pill', target: { kind: 'tour' } }],
@@ -492,6 +492,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           right: v.right.filter((x) => x !== item),
           free: (v.free ?? []).filter((x) => x !== item),
           corner: v.corner === item ? null : v.corner,
+          top: v.top === item ? null : v.top,
         },
       ]),
     ) as D['bars'];
@@ -500,7 +501,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     onChange({ ...design, buttons: design.buttons.filter((x) => x.id !== id), bars, elements });
     setEditing(null);
   };
-  const row = (a: BarItem, g: BarGroup | null, i: number) => {
+  const row = (a: BarItem, g: BarGroup | null, i: number, slot: 'corner' | 'top' = 'corner') => {
     const custom = a.startsWith('btn:') ? a.slice(4) : null;
     const open = !!custom && editing === custom;
     const list = g ? bar[g] : [];
@@ -525,14 +526,14 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
             icon={<Icon.trash size={15} />}
             title="Retirer de cet écran"
             disabled={readOnly}
-            onClick={() => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ corner: null }))}
+            onClick={() => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ [slot]: null }))}
           />
         </div>
         {open && custom && <CustomButtonEditor id={custom} design={design} onChange={onChange} readOnly={readOnly} />}
       </div>
     );
   };
-  const adder = (where: BarGroup | 'corner', label: string) => (
+  const adder = (where: BarGroup | 'corner' | 'top', label: string) => (
     <label className="bo-cut__row">
       <span>{label}</span>
       <select
@@ -542,8 +543,8 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
         onChange={(e) => {
           const v = e.currentTarget.value;
           if (v === '__new') create(where);
-          else if (v && where === 'corner') set({ corner: v as BarItem });
-          else if (v && where !== 'corner') set({ [where]: [...bar[where], v as BarItem] });
+          else if (v && (where === 'corner' || where === 'top')) set({ [where]: v as BarItem });
+          else if (v && where !== 'corner' && where !== 'top') set({ [where]: [...bar[where], v as BarItem] });
         }}
       >
         <option value="">Ajouter…</option>
@@ -584,6 +585,13 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           {screen === 'tour' && <small>Sur mobile, il rejoint la fin de la rangée</small>}
         </div>
         {bar.corner ? row(bar.corner, null, 0) : adder('corner', 'Aucun')}
+      </div>
+      <div className="bo-bar__group">
+        <div className="bo-scn__sub">
+          <b>En haut à droite</b>
+          <small>À la place de « à propos » (le monument, par défaut, dans le parcours et la visite)</small>
+        </div>
+        {bar.top ? row(bar.top, null, 0, 'top') : adder('top', 'Aucun')}
       </div>
       {unused.length > 0 && (
         <>

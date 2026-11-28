@@ -1999,3 +1999,146 @@
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 136px);
   }
 }
+
+/* =====================================================================================
+   Ligne du bas du parcours et de la visite : [mini-carte + boutons] [timeline] [boutons].
+   Une seule ligne souple : rien ne se chevauche, la timeline reste centrée tant qu'il y a
+   la place. Mobile : boutons sur une ligne, timeline en dessous, sur toute la largeur.
+   ===================================================================================== */
+.pv-dock {
+  position: absolute;
+  left: 12px;
+  right: 24px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  pointer-events: none;
+}
+.pv-ui.has-strip .pv-dock {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px);
+}
+.pv-dock__side {
+  flex: 1 1 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: max-content;
+}
+.pv-dock__side--r {
+  justify-content: flex-end;
+}
+.pv-dock .pv-bar__left,
+.pv-dock .pv-bar__right {
+  position: static;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  translate: none;
+}
+.pv-dock .pv-bar__left:empty,
+.pv-dock .pv-bar__right:empty,
+.pv-dock__map:empty {
+  display: none;
+}
+.pv-dock .pv-minimap {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  margin-bottom: -6px;
+}
+.pv-dock__tl {
+  flex: 0 1 728px;
+  min-width: 220px;
+  display: flex;
+}
+.pv-dock .pv-tl {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  width: 100%;
+  min-width: 0;
+}
+.pv-ui .pv-dock .pv-tl[data-ui] {
+  translate: var(--ox, 0px) var(--oy, 0px);
+}
+/* Pause : centrée dans le bloc clair de l'avancement. */
+.pv-dock .pv-tl,
+.pv-tl {
+  padding-left: 6px;
+}
+.pv-tl__pause {
+  left: auto;
+  bottom: auto;
+  width: 52px;
+  height: 52px;
+}
+.pv-tl__fill {
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  border-radius: calc(var(--cmp-r, 14px) - 6px);
+}
+/* En haut à droite : à la place de « à propos ». */
+.pv-bar__top {
+  position: absolute;
+  top: clamp(16px, 4cqh, 44px);
+  right: clamp(16px, 5cqw, 64px);
+  pointer-events: auto;
+}
+.pv-bar__top:empty {
+  display: none;
+}
+.pv-bar__top > .pv-round {
+  width: 58px;
+  height: 58px;
+}
+@container pv (max-width: 719px) {
+  .pv-dock {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 10px;
+    column-gap: 6px;
+  }
+  .pv-dock__side {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .pv-dock .pv-bar__left,
+  .pv-dock .pv-bar__right {
+    height: auto;
+    gap: 6px;
+  }
+  .pv-dock__map {
+    display: none;
+  }
+  .pv-dock__tl {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  .pv-bar__top {
+    top: max(20px, env(safe-area-inset-top));
+    right: 18px;
+  }
+  .pv-bar__top > .pv-round {
+    width: 52px;
+    height: 52px;
+  }
+  .pv-tl__pause {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+.pv-minimap.is-off {
+  display: none !important;
+}

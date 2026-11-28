@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { BAR_SCREENS, buttonElementId, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, barItems, buttonElementId, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -57,6 +57,8 @@ export interface TourUiOptions {
     setPaused(v: boolean): void;
     /** Visite guidée → parcours, là où on l'avait quitté. */
     back(): void;
+    /** Regard libre du parcours (bouton « Observer »). */
+    observe(): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
   lineOfSight?: (from: Vector3, to: Vector3) => boolean;
@@ -161,9 +163,9 @@ export function createTourUi(o: TourUiOptions) {
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
-    <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
-    <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
+    <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
+    <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-tl" aria-label="Timeline">
       <i class="pv-tl__fill"></i>
       <button type="button" class="pv-tl__pause" data-act="tl-pause" aria-label="Pause">${ICONS.pause}</button>
@@ -346,7 +348,15 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.bottom, bottom && stripOn, { y: bottom ? 0 : 16 });
     fade(el.tbar, bottom);
     const mm = (bottom && !!panels?.minimap.includes('tour')) || (motionUi && !!panels?.minimap.includes('motion'));
+    // Ligne du bas (boutons, timeline, mini-carte) : celle de la visite ou du parcours.
+    const dock = (tour.active ? el.tbar : el.mbar).querySelector<HTMLElement>('.pv-dock')!;
+    const tlSlot = dock.querySelector<HTMLElement>('.pv-dock__tl')!;
+    if (el.tl.parentElement !== tlSlot) tlSlot.appendChild(el.tl);
+    const mapSlot = dock.querySelector<HTMLElement>('.pv-dock__map')!;
+    if (el.minimap.parentElement !== mapSlot) mapSlot.appendChild(el.minimap);
     fade(el.minimap, mm && !!o.minimap);
+    // Masquée : elle ne garde pas sa place dans la ligne du bas.
+    el.minimap.classList.toggle('is-off', !(mm && !!o.minimap));
     minimapShown = mm;
     // Timeline (parcours) / frise (visite) : affichée si le parcours a des pastilles.
     const tlInfo = o.motion?.timeline();
@@ -1027,7 +1037,8 @@ export function createTourUi(o: TourUiOptions) {
       case 'map':
         return { act: 'map', el: 'map', label: 'Carte', icon: ICONS.map, shape: 'round' };
       case 'collection':
-        return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, shape: docked ? 'pill' : 'round', cls: 'pv-coll' };
+        // Parcours et visite : icône seule sur écran large, pilule sur mobile.
+        return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, shape: docked ? ['round', 'pill'] : 'round', cls: 'pv-coll' };
       case 'about':
         return { act: 'about', el: 'aboutgo', label: 'À propos', icon: ICONS.arrowRight, shape: 'text' };
       case 'exit':
@@ -1040,7 +1051,9 @@ export function createTourUi(o: TourUiOptions) {
       case 'share':
         return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, shape: ['pill', 'round'], cls: 'pv-share' } : null;
       case 'orbit':
-        return screen === 'tour' ? { act: 'orbit', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: ['round', 'pill'], cls: 'pv-orbit' } : null;
+        // Visite : tourner autour de l'œuvre ; parcours : regarder autour (regard libre).
+        if (screen === 'tour') return { act: 'orbit', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: 'pill', cls: 'pv-orbit' };
+        return screen === 'motion' ? { act: 'motion-observe', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: 'pill', cls: 'pv-orbit' } : null;
     }
     return null;
   }
@@ -1062,7 +1075,7 @@ export function createTourUi(o: TourUiOptions) {
     // Placement libre : centre du bouton en % de l'écran (selon l'appareil).
     const d = o.design?.();
     const at = free && d ? freePosOf(d, s.el, MOBILE.matches ? 'mobile' : 'desktop') : null;
-    const attrs = `data-act="${s.act}" ${s.attrs ?? ''}${at ? ` style="left:${at[0]}%;top:${at[1]}%"` : ''}`;
+    const attrs = `data-act="${s.act}" data-el="${esc(s.el)}" ${s.attrs ?? ''}${at ? ` style="left:${at[0]}%;top:${at[1]}%"` : ''}`;
     if (shape === 'round') return `<button type="button" class="pv-round${tone} ${cls}" ${attrs} aria-label="${label}" title="${label}">${s.icon}</button>`;
     return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs}><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
   }
@@ -1073,7 +1086,7 @@ export function createTourUi(o: TourUiOptions) {
       const h = document.createElement('div');
       h.className = 'pv-bar pv-xbar';
       h.dataset.bar = screen;
-      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div>';
+      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
       gsap.set(h, { autoAlpha: 0 });
       xbars[screen] = h;
     }
@@ -1093,8 +1106,19 @@ export function createTourUi(o: TourUiOptions) {
       if (!b) continue;
 
       const host = screen === 'exterior' || screen === 'motion' || screen === 'tour' ? root.querySelector<HTMLElement>(`.pv-bar[data-bar="${screen}"]`)! : xbar(screen);
-      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
+      // Carte : la mini-carte (écran large) en tient lieu ; sur mobile, un bouton rond
+      // à gauche, même si la barre n'en a pas.
+      const docked = screen === 'tour' || screen === 'motion';
+      const mapPanel = docked && !!o.design?.().panels.minimap.includes(screen) && !!o.minimap;
+      const items = (g: 'left' | 'center' | 'right') => {
+        let list = b[g];
+        if (mapPanel && !MOBILE.matches) list = list.filter((a) => a !== 'map');
+        if (mapPanel && MOBILE.matches && g === 'left' && !barItems(b).includes('map')) list = ['map', ...list];
+        return list;
+      };
+      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = items(g).map((a) => makeButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
+      host.querySelector('.pv-bar__top')!.innerHTML = b.top ? makeButton(b.top, screen) : '';
       host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
     }
     pausedShown = null;
@@ -1430,6 +1454,11 @@ export function createTourUi(o: TourUiOptions) {
       closeOverlays();
       if (o.motion?.active()) o.motion.stop();
       else if (tour.active) tour.stop();
+    },
+    // Parcours : regarder autour (le parcours s'arrête ; reprise avec le bouton).
+    'motion-observe': () => {
+      o.motion?.observe();
+      applyScreen();
     },
     // Retour de la visite guidée au parcours, là où on l'avait quitté.
     'back-motion': () => {

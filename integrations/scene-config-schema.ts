@@ -457,6 +457,7 @@ OBJECT_KEYS.design = {
         right: list(b.right, `${m}.right`),
         free: list(b.free, `${m}.free`),
         corner: b.corner == null ? null : str(b.corner, `${m}.corner`, ACT),
+        top: b.top == null ? null : str(b.top, `${m}.top`, ACT),
       };
     };
     const SCREENS = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];

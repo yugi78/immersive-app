@@ -86,7 +86,7 @@ export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?:
   { id: 'pause', name: 'Pause / lecture du parcours', hint: 'Met en pause le parcours animé, ou le relance', screens: ['motion'] },
   { id: 'tourpause', name: 'Pause / lecture de la visite', hint: 'Met en pause la visite guidée', screens: ['tour'] },
   { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
-  { id: 'orbit', name: 'Observer (orbite libre, cube)', hint: 'Tourner librement autour de l’œuvre', screens: ['tour'] },
+  { id: 'orbit', name: 'Observer', hint: 'Visite : tourner autour de l’œuvre ; parcours : regarder autour (le parcours s’arrête)', screens: ['tour', 'motion'] },
   { id: 'back', name: 'Retour au parcours', hint: 'Revient au parcours animé, là où on l’avait quitté pour l’œuvre', screens: ['tour'] },
 ];
 /** Groupes d'une barre (de gauche à droite), et placement libre (n'importe où à l'écran). */
@@ -136,6 +136,8 @@ export interface BarConfig {
   /** Placés librement (position de chacun : élément du design, `pos`). */
   free: BarItem[];
   corner: BarItem | null;
+  /** En haut à droite (place de « à propos ») : le monument du parcours et de la visite. */
+  top: BarItem | null;
 }
 /** Destination d'un bouton créé dans le back-office. */
 export type ButtonTargetKind = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'about' | 'pause' | 'work' | 'sheet' | 'url';
@@ -175,7 +177,7 @@ export type BarScreen = 'exterior' | 'motion' | 'tour' | 'map' | 'collection' | 
 export const BAR_SCREENS: BarScreen[] = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
 export const isBarScreen = (s: string): s is BarScreen => (BAR_SCREENS as string[]).includes(s);
 /** Boutons d'une barre, tous groupes confondus (angle compris). */
-export const barItems = (b: BarConfig) => [...b.left, ...b.center, ...b.right, ...(b.free ?? []), ...(b.corner ? [b.corner] : [])];
+export const barItems = (b: Partial<BarConfig>) => [...(b.left ?? []), ...(b.center ?? []), ...(b.right ?? []), ...(b.free ?? []), ...(b.corner ? [b.corner] : []), ...(b.top ? [b.top] : [])];
 export interface DesignConfig {
   colors: DesignColor[];
   radii: DesignRadius[];
@@ -242,7 +244,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   // Vue extérieure
   { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', screens: ['exterior', 'motion'], icon: true, shape: true },
   { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
-  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
+  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion', 'map', 'about'], icon: true, shape: true },
   { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
   { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché si le parcours animé est activé' },
   { id: 'timeline', name: 'Timeline du parcours (frise en visite)', kind: 'point', component: 'piste', screens: ['motion', 'tour'], hint: 'Panneau (fond), avancement et tirette (couleur du point)' },
@@ -264,7 +266,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'arrows', name: 'Flèches œuvre précédente / suivante', kind: 'button', component: 'texte', screens: ['tour'] },
   { id: 'share', name: 'Bouton « Partager »', kind: 'button', component: 'bouton-sombre', label: 'Partager', screens: ['tour'], icon: true, shape: true },
   { id: 'pause', name: 'Bouton pause', kind: 'button', component: 'bouton-clair', screens: ['tour'], shape: true },
-  { id: 'orbit', name: 'Bouton orbite libre (cube)', kind: 'button', component: 'bouton-sombre', screens: ['tour'], icon: true, shape: true },
+  { id: 'orbit', name: 'Bouton « Observer »', kind: 'button', component: 'bouton-sombre', label: 'Observer', screens: ['tour', 'motion'], icon: true, shape: true, hint: 'Visite : tourner autour de l’œuvre ; parcours : regarder autour' },
   { id: 'home', name: 'Bouton de sortie (monument)', kind: 'button', component: 'bouton-sombre', screens: ['tour', 'map', 'motion'], icon: true, shape: true, hint: 'Retour à la vue extérieure ; son icône se règle ici pour tous les écrans' },
   { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair', screens: ['tour'], icon: true },
   { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
@@ -316,13 +318,14 @@ export const DEFAULT_DESIGN: DesignConfig = {
   icons: [],
   bars: {
     // La visite commence par le parcours ; les œuvres s'ouvrent depuis ses points et pastilles.
-    exterior: { left: [], center: ['map', 'motion', 'collection'], right: [], free: [], corner: null },
-    // Parcours et visite : timeline / frise au centre en bas, monument en haut à droite.
-    motion: { left: [], center: [], right: ['collection'], free: ['exit'], corner: null },
-    tour: { left: ['back'], center: [], right: ['collection', 'orbit'], free: ['exit'], corner: null },
-    map: { left: [], center: [], right: [], free: [], corner: null },
-    collection: { left: [], center: [], right: [], free: [], corner: null },
-    about: { left: [], center: [], right: [], free: [], corner: null },
+    exterior: { left: [], center: ['map', 'motion', 'collection'], right: [], free: [], corner: null, top: null },
+    // Parcours et visite : boutons de part et d'autre de la timeline / frise, monument en haut
+    // à droite (place de « à propos »). La carte : mini-carte (écran large), bouton (mobile).
+    motion: { left: [], center: [], right: ['orbit', 'collection'], free: [], corner: null, top: 'exit' },
+    tour: { left: ['back'], center: [], right: ['orbit', 'collection'], free: [], corner: null, top: 'exit' },
+    map: { left: [], center: [], right: [], free: [], corner: null, top: null },
+    collection: { left: [], center: [], right: [], free: [], corner: null, top: null },
+    about: { left: [], center: [], right: [], free: [], corner: null, top: null },
   },
   buttons: [],
   panels: { minimap: ['motion'], strip: [] },
@@ -366,7 +369,16 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
     components: { ...structuredClone(d.components), ...raw?.components },
     elements: { ...raw?.elements },
     icons: (raw?.icons ?? []).filter((x) => x && x.id && x.svg),
-    bars: Object.fromEntries(BAR_SCREENS.map((sc) => [sc, { ...d.bars[sc], ...raw?.bars?.[sc] }])) as Record<BarScreen, BarConfig>,
+    bars: Object.fromEntries(
+      BAR_SCREENS.map((sc) => {
+        const r = raw?.bars?.[sc];
+        const b = { ...d.bars[sc], ...r };
+        // Barre enregistrée avant l'emplacement « en haut à droite » : il reste vide si son
+        // bouton d'origine est déjà placé ailleurs (pas de doublon).
+        if (r && r.top === undefined) b.top = d.bars[sc].top && barItems(r).includes(d.bars[sc].top!) ? null : d.bars[sc].top;
+        return [sc, b];
+      }),
+    ) as Record<BarScreen, BarConfig>,
     panels: { minimap: raw?.panels?.minimap ?? d.panels.minimap, strip: raw?.panels?.strip ?? d.panels.strip },
     buttons: (raw?.buttons ?? []).filter((x) => x && x.id).map((x) => ({ id: x.id, label: x.label ?? '', shape: x.shape === 'round' ? 'round' : 'pill', target: { ...x.target, kind: x.target?.kind ?? 'tour' } })),
   };
@@ -435,18 +447,18 @@ export const UI_SELECTORS: Record<string, string> = {
   splashtitle: '.pv-splash__title',
   splashdesc: '.pv-splash__desc',
   splashbtn: '.pv-splash__btn',
-  go: '.pv-bar [data-act="start"]',
-  motiongo: '.pv-bar [data-act="motion"]',
-  map: '.pv-bar [data-act="map"], .pv-row [data-act="map"], .pv-minimap__expand',
-  collection: '.pv-bar [data-act="collection"], .pv-coll',
+  go: '[data-el="go"]',
+  motiongo: '[data-el="motiongo"]',
+  map: '[data-el="map"], .pv-minimap__expand',
+  collection: '[data-el="collection"]',
   timeline: '.pv-tl',
   tlmarker: '.pv-tl__marker',
   lookresume: '.pv-look-resume',
   tlpause: '.pv-tl__pause',
-  back: '[data-act="back-motion"]',
-  mpause: '.pv-bar [data-act="motion-pause"]',
-  aboutgo: '.pv-bar [data-act="about"], .pv-row [data-act="about"]',
-  motiongo2: '.pv-row [data-act="motion"]',
+  back: '[data-el="back"]',
+  mpause: '[data-el="mpause"]',
+  aboutgo: '[data-el="aboutgo"]',
+  motiongo2: '[data-el="motiongo2"]',
   about: '.pv-about-btn',
   extdot: '.pv-ext-dot',
   title: '.pv-head .pv-title',
@@ -456,10 +468,10 @@ export const UI_SELECTORS: Record<string, string> = {
   spot: '.pv-spot',
   spottext: '.pv-spot__text, .pv-spotcard',
   arrows: '.pv-arrow',
-  share: '.pv-share',
-  pause: '.pv-pause',
-  orbit: '.pv-orbit',
-  home: '[data-act="stop"], [data-map="home"], [data-act="motion-stop"], [data-act="exit-any"]',
+  share: '[data-el="share"], .pv-headshare',
+  pause: '[data-el="pause"]',
+  orbit: '[data-el="orbit"]',
+  home: '[data-el="home"], [data-map="home"]',
   resume: '.pv-resume',
   strip: '.pv-strip',
   thumb: '.pv-thumb',
