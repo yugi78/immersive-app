@@ -2161,21 +2161,20 @@
   height: 72px;
   padding-right: 28px;
 }
-.pv-dock__tl {
-  flex-basis: 728px;
-}
-/* Pilule avec icône (Retour à la visite, Observer…) : l'icône près du bord droit. */
-.pv-start__go:has(> i) {
-  gap: 14px;
-  padding: 0 8px 0 18px !important;
-}
-.pv-start__go > i {
-  width: 30px;
-  height: 30px;
-}
-.pv-start__go > i svg {
-  width: 17px;
-  height: 17px;
+/* Pilule avec icône (Retour à la visite, Observer…) : l'icône près du bord droit (écran large). */
+@container pv (min-width: 720px) {
+  .pv-start__go:has(> i) {
+    gap: 14px;
+    padding: 0 8px 0 18px !important;
+  }
+  .pv-start__go > i {
+    width: 30px;
+    height: 30px;
+  }
+  .pv-start__go > i svg {
+    width: 17px;
+    height: 17px;
+  }
 }
 .pv-bar__top {
   right: clamp(16px, 3.2cqw, 64px);
@@ -2224,28 +2223,30 @@
   gap: 28px;
   margin-right: 18px;
 }
-.pv-dock .pv-start__icon {
-  width: 42px;
-  height: 42px;
-}
-.pv-dock .pv-start__go {
-  height: 38px !important;
-  font-size: 15px !important;
-}
-.pv-dock .pv-start__go:has(> i) {
-  gap: 12px;
-  padding: 0 10px 0 14px !important;
-}
-/* « Retour à la visite » : plus grand, comme sur la maquette. */
-.pv-dock [data-el='back'] {
-  height: 50px !important;
-  font-size: 17px !important;
-  padding: 0 9px 0 18px !important;
-  gap: 18px !important;
-}
-.pv-dock [data-el='back'] > i {
-  width: 32px;
-  height: 32px;
+@container pv (min-width: 720px) {
+  .pv-dock .pv-start__icon {
+    width: 42px;
+    height: 42px;
+  }
+  .pv-dock .pv-start__go {
+    height: 38px !important;
+    font-size: 15px !important;
+  }
+  .pv-dock .pv-start__go:has(> i) {
+    gap: 12px;
+    padding: 0 10px 0 14px !important;
+  }
+  /* « Retour à la visite » : plus grand, comme sur la maquette. */
+  .pv-dock [data-el='back'] {
+    height: 50px !important;
+    font-size: 17px !important;
+    padding: 0 9px 0 18px !important;
+    gap: 18px !important;
+  }
+  .pv-dock [data-el='back'] > i {
+    width: 32px;
+    height: 32px;
+  }
 }
 /* Pilule sombre : icône seule, sans rond (Partager, Observer, Collection…). */
 .pv-pill--dark > i {
@@ -2288,4 +2289,8 @@
   .pv-head__actions {
     margin-top: 18px;
   }
+}
+/* Emplacement de la mini-carte vide (masquée sur cet écran) : il ne prend aucune place. */
+.pv-dock__map:not(:has(.pv-minimap:not(.is-off))) {
+  display: none;
 }
