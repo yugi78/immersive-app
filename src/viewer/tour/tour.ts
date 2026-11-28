@@ -362,8 +362,13 @@ export function createTour(opts: TourOptions) {
     // Orientation : vise lookTarget, rattrapée en douceur (pas de saut aux points).
     // Transition entre œuvres : pivot direct de l'orientation de départ à celle d'arrivée.
     // Entrée, sortie : de l'orientation de départ vers la cible, sur la plage réglée.
+    // Entrée, sortie : rattrapage doux (il amortit les virages rapides, ex. caméra qui passe
+    // près du point visé), relâché sur la fin pour arriver exactement sur l'orientation
+    // voulue : sinon le retard restant était recalé d'un coup à l'arrivée (~2,5°).
+    let direct = 0;
     if (phase?.turn) qDesired.slerpQuaternions(phase.turn.from, phase.turn.to, easeInOut(Math.min(phase.elapsed / phase.duration, 1)));
     else if (phase?.q0 && (phase.kind === 'enter' || phase.kind === 'exit')) {
+      direct = MathUtils.smoothstep(Math.min(phase.elapsed / phase.duration, 1), 0.85, 1);
       // Plage en part de la durée (comme les découpes de la transition).
       const k = Math.min(phase.elapsed / phase.duration, 1);
       const [a, b] = opts.turnRange?.(phase.kind) ?? [0, 1];
@@ -376,7 +381,7 @@ export function createTour(opts: TourOptions) {
       qDesired.setFromRotationMatrix(mLook);
     }
     if (finished) camera.quaternion.copy(qDesired);
-    else camera.quaternion.slerp(qDesired, 1 - Math.exp(-TURN_RATE * dt));
+    else camera.quaternion.slerp(qDesired, Math.max(1 - Math.exp(-TURN_RATE * dt), direct));
     camera.updateMatrixWorld();
     return finished;
   }
