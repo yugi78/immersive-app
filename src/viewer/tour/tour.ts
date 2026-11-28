@@ -31,6 +31,8 @@ interface Phase {
   cutTo: Vector3;
   /** Entrée, sortie : orientation de la caméra au départ. */
   q0?: Quaternion;
+  /** Entrée, sortie : orientation à l'arrivée (fin du trajet, vers le point visé). */
+  q1?: Quaternion;
   /** Boucle : distance parcourue sur la courbe (m) et montée en vitesse (0–1). */
   s: number;
   ramp: number;
@@ -224,6 +226,7 @@ export function createTour(opts: TourOptions) {
       const cutFrom = phase ? cutTarget.clone() : from.clone();
       phase = makePhase('enter', new Path([pos, workStart(w)]), ms(cfg.durations.enterMs), [from, focus], [cutFrom, focus]);
       phase.q0 = camera.quaternion.clone();
+      phase.q1 = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(workStart(w), focus, UP));
     } else if (phase.kind === 'exit') {
       return;
     } else {
@@ -260,6 +263,7 @@ export function createTour(opts: TourOptions) {
     const focus = lookTarget.clone();
     phase = makePhase('exit', new Path([camera.position.clone(), h.position]), ms(opts.config().durations.exitMs), [focus, h.target], [focus, h.target]);
     phase.q0 = camera.quaternion.clone();
+    phase.q1 = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(h.position, h.target, UP));
     manualPause = false;
     setUserOrbit(false);
     emit();
@@ -361,27 +365,25 @@ export function createTour(opts: TourOptions) {
 
     // Orientation : vise lookTarget, rattrapée en douceur (pas de saut aux points).
     // Transition entre œuvres : pivot direct de l'orientation de départ à celle d'arrivée.
-    // Entrée, sortie : de l'orientation de départ vers la cible, sur la plage réglée.
-    // Entrée, sortie : rattrapage doux (il amortit les virages rapides, ex. caméra qui passe
-    // près du point visé), relâché sur la fin pour arriver exactement sur l'orientation
-    // voulue : sinon le retard restant était recalé d'un coup à l'arrivée (~2,5°).
-    let direct = 0;
+    // Entrée, sortie : de l'orientation de départ à celle de l'arrivée, directement (sans
+    // retard à rattraper : ni virage brusque près du point visé, ni recalage ou
+    // accélération à la fin), sur la plage réglée, avec départ et arrivée en douceur.
+    let direct = false;
     if (phase?.turn) qDesired.slerpQuaternions(phase.turn.from, phase.turn.to, easeInOut(Math.min(phase.elapsed / phase.duration, 1)));
-    else if (phase?.q0 && (phase.kind === 'enter' || phase.kind === 'exit')) {
-      direct = MathUtils.smoothstep(Math.min(phase.elapsed / phase.duration, 1), 0.85, 1);
+    else if (phase?.q0 && phase.q1 && (phase.kind === 'enter' || phase.kind === 'exit')) {
+      direct = true;
       // Plage en part de la durée (comme les découpes de la transition).
       const k = Math.min(phase.elapsed / phase.duration, 1);
       const [a, b] = opts.turnRange?.(phase.kind) ?? [0, 1];
       const r = MathUtils.smoothstep(k, a, Math.max(b, a + 1e-3));
-      mLook.lookAt(camera.position, phase.lookTo, UP);
-      qDesired.copy(phase.q0).slerp(qTmp.setFromRotationMatrix(mLook), r);
+      qDesired.slerpQuaternions(phase.q0, phase.q1, r);
       lookTarget.lerpVectors(phase.lookFrom, phase.lookTo, r);
     } else {
       mLook.lookAt(camera.position, lookTarget, UP);
       qDesired.setFromRotationMatrix(mLook);
     }
-    if (finished) camera.quaternion.copy(qDesired);
-    else camera.quaternion.slerp(qDesired, Math.max(1 - Math.exp(-TURN_RATE * dt), direct));
+    if (finished || direct) camera.quaternion.copy(qDesired);
+    else camera.quaternion.slerp(qDesired, 1 - Math.exp(-TURN_RATE * dt));
     camera.updateMatrixWorld();
     return finished;
   }
