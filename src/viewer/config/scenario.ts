@@ -35,6 +35,7 @@ export const TRANSITIONS: { id: TransitionId; from: ModeId; to: ModeId; hint: st
   { id: 'orbit>motion', from: 'orbit', to: 'motion', hint: 'Bouton « Parcours animé »' },
   { id: 'motion>orbit', from: 'motion', to: 'orbit', hint: 'Bouton du monument, fin du parcours' },
   { id: 'motion>tour', from: 'motion', to: 'tour', hint: 'Bouton « Visite guidée » pendant le parcours' },
+  { id: 'tour>motion', from: 'tour', to: 'motion', hint: 'Bouton « Parcours animé » pendant la visite' },
 ];
 /** Plages par défaut d'une transition : découpes sortantes, entrantes. */
 export function defaultRanges(id: TransitionId): { out: [number, number]; in: [number, number] } {

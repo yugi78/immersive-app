@@ -333,7 +333,7 @@ OBJECT_KEYS.scenario = {
   },
   transitions: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const IDS = ['orbit>tour', 'tour>orbit', 'orbit>motion', 'motion>orbit', 'motion>tour'];
+    const IDS = ['orbit>tour', 'tour>orbit', 'orbit>motion', 'motion>orbit', 'motion>tour', 'tour>motion'];
     for (const k of Object.keys(q)) if (!IDS.includes(k)) throw new Error(`${n} : transition inconnue ${k}`);
     return Object.fromEntries(
       IDS.map((id) => {

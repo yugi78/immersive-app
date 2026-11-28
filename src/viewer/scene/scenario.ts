@@ -405,14 +405,18 @@ export function createScenario(o: Options) {
   /** Parcours animé : depuis la vue extérieure (bouton) ou comme premier mode. */
   function enterMotion(from = 0) {
     if (!motionOk()) return;
+    // Depuis la visite guidée (en cours, ou tout juste arrêtée par l'interface) : ses
+    // découpes s'effacent, réglages de la transition « visite → parcours ».
+    const fromTour = o.tour.active || part === 'tour';
     if (o.tour.active) o.tour.cancel();
     loopFromIdle = false;
     const m = cfg().motion;
     const shots = motionShots();
     const first = shots[Math.min(Math.max(from, 0), shots.length - 1)];
-    const out = state === 'control' ? cfg().orbit.cut : [];
-    playSequence('motion', shots, from, m.repeat, motionOut, { durationMs: m.transition.durationMs, part: 'motion>in', turn: turnOf('orbit>motion') });
-    tx = { id: 'orbit>motion', out, in: shotCut(first, 'motion') };
+    const id: TransitionId = fromTour ? 'tour>motion' : 'orbit>motion';
+    const out = fromTour ? cfg().tour.workCut : state === 'control' ? cfg().orbit.cut : [];
+    playSequence('motion', shots, from, m.repeat, motionOut, { durationMs: m.transition.durationMs, part: 'motion>in', turn: turnOf(id) });
+    tx = { id, out, in: shotCut(first, 'motion') };
   }
   /** Fin du parcours animé (bouton « Quitter ») : transition de sortie vers la vue de départ. */
   function leaveMotion() {
@@ -808,6 +812,17 @@ export function createScenario(o: Options) {
     playTransition(id: TransitionId) {
       previewing = true;
       if (id === 'orbit>tour' || id === 'tour>orbit') return this.playPassage(id);
+      if (id === 'tour>motion') {
+        if (!motionOk()) return;
+        // Se pose sur la première œuvre de la visite, puis part vers le parcours.
+        clearIdle();
+        stopMotion();
+        state = 'paused';
+        part = 'tour';
+        o.tour.jump(cfg().tour.startWork);
+        window.setTimeout(() => enterMotion(0), 600);
+        return;
+      }
       if (o.tour.active) o.tour.cancel();
       if (id === 'orbit>motion') {
         if (!motionOk()) return;

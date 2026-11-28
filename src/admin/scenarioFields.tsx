@@ -657,7 +657,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
               )}
               {motionSide && tr.to !== 'tour' ? (
                 <Slider
-                  label="Durée (commune à l’entrée et à la sortie du parcours)"
+                  label="Durée (commune aux transitions vers et depuis le parcours, hors arrivée en visite)"
                   min={0.5}
                   max={15}
                   step={0.1}

@@ -276,7 +276,7 @@ export interface TourMode {
 }
 
 /** Transition d'un mode à un autre (origine>arrivée). */
-export type TransitionId = 'orbit>tour' | 'tour>orbit' | 'orbit>motion' | 'motion>orbit' | 'motion>tour';
+export type TransitionId = 'orbit>tour' | 'tour>orbit' | 'orbit>motion' | 'motion>orbit' | 'motion>tour' | 'tour>motion';
 /**
  * Réglage d'une transition, en part du trajet (0 : départ, 1 : arrivée) :
  * - chaque découpe du mode d'origine s'efface sur sa plage (`outRange`) ;
