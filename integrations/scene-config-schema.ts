@@ -498,6 +498,14 @@ OBJECT_KEYS.design = {
         ...(q.label != null ? { label: str(q.label, `${p}.label`) } : {}),
         ...(icon ? { icon } : {}),
         ...(desktop || mobile ? { offset: { ...(desktop ? { desktop } : {}), ...(mobile ? { mobile } : {}) } } : {}),
+        ...(() => {
+          const sh = (q.shape ?? null) as Record<string, unknown> | null;
+          if (!sh) return {};
+          const one = (x: unknown, m: string) => (x == null ? undefined : str(x, m, /^(pill|text|round)$/));
+          const d = one(sh.desktop, `${p}.shape.desktop`);
+          const mo = one(sh.mobile, `${p}.shape.mobile`);
+          return d || mo ? { shape: { ...(d ? { desktop: d } : {}), ...(mo ? { mobile: mo } : {}) } } : {};
+        })(),
       };
     }),
 };

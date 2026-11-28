@@ -55,7 +55,16 @@ export interface DesignElement {
   icon?: string;
   /** Décalage en écran large et en mobile. */
   offset?: { desktop?: Offset; mobile?: Offset };
+  /** Forme d'un bouton de barre, en écran large et en mobile ; absente : celle d'origine. */
+  shape?: { desktop?: ButtonShape; mobile?: ButtonShape };
 }
+/** Forme d'un bouton : pilule (texte et icône), texte seul, ou rond (icône seule). */
+export type ButtonShape = 'pill' | 'text' | 'round';
+export const BUTTON_SHAPES: { id: ButtonShape; name: string }[] = [
+  { id: 'pill', name: 'Pilule : texte et icône' },
+  { id: 'text', name: 'Texte seul' },
+  { id: 'round', name: 'Rond : icône seule' },
+];
 /** Icône de la bibliothèque du PROJET (jamais partagée avec un autre projet). */
 export interface DesignIcon {
   id: string;
@@ -116,7 +125,7 @@ export interface ButtonTarget {
 export interface CustomButton {
   id: string;
   label: string;
-  /** Pilule (texte et icône) ou rond (icône seule). */
+  /** Forme par défaut (pilule ou rond) ; par appareil : élément `btn-<id>`. */
   shape: 'pill' | 'round';
   target: ButtonTarget;
 }
@@ -179,6 +188,8 @@ export interface UiElementDef {
   workTab?: string;
   /** Sélecteur dans l'interface (éléments créés dans le back-office). */
   selector?: string;
+  /** Bouton de barre : sa forme se choisit (écran large, mobile). */
+  shape?: boolean;
 }
 
 /** Éléments réglables de l'interface publique (data-ui dans le DOM). */
@@ -188,17 +199,17 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'splashdesc', name: 'Description', kind: 'text', component: 'legende', screens: ['start'] },
   { id: 'splashbtn', name: 'Bouton « Entrer »', kind: 'button', component: 'bouton-clair', screens: ['start'], hint: 'Son texte se règle plus haut' },
   // Vue extérieure
-  { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', screens: ['exterior', 'motion'] },
-  { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour', 'motion'], icon: true },
-  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion'], icon: true },
+  { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', screens: ['exterior', 'motion'], icon: true, shape: true },
+  { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
+  { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
   { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
-  { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior'], hint: 'Affiché si le parcours animé est activé' },
+  { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché si le parcours animé est activé' },
   { id: 'timeline', name: 'Timeline du parcours', kind: 'point', component: 'piste', screens: ['motion'], hint: 'Piste (fond), avancement et tirette (couleur du point)' },
   { id: 'tlmarker', name: 'Pastilles de la timeline', kind: 'point', component: 'point', screens: ['motion'], fixed: true, hint: 'Leur place se règle dans la liste « Pastilles de la timeline », ou en les glissant dans l’aperçu' },
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
-  { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
-  { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
-  { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], label: 'Pause', shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'tlpause', name: 'Bouton pause / lecture du parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], hint: 'À gauche de la timeline' },
   { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; pendant le parcours, son nom au survol (écran large) et sa fiche au clic' },
   // Visite guidée
@@ -209,10 +220,10 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'spot', name: 'Points d’intérêt', kind: 'point', component: 'point', screens: ['tour'], fixed: true, work: 'spot', workTab: 'points' },
   { id: 'spottext', name: 'Texte des points d’intérêt', kind: 'text', component: 'legende', screens: ['tour'], fixed: true, work: 'current', workTab: 'points' },
   { id: 'arrows', name: 'Flèches œuvre précédente / suivante', kind: 'button', component: 'texte', screens: ['tour'] },
-  { id: 'share', name: 'Bouton « Partager »', kind: 'button', component: 'bouton-sombre', label: 'Partager', screens: ['tour'], icon: true },
-  { id: 'pause', name: 'Bouton pause', kind: 'button', component: 'bouton-clair', screens: ['tour'] },
-  { id: 'orbit', name: 'Bouton orbite libre (cube)', kind: 'button', component: 'bouton-sombre', screens: ['tour'], icon: true },
-  { id: 'home', name: 'Bouton de sortie (monument)', kind: 'button', component: 'bouton-sombre', screens: ['tour', 'map', 'motion'], icon: true, hint: 'Retour à la vue extérieure ; son icône se règle ici pour tous les écrans' },
+  { id: 'share', name: 'Bouton « Partager »', kind: 'button', component: 'bouton-sombre', label: 'Partager', screens: ['tour'], icon: true, shape: true },
+  { id: 'pause', name: 'Bouton pause', kind: 'button', component: 'bouton-clair', screens: ['tour'], shape: true },
+  { id: 'orbit', name: 'Bouton orbite libre (cube)', kind: 'button', component: 'bouton-sombre', screens: ['tour'], icon: true, shape: true },
+  { id: 'home', name: 'Bouton de sortie (monument)', kind: 'button', component: 'bouton-sombre', screens: ['tour', 'map', 'motion'], icon: true, shape: true, hint: 'Retour à la vue extérieure ; son icône se règle ici pour tous les écrans' },
   { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair', screens: ['tour'], icon: true },
   { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
   { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette', screens: ['tour'], work: 'index', workTab: 'infos' },
@@ -287,6 +298,7 @@ export function uiElements(d: Pick<DesignConfig, 'buttons' | 'bars'> | undefined
       component: 'bouton-sombre',
       screens: screens.length ? screens : ['exterior'],
       icon: true,
+      shape: true,
       selector: `[data-btn="${b.id.replace(/[^\w-]/g, '')}"]`,
       hint: 'Bouton créé ici : son texte, sa forme et sa destination se règlent dans « Boutons de l’écran »',
     };

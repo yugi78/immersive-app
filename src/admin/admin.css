@@ -2327,3 +2327,9 @@ select.bo-input {
   stroke: currentColor;
   stroke-width: 1.6;
 }
+
+/* Forme d'un bouton : l'appareil affiché dans l'aperçu est mis en avant. */
+.bo-ds__shape .bo-cut__row.is-current > span {
+  color: var(--bo-accent);
+  font-weight: 600;
+}

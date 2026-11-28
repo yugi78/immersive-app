@@ -573,6 +573,10 @@
   width: 60px;
   height: 60px;
 }
+.pv-home--corner.pv-corner-pill {
+  width: auto;
+  height: 46px;
+}
 .pv-home svg {
   width: 36px;
   height: 36px;
@@ -901,17 +905,17 @@
     gap: 8px;
   }
   .pv-row .pv-round,
-  .pv-row .pv-pill {
+  .pv-row .pv-pill:not(.pv-shape) {
     width: 44px;
     height: 44px;
     padding: 0;
     justify-content: center;
     border-radius: var(--cmp-r, 50%);
   }
-  .pv-row .pv-pill span {
+  .pv-row .pv-pill:not(.pv-shape) span {
     display: none;
   }
-  .pv-row .pv-pill i svg {
+  .pv-row .pv-pill:not(.pv-shape) i svg {
     width: 22px;
     height: 22px;
   }

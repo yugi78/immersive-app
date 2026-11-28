@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { BAR_SCREENS, safeLink, tagUi, type BarItem, type BarScreen, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, buttonElementId, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -626,6 +626,8 @@ export function createTourUi(o: TourUiOptions) {
   }
   function onMobileChange() {
     layoutMinimap();
+    // Formes des boutons propres à l'écran large ou au mobile.
+    applyDesign();
     if (workIndex >= 0) {
       const w = o.works()[workIndex];
       if (w) buildHotspots(w);
@@ -955,66 +957,73 @@ export function createTourUi(o: TourUiOptions) {
 
   // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
   let barsKey = '';
-  /** Bouton créé dans le back-office : pilule (texte, icône) ou rond (icône). */
-  function customButton(id: string) {
-    const b = o.design?.().buttons.find((x) => x.id === id);
-    if (!b) return '';
-    const label = esc(b.label);
-    const key = esc(b.id);
-    return b.shape === 'round'
-      ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="custom" data-btn="${key}" aria-label="${label}" title="${label}">${ICONS.link}</button>`
-      : `<button type="button" class="pv-pill pv-pill--dark pv-start__go pv-start__custom" data-act="custom" data-btn="${key}"><span>${label}</span><i>${ICONS.arrowRight}</i></button>`;
+  /**
+   * Boutons des barres : action → élément du design, texte, icône d'origine, forme par
+   * défaut (dans les barres du bas, et dans la rangée de la visite guidée). La forme
+   * peut être changée par élément, pour l'écran large et pour le mobile (design).
+   */
+  type Shape = ButtonShape;
+  interface ButtonSpec {
+    act: string;
+    el: string;
+    label: string;
+    icon: string;
+    bar: Shape;
+    row: Shape;
+    cls?: string;
+    /** Bouton clair (pause de la visite). */
+    light?: boolean;
+    attrs?: string;
   }
-  /** Visite guidée : rangée au-dessus du bandeau (boutons d'origine de la visite). */
-  function tourButton(a: BarItem, mobileOnly = false) {
-    const m = mobileOnly ? ' pv-mobile' : '';
-    if (a.startsWith('btn:')) return customButton(a.slice(4)).replace('class="', `class="${m.trim()} `);
-    switch (a) {
-      case 'share':
-        return `<button type="button" class="pv-pill pv-pill--dark pv-share${m}" data-act="share" aria-label="Partager le lien de l'œuvre"><span>Partager</span><i>${ICONS.share}</i></button>`;
-      case 'map':
-        // Écran large : la mini-carte (et son bouton) ; mobile : ce bouton.
-        return `<button type="button" class="pv-round pv-round--dark pv-mobile" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>`;
-      case 'tourpause':
-        return `<button type="button" class="pv-round pv-pause${m}" data-act="pause" aria-label="Pause">${ICONS.pause}</button>`;
-      case 'orbit':
-        return `<button type="button" class="pv-round pv-round--dark pv-orbit${m}" data-act="orbit" aria-label="Tourner librement autour de l'œuvre">${ICONS.cube}</button>`;
-      case 'collection':
-        return `<button type="button" class="pv-pill pv-pill--dark pv-coll${m}" data-act="collection" aria-label="Ouvrir la collection"><span>Collection</span><i>${ICONS.grid}</i></button>`;
-      case 'exit':
-        return `<button type="button" class="pv-round pv-round--dark pv-home${m}" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
-      case 'about':
-        return `<button type="button" class="pv-pill pv-pill--dark${m}" data-act="about"><span>À propos</span><i>${ICONS.arrowRight}</i></button>`;
-      case 'motion':
-        return `<button type="button" class="pv-pill pv-pill--dark${m}" data-act="motion"><span>Parcours animé</span><i>${ICONS.play}</i></button>`;
+  function spec(a: BarItem, screen: BarScreen): ButtonSpec | null {
+    if (a.startsWith('btn:')) {
+      const b = o.design?.().buttons.find((x) => x.id === a.slice(4));
+      if (!b) return null;
+      return { act: 'custom', el: buttonElementId(b.id), label: b.label, icon: b.shape === 'round' ? ICONS.link : ICONS.arrowRight, bar: b.shape, row: b.shape, attrs: `data-btn="${esc(b.id)}"` };
     }
-    return '';
-  }
-  function barButton(a: BarItem, screen: BarScreen) {
-    if (a.startsWith('btn:')) return customButton(a.slice(4));
     switch (a) {
-      case 'share':
-      case 'tourpause':
-      case 'orbit':
-        return '';
-      case 'pause':
-        return screen === 'motion' ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>` : '';
-      case 'about':
-        return `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="about">À propos</button>`;
       case 'tour':
-        return `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="start">Visite guidée</button>`;
+        return screen === 'tour' ? null : { act: 'start', el: 'go', label: 'Visite guidée', icon: ICONS.arrowRight, bar: 'text', row: 'pill' };
       case 'motion':
-        return screen === 'motion' ? '' : `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="motion">Parcours animé</button>`;
+        return screen === 'motion' ? null : { act: 'motion', el: screen === 'tour' ? 'motiongo2' : 'motiongo', label: 'Parcours animé', icon: ICONS.play, bar: 'text', row: 'pill' };
       case 'map':
-        return `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>`;
+        // Visite guidée, écran large : la mini-carte (et son bouton) ; ce bouton sur mobile.
+        return { act: 'map', el: 'map', label: 'Carte', icon: ICONS.map, bar: 'round', row: 'round', cls: screen === 'tour' ? 'pv-mobile' : '' };
       case 'collection':
-        return `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="collection" aria-label="Ouvrir la collection">${ICONS.grid}</button>`;
+        return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, bar: 'round', row: 'pill', cls: screen === 'tour' ? 'pv-coll' : '' };
+      case 'about':
+        return { act: 'about', el: 'aboutgo', label: 'À propos', icon: ICONS.arrowRight, bar: 'text', row: 'pill' };
       case 'exit':
-        return screen === 'exterior'
-          ? ''
-          : `<button type="button" class="pv-round pv-round--dark pv-home pv-start__icon" data-act="${screen === 'motion' ? 'motion-stop' : 'exit-any'}" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
+        if (screen === 'exterior') return null;
+        return { act: screen === 'tour' ? 'stop' : screen === 'motion' ? 'motion-stop' : 'exit-any', el: 'home', label: 'Revenir à la vue extérieure', icon: ICONS.monument, bar: 'round', row: 'round', cls: 'pv-home' };
+      case 'pause':
+        return screen === 'motion' ? { act: 'motion-pause', el: 'mpause', label: 'Pause', icon: ICONS.pause, bar: 'round', row: 'round' } : null;
+      case 'tourpause':
+        return screen === 'tour' ? { act: 'pause', el: 'pause', label: 'Pause', icon: ICONS.pause, bar: 'round', row: 'round', cls: 'pv-pause', light: true } : null;
+      case 'share':
+        return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, bar: 'pill', row: 'pill', cls: 'pv-share' } : null;
+      case 'orbit':
+        return screen === 'tour' ? { act: 'orbit', el: 'orbit', label: 'Tourner librement autour de l’œuvre', icon: ICONS.cube, bar: 'round', row: 'round', cls: 'pv-orbit' } : null;
     }
-    return '';
+    return null;
+  }
+  /** Forme d'un bouton sur l'appareil courant : choisie dans le design, sinon par défaut. */
+  function shapeOf(s: ButtonSpec, inRow: boolean) {
+    const chosen = o.design?.().elements[s.el]?.shape?.[MOBILE.matches ? 'mobile' : 'desktop'];
+    return { shape: chosen ?? (inRow ? s.row : s.bar), chosen: !!chosen };
+  }
+  function makeButton(a: BarItem, screen: BarScreen, extra = '') {
+    const s = spec(a, screen);
+    if (!s) return '';
+    const inRow = screen === 'tour';
+    const { shape, chosen } = shapeOf(s, inRow);
+    const def = o.design?.().elements[s.el]?.label;
+    const label = esc(s.act === 'custom' ? s.label : (def ?? s.label));
+    const tone = s.light ? '' : shape === 'round' ? ' pv-round--dark' : ' pv-pill--dark';
+    const cls = [s.cls, extra, chosen ? 'pv-shape' : '', inRow ? '' : shape === 'round' ? 'pv-start__icon' : 'pv-start__go'].filter(Boolean).join(' ');
+    const attrs = `data-act="${s.act}" ${s.attrs ?? ''}`;
+    if (shape === 'round') return `<button type="button" class="pv-round${tone} ${cls}" ${attrs} aria-label="${label}" title="${label}">${s.icon}</button>`;
+    return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs}><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
   }
   /** Barres de la carte, de la collection, d'« À propos » : par-dessus leur fenêtre. */
   const xbars: Partial<Record<BarScreen, HTMLElement>> = {};
@@ -1034,7 +1043,8 @@ export function createTourUi(o: TourUiOptions) {
   function buildBars() {
     const bars = o.design?.().bars;
     if (!bars) return;
-    const key = JSON.stringify([bars, o.design?.().buttons]);
+    // Formes par appareil : reconstruites au passage écran large ↔ mobile.
+    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, MOBILE.matches]);
     if (key === barsKey) return;
     barsKey = key;
     for (const screen of BAR_SCREENS) {
@@ -1042,24 +1052,32 @@ export function createTourUi(o: TourUiOptions) {
       if (!b) continue;
       if (screen === 'tour') {
         const row = el.row;
-        row.querySelector('[data-group="left"]')!.innerHTML = b.left.map((a) => tourButton(a)).join('');
-        row.querySelector('[data-group="center"]')!.innerHTML = b.center.map((a) => tourButton(a)).join('');
+        row.querySelector('[data-group="left"]')!.innerHTML = b.left.map((a) => makeButton(a, 'tour')).join('');
+        row.querySelector('[data-group="center"]')!.innerHTML = b.center.map((a) => makeButton(a, 'tour')).join('');
         // Mobile : le bouton d'angle rejoint la fin de la rangée.
-        row.querySelector('[data-group="right"]')!.innerHTML = b.right.map((a) => tourButton(a)).join('') + (b.corner ? tourButton(b.corner, true) : '');
-        el.tourCorner.innerHTML = b.corner ? tourButton(b.corner).replace('class="', 'class="pv-home--corner ') : '';
+        row.querySelector('[data-group="right"]')!.innerHTML = b.right.map((a) => makeButton(a, 'tour')).join('') + (b.corner ? makeButton(b.corner, 'tour', 'pv-mobile') : '');
+        const cs = b.corner ? spec(b.corner, 'tour') : null;
+        const round = cs ? shapeOf(cs, true).shape === 'round' : true;
+        el.tourCorner.innerHTML = b.corner ? makeButton(b.corner, 'tour', round ? 'pv-home--corner' : 'pv-home--corner pv-corner-pill') : '';
         continue;
       }
       const host = screen === 'exterior' || screen === 'motion' ? root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)! : xbar(screen);
-      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => barButton(a, screen)).join('');
-      host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? barButton(b.corner, screen) : '';
+      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
+      host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
     }
     pausedShown = null;
     syncTourPause();
   }
+  /** Change l'icône d'un bouton (rond : son contenu ; pilule : son <i> ; texte seul : rien). */
+  function setIcon(b: HTMLElement, svg: string) {
+    const holder = b.querySelector<HTMLElement>(':scope > i');
+    if (holder) holder.innerHTML = svg;
+    else if (!b.querySelector(':scope > span')) b.innerHTML = svg;
+  }
   /** Icône des boutons pause de la visite guidée. */
   function syncTourPause() {
     root.querySelectorAll<HTMLElement>('[data-act="pause"]').forEach((b) => {
-      b.innerHTML = tour.manualPaused ? ICONS.play : ICONS.pause;
+      setIcon(b, tour.manualPaused ? ICONS.play : ICONS.pause);
       b.setAttribute('aria-label', tour.manualPaused ? 'Reprendre' : 'Pause');
     });
   }
@@ -1070,7 +1088,7 @@ export function createTourUi(o: TourUiOptions) {
     if (p === pausedShown) return;
     pausedShown = p;
     root.querySelectorAll<HTMLElement>('[data-act="motion-pause"]').forEach((b) => {
-      b.innerHTML = p ? ICONS.play : ICONS.pause;
+      setIcon(b, p ? ICONS.play : ICONS.pause);
       b.setAttribute('aria-label', p ? 'Reprendre le parcours' : 'Mettre le parcours en pause');
     });
   }

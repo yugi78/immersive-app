@@ -14,7 +14,9 @@ import {
   barItems,
   isBarScreen,
   type BarGroup,
+  BUTTON_SHAPES,
   BUTTON_TARGETS,
+  type ButtonShape,
   buttonElementId,
   safeLink,
   uiElements,
@@ -391,7 +393,7 @@ function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; de
         <input className="bo-input" value={b.label} disabled={readOnly} onChange={(e) => set({ label: e.currentTarget.value })} />
       </label>
       <label className="bo-cut__row">
-        <span>Forme</span>
+        <span>Forme par défaut</span>
         <select className="bo-input" value={b.shape} disabled={readOnly} onChange={(e) => set({ shape: e.currentTarget.value as CustomButton['shape'] })}>
           <option value="pill">Pilule : texte et icône</option>
           <option value="round">Rond : icône seule (texte au survol)</option>
@@ -433,7 +435,7 @@ function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; de
           <small className="bo-scn__hint">Dans l’aperçu, le lien n’est pas suivi : son adresse s’affiche.</small>
         </>
       )}
-      <small className="bo-scn__hint">Composant, icône et position : élément « {b.label || 'Bouton'} » dans la liste ci-dessous.</small>
+      <small className="bo-scn__hint">Icône, forme par appareil (écran large, mobile), composant et position : élément « Bouton « {b.label || 'sans texte'} » » dans la liste ci-dessous.</small>
     </div>
   );
 }
@@ -879,6 +881,37 @@ function OffsetEditor({ value, onChange, readOnly }: { value: DesignElement['off
   );
 }
 
+/** Forme d'un bouton de barre, pour l'écran large et pour le mobile (« par défaut » : celle d'origine). */
+function ShapeEditor({ value, onChange, readOnly }: { value: DesignElement['shape']; onChange: (v: DesignElement['shape']) => void; readOnly?: boolean }) {
+  const device = useDevice();
+  const set = (k: 'desktop' | 'mobile', v: string) => {
+    const next = { ...value, [k]: (v || undefined) as ButtonShape | undefined };
+    if (!next.desktop) delete next.desktop;
+    if (!next.mobile) delete next.mobile;
+    onChange(next.desktop || next.mobile ? next : undefined);
+  };
+  const row = (k: 'desktop' | 'mobile', label: string) => (
+    <label className={`bo-cut__row${device === k ? ' is-current' : ''}`}>
+      <span>{label}</span>
+      <select className="bo-input" value={value?.[k] ?? ''} disabled={readOnly} onChange={(e) => set(k, e.currentTarget.value)}>
+        <option value="">Par défaut</option>
+        {BUTTON_SHAPES.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <div className="bo-ds__shape">
+      {row('desktop', 'Forme : écran large')}
+      {row('mobile', 'Forme : mobile')}
+      <small className="bo-scn__hint">L’aperçu montre la forme de l’appareil choisi en haut (Desktop / Mobile). L’icône compte pour la pilule et le rond ; le texte pour la pilule et le texte seul.</small>
+    </div>
+  );
+}
+
 function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const def = uiElements(design).find((e) => e.id === elementId);
   const [cmpOpen, setCmpOpen] = useState(false);
@@ -888,7 +921,10 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
   const setEl = (patch: Partial<DesignElement>) => {
     const next: DesignElement = { ...el, ...patch };
     for (const k of Object.keys(next) as (keyof DesignElement)[]) if (next[k] === undefined) delete next[k];
-    onChange({ ...design, elements: { ...design.elements, [elementId]: next } });
+    // Plus aucun réglage : l'élément revient à l'origine (rien d'enregistré).
+    const elements = { ...design.elements, [elementId]: next };
+    if (!Object.keys(next).length) delete elements[elementId];
+    onChange({ ...design, elements });
   };
   const comps = Object.entries(design.components).filter(([, c]) => c.kind === def.kind);
   return (
@@ -939,6 +975,7 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
           <ComponentEditor id={cmp} design={design} onChange={onChange} readOnly={readOnly} />
         </div>
       )}
+      {def.shape && <ShapeEditor value={el.shape} readOnly={readOnly} onChange={(shape) => setEl({ shape })} />}
       {def.icon && (
         <div className="bo-cut__row bo-cut__row--top">
           <span>Icône</span>
