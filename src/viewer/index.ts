@@ -334,6 +334,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let observerCut: { orbit: string[]; fly: string[] } = { orbit: [], fly: [] };
   /** Sphère de découpe affichée (intensité, rayon, dégradé), lissée d'une image à l'autre. */
   const sphere: { s: number; r: number; f: number; id: string | null } = { s: 0, r: 4, f: 2, id: null };
+  /** Point visé par le cylindre de découpe (dans l'axe du regard). */
+  const cylAim = new Vector3();
   /** Racine 3D de chaque objet, par identifiant (outliner). */
   const objectRoots = new Map<string, Object3D>(assets.map((a) => [objOf(a).id, a.root]));
   if (scan && tiled) objectRoots.set(tiled.id, scan.root);
@@ -667,7 +669,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       if (c.mix) moment = mixMoment(c.mix, target);
       else moment = pick(c.ids, target, (x) => (c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE)));
     }
-    cutaway.update(camera.position, moment.target, moment.cyl, moment.cylScale);
+    // Cylindre : toujours dans l'axe du regard réel de la caméra (longueur : distance au
+    // point visé). Son extrémité côté caméra est un plan net ; dans l'axe, il est parallèle
+    // à l'écran donc invisible. Vers un point visé décalé (raccords, transitions : le point
+    // glisse en ligne droite pendant que l'orientation tourne, jusqu'à 77° d'écart), ce plan
+    // traversait l'écran en coupant le scan d'un trait.
+    cylAim.set(0, 0, -1).applyQuaternion(camera.quaternion).multiplyScalar(camera.position.distanceTo(moment.target)).add(camera.position);
+    cutaway.update(camera.position, cylAim, moment.cyl, moment.cylScale);
     // Sphère : une seule à la fois dans le shader. Quand une sphère PLUS PETITE prend le
     // relais (ex. fin de l'entrée → sphère de l'œuvre), l'actuelle finit d'abord de
     // s'effacer (même rayon, mêmes matériaux), puis la nouvelle apparaît directement à sa
