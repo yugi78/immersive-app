@@ -2311,3 +2311,15 @@
     border-radius: calc(var(--cmp-r, 14px) - 3px);
   }
 }
+
+/* Textes des pilules (maquettes v3, écran large) : blanches 17 px, noires 14 px. */
+@container pv (min-width: 720px) {
+  .pv-dock .pv-pill.pv-start__go,
+  .pv-head__actions .pv-pill {
+    font-size: 17px !important;
+  }
+  .pv-dock .pv-pill--dark.pv-start__go,
+  .pv-head__actions .pv-pill--dark {
+    font-size: 14px !important;
+  }
+}
