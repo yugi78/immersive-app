@@ -642,7 +642,7 @@ export function createScenario(o: Options) {
       camera.position.lerpVectors(blend.fromPos, blend.toPos, e);
       // Orientation : sur sa plage du trajet (avant : celle du départ, après : l'arrivée).
       const t = blend.turn;
-      const r = t ? MathUtils.smoothstep(e, t[0], Math.max(t[1], t[0] + 1e-3)) : e;
+      const r = t ? MathUtils.smoothstep(k, t[0], Math.max(t[1], t[0] + 1e-3)) : e;
       camera.quaternion.slerpQuaternions(blend.fromQ, blend.toQ, r);
       lookTarget.lerpVectors(blend.fromTgt, blend.toTgt, r);
       if (k >= 1) {
@@ -665,7 +665,8 @@ export function createScenario(o: Options) {
       case 'motion>out': {
         const k = blend && blend.duration > 0 ? Math.min(blend.time / blend.duration, 1) : 1;
         const x = tx ?? { id: part === 'motion>in' ? 'orbit>motion' : 'motion>orbit', out: [], in: [] };
-        return { ids: [], progress: null, mix: { ...x, along: easeInOut(k) } };
+        // Plages en part de la durée de la transition.
+        return { ids: [], progress: null, mix: { ...x, along: k } };
       }
       case 'intro':
         return { ids: c.intro.cut, progress: null };

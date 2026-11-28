@@ -673,16 +673,17 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
               <div className="bo-cutpick">
                 <span>Orientation de la caméra</span>
                 <small className="bo-scn__hint">
-                  La position suit le trajet ; l’orientation, elle, ne passe de celle du départ à celle de l’arrivée qu’entre ces deux points (0 % : départ, 100 % :
-                  arrivée). Avant, la caméra garde sa direction ; après, elle vise l’arrivée.
+                  La position suit le trajet ; l’orientation, elle, ne passe de celle du départ à celle de l’arrivée qu’entre ces deux moments (en % de la durée : 0 %
+                  au départ, 100 % à l’arrivée). Avant, la caméra garde sa direction ; après, elle vise l’arrivée.
                 </small>
                 <TurnRange value={t.turn ?? DEFAULT_TURN} readOnly={readOnly} onChange={(turn) => setTransition(tr.id, { turn })} />
               </div>
               <div className="bo-cutpick">
                 <span>Découpes</span>
                 <small className="bo-scn__hint">
-                  Seules les découpes des deux modes concernés existent ici : celles du départ s’effacent, celles de l’arrivée apparaissent, chacune sur sa plage du
-                  trajet. Une forme présente des deux côtés reste.
+                  Seules les découpes des deux modes concernés existent ici : celles du départ s’effacent, celles de l’arrivée apparaissent, chacune sur sa plage (en %
+                  de la durée de la transition : 0 % = son tout début). Une forme présente des deux côtés reste. Une sphère plus grande à l’arrivée prend le relais
+                  dès son début.
                 </small>
                 <b className="bo-fades__from">Départ : {CUT_OF[tr.from]}</b>
                 {outs.length ? (

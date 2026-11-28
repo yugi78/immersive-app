@@ -364,9 +364,10 @@ export function createTour(opts: TourOptions) {
     // Entrée, sortie : de l'orientation de départ vers la cible, sur la plage réglée.
     if (phase?.turn) qDesired.slerpQuaternions(phase.turn.from, phase.turn.to, easeInOut(Math.min(phase.elapsed / phase.duration, 1)));
     else if (phase?.q0 && (phase.kind === 'enter' || phase.kind === 'exit')) {
-      const e = easeInOut(Math.min(phase.elapsed / phase.duration, 1));
+      // Plage en part de la durée (comme les découpes de la transition).
+      const k = Math.min(phase.elapsed / phase.duration, 1);
       const [a, b] = opts.turnRange?.(phase.kind) ?? [0, 1];
-      const r = MathUtils.smoothstep(e, a, Math.max(b, a + 1e-3));
+      const r = MathUtils.smoothstep(k, a, Math.max(b, a + 1e-3));
       mLook.lookAt(camera.position, phase.lookTo, UP);
       qDesired.copy(phase.q0).slerp(qTmp.setFromRotationMatrix(mLook), r);
       lookTarget.lerpVectors(phase.lookFrom, phase.lookTo, r);

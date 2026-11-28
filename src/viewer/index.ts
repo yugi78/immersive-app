@@ -637,13 +637,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       });
       const cylOut = !!outs.cyl && outs.cylScale > 0.001;
       const sphOut = !!outs.sph && outs.sphScale > 0.001;
-      return {
-        target,
-        cyl: cylOut ? outs.cyl : ins.cyl,
-        cylScale: cylOut ? outs.cylScale : ins.cylScale,
-        sph: sphOut ? outs.sph : ins.sph,
-        sphScale: sphOut ? outs.sphScale : ins.sphScale,
-      };
+      // Sphère plus grande à l'arrivée (ex. œuvre → « clip ville ») : elle prend le relais dès
+      // qu'elle commence, intensités cumulées (elle couvre
+      // déjà la zone de la petite : aucun trou pendant le relais).
+      const sphBigger = !!ins.sph && ins.sphScale > 0.001 && (!outs.sph || ins.sph.radius >= outs.sph.radius);
+      const sph = sphBigger ? ins.sph : sphOut ? outs.sph : ins.sph;
+      const sphScale = sphBigger ? 1 - (1 - ins.sphScale) * (1 - (outs.sph ? outs.sphScale : 0)) : sphOut ? outs.sphScale : ins.sphScale;
+      return { target, cyl: cylOut ? outs.cyl : ins.cyl, cylScale: cylOut ? outs.cylScale : ins.cylScale, sph, sphScale };
     };
     let moment: ReturnType<typeof pick>;
     if (tour.active) {
@@ -655,7 +655,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         moment = pick(tm.workCut, tour.lookTarget, () => 1);
       } else {
         // Entrée (depuis la vue extérieure ou le parcours animé), sortie (vers la vue extérieure).
-        const along = easeInOut(tour.phaseProgress);
+        // Plages en part de la DURÉE de la transition (0 % : son tout début).
+        const along = tour.phaseProgress;
         const m: CutMix = tour.state === 'enter' ? { ...scenario.tourEntry, along } : { id: 'tour>orbit', out: tm.workCut, in: scenarioCfg.orbit.cut, along };
         moment = mixMoment(m, tour.cutTarget);
       }
@@ -667,15 +668,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       else moment = pick(c.ids, target, (x) => (c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE)));
     }
     cutaway.update(camera.position, moment.target, moment.cyl, moment.cylScale);
-    // Sphère : une seule à la fois dans le shader. Quand une autre sphère prend le relais
-    // (ex. fin de l'entrée → sphère de l'œuvre), l'actuelle finit d'abord de s'effacer
-    // (même rayon, mêmes matériaux), puis la nouvelle apparaît directement à sa taille :
-    // jamais de grande sphère qui réapparaît en rétrécissant. Pour une même sphère,
-    // l'intensité suit de près son réglage (fondu, plage du trajet), sans à-coup.
+    // Sphère : une seule à la fois dans le shader. Quand une sphère PLUS PETITE prend le
+    // relais (ex. fin de l'entrée → sphère de l'œuvre), l'actuelle finit d'abord de
+    // s'effacer (même rayon, mêmes matériaux), puis la nouvelle apparaît directement à sa
+    // taille : jamais de grande sphère qui réapparaît en rétrécissant. Une sphère PLUS
+    // GRANDE (sortie de la visite → « clip ville ») prend le relais tout de suite : même
+    // intensité, son rayon grandit depuis celui de l'actuelle (pas de trou). Pour une même
+    // sphère, l'intensité suit de près son réglage (fondu, plage du trajet), sans à-coup.
     const want = moment.sph;
     const kFade = 1 - Math.exp(-12 * delta);
     const kFollow = 1 - Math.exp(-25 * delta);
-    if (want && want.id !== sphere.id && sphere.s > 0.01) {
+    if (want && want.id !== sphere.id && sphere.s > 0.01 && want.radius >= sphere.r) {
+      sphere.id = want.id;
+      sphere.s += (moment.sphScale - sphere.s) * kFollow;
+      sphere.r += (want.radius - sphere.r) * kFollow;
+      sphere.f += (want.feather - sphere.f) * kFollow;
+    } else if (want && want.id !== sphere.id && sphere.s > 0.01) {
       sphere.s += (0 - sphere.s) * kFade;
     } else if (want) {
       if (want.id !== sphere.id) {
