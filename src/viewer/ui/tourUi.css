@@ -2294,3 +2294,20 @@
 .pv-dock__map:not(:has(.pv-minimap:not(.is-off))) {
   display: none;
 }
+
+/* ---- Maquette « parcours » (écran large) ---- */
+@container pv (min-width: 720px) {
+  /* Mini-carte collée au bord gauche (12 px), son bas aligné sur celui de la timeline. */
+  .pv-dock .pv-minimap {
+    margin-left: -10px;
+    margin-bottom: 0;
+  }
+  /* Avancement : bloc clair presque sur toute la hauteur du panneau. */
+  .pv-tl__fill {
+    left: 3px;
+    top: 3px;
+    bottom: 3px;
+    max-width: calc(100% - 6px);
+    border-radius: calc(var(--cmp-r, 14px) - 3px);
+  }
+}
