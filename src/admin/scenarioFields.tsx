@@ -615,6 +615,14 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           const dur = motionSide && tr.to !== 'tour' ? m.transition.durationMs : tr.to === 'tour' ? (tourEnterS ?? 3) * 1000 : (tourExitS ?? 3) * 1000;
           const outs = modeCuts(tr.from);
           const ins = modeCuts(tr.to);
+          // Sphères autour de la caméra : plage du trajet où aucune n'est active (la caméra
+          // peut alors traverser un mur, coupé net par l'objectif).
+          const isSph = (id: string) => presets.find((p) => p.id === id)?.kind === 'sphere';
+          const sOut = outs.filter(isSph);
+          const sIn = ins.filter(isSph);
+          const outEnd = sOut.length ? Math.max(...sOut.map((id) => (sIn.includes(id) ? 1 : (t.outRange[id] ?? ranges.out)[1]))) : 0;
+          const inStart = sIn.length ? Math.min(...sIn.map((id) => (sOut.includes(id) ? 0 : (t.inRange[id] ?? ranges.in)[0]))) : 1;
+          const gap = (sOut.length || sIn.length) && inStart - outEnd > 0.02 ? [outEnd, inStart] : null;
           return (
             <Card
               key={tr.id}
@@ -698,6 +706,12 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
                   <small className="bo-scn__hint">Aucune découpe : rien à faire apparaître.</small>
                 )}
               </div>
+              {gap && (
+                <p className="bo-scn__warn">
+                  De {Math.round(gap[0] * 100)} % à {Math.round(gap[1] * 100)} % de la transition, aucune sphère n’entoure la caméra : si elle passe un mur à ce
+                  moment, elle le traverse (coupure nette à l’écran). Faites commencer une sphère d’arrivée plus tôt, ou finir celle du départ plus tard.
+                </p>
+              )}
               <div className="bo-scn__bar">
                 <Button icon={<Icon.play size={15} />} disabled={!viewer || off} onClick={() => viewer?.scenario.playTransition(tr.id)}>
                   Jouer cette transition
