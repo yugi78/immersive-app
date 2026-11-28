@@ -15,8 +15,9 @@ import {
   isBarScreen,
   type BarGroup,
   BUTTON_SHAPES,
-  DEFAULT_FREE_POS,
+  DEFAULT_DESIGN,
   elementBarItem,
+  freePosOf,
   BUTTON_TARGETS,
   type ButtonShape,
   buttonElementId,
@@ -605,7 +606,47 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           </Button>
         </div>
       )}
+      <div className="bo-scn__bar">
+        <Button
+          variant="ghost"
+          icon={<Icon.undo size={15} />}
+          disabled={readOnly}
+          title="Remet les boutons de cet écran comme à l’origine (les boutons créés restent dans la liste)"
+          onClick={() => onChange({ ...design, bars: { ...design.bars, [screen]: structuredClone(DEFAULT_DESIGN.bars[screen]) } })}
+        >
+          Rétablir la disposition d’origine
+        </Button>
+      </div>
       <small className="bo-scn__hint">Un bouton créé peut être placé sur plusieurs écrans. Son apparence (composant, icône, position) se règle dans la liste ci-dessous.</small>
+    </div>
+  );
+}
+
+/** Panneaux d'un écran : mini-carte « Plans » (visite, parcours), bandeau des œuvres (visite). */
+function PanelsEditor({ screen, design, onChange, readOnly }: { screen: 'tour' | 'motion'; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const p = design.panels;
+  const toggle = <K extends keyof D['panels']>(k: K, on: boolean) => {
+    const list = p[k] as string[];
+    const next = on ? [...new Set([...list, screen])] : list.filter((x) => x !== screen);
+    onChange({ ...design, panels: { ...p, [k]: next } });
+  };
+  const row = (k: keyof D['panels'], label: string, hint: string) => (
+    <label className="bo-cut__row">
+      <span>
+        {label}
+        <small className="bo-scn__hint"> {hint}</small>
+      </span>
+      <input type="checkbox" checked={(p[k] as string[]).includes(screen)} disabled={readOnly} onChange={(e) => toggle(k, e.currentTarget.checked)} />
+    </label>
+  );
+  return (
+    <div className="bo-scn__section">
+      <div className="bo-scn__sechead">
+        <b>Panneaux</b>
+        <small>Éléments à afficher ou retirer sur cet écran</small>
+      </div>
+      {row('minimap', 'Mini-carte « Plans »', screen === 'motion' ? 'En bas à gauche, avec la position de la caméra en direct (écran large)' : 'En bas à gauche (écran large)')}
+      {screen === 'tour' && row('strip', 'Bandeau des œuvres', 'Vignettes en bas ; la frise et les boutons remontent au-dessus')}
     </div>
   );
 }
@@ -894,10 +935,10 @@ function OffsetEditor({ value, onChange, readOnly }: { value: DesignElement['off
 }
 
 /** Placement libre : centre du bouton en % de l'écran, pour l'écran large et pour le mobile. */
-function FreePosEditor({ value, onChange, readOnly }: { value: DesignElement['pos']; onChange: (v: DesignElement['pos']) => void; readOnly?: boolean }) {
+function FreePosEditor({ elementId, value, onChange, readOnly }: { elementId: string; value: DesignElement['pos']; onChange: (v: DesignElement['pos']) => void; readOnly?: boolean }) {
   const device = useDevice();
   const row = (k: 'desktop' | 'mobile', label: string) => {
-    const cur = value?.[k] ?? DEFAULT_FREE_POS;
+    const cur = value?.[k] ?? freePosOf({ elements: { [elementId]: {} } }, elementId, k);
     const set = (i: 0 | 1, n: number) => {
       const next: [number, number] = [...cur] as [number, number];
       next[i] = Math.min(Math.max(Math.round(n * 10) / 10, 0), 100);
@@ -1055,7 +1096,7 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
           />
         </div>
       )}
-      {isFree && <FreePosEditor value={el.pos} readOnly={readOnly} onChange={(pos) => setEl({ pos })} />}
+      {isFree && <FreePosEditor elementId={elementId} value={el.pos} readOnly={readOnly} onChange={(pos) => setEl({ pos })} />}
       {!def.fixed ? (
         <div className="bo-cut__row bo-cut__row--top">
           <span>{isFree ? 'Décalage (px)' : 'Position'}</span>
@@ -1079,6 +1120,7 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
           {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner dans l’aperçu'}
         </Button>
       </div>
+      {(screen === 'tour' || screen === 'motion') && <PanelsEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
       {isBarScreen(screen) && <BarEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
       {list.map((def) => {
         const on = selected === def.id;

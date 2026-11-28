@@ -1643,3 +1643,359 @@
 .pv-tl__markers {
   left: 54px;
 }
+
+/* =====================================================================================
+   Parcours et visite (maquettes « parcours » et « visite auto v3 ») : panneau de timeline
+   en bas au centre, boutons de part et d'autre, monument en haut à droite.
+   ===================================================================================== */
+.pv-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  pointer-events: auto;
+}
+.pv-head__actions .pv-more {
+  margin-top: 0;
+}
+
+/* ---- Panneau : timeline (parcours) / frise (visite) ---- */
+.pv-tl {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(728px, calc(100% - 520px));
+  min-width: 320px;
+  height: 64px;
+  padding: 0 24px 0 10px;
+  border-radius: var(--cmp-r, 14px);
+  background: var(--cmp-bg, rgb(0 0 0 / 0.9));
+  pointer-events: auto;
+  overflow: visible;
+}
+.pv-ui .pv-tl[data-ui] {
+  translate: calc(-50% + var(--ox, 0px)) var(--oy, 0px);
+}
+/* Avancement du parcours : bloc clair du bord gauche jusqu'à la tirette. */
+.pv-tl__fill {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  width: 0;
+  height: auto;
+  max-width: calc(100% - 8px);
+  border-radius: calc(var(--cmp-r, 14px) - 4px);
+  background: rgb(255 255 255 / 0.92);
+  pointer-events: none;
+}
+.pv-tl.is-frieze .pv-tl__fill {
+  display: none;
+}
+.pv-tl__pause {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  mix-blend-mode: difference;
+}
+.pv-tl.is-frieze .pv-tl__pause {
+  mix-blend-mode: normal;
+}
+.pv-tl__pause svg {
+  width: 18px;
+  height: 18px;
+}
+.pv-tl .pv-tl__track {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: 1;
+  height: 100%;
+}
+.pv-tl .pv-tl__track::before {
+  display: none;
+}
+/* Ligne de la piste, avec ses deux bornes. */
+.pv-tl__line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: var(--cmp-fg, #fff);
+  pointer-events: none;
+}
+.pv-tl__line::before,
+.pv-tl__line::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  width: 1.5px;
+  height: 15px;
+  background: inherit;
+}
+.pv-tl__line::before {
+  left: 0;
+}
+.pv-tl__line::after {
+  right: 0;
+}
+.pv-tl .pv-tl__markers {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  pointer-events: none;
+}
+/* Pastilles : vignette de l'œuvre dans un petit rond, agrandie au survol. */
+.pv-tl .pv-tl__marker {
+  position: absolute;
+  top: 50%;
+  bottom: auto;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  padding: 0;
+  border: 1.5px solid var(--cmp-fg, #fff);
+  border-radius: 50%;
+  overflow: hidden;
+  background: #3a3a3a;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.45);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: scale 0.22s ease;
+}
+.pv-tl .pv-tl__marker::after {
+  display: none;
+}
+.pv-tl__marker img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.pv-tl .pv-tl__marker:hover,
+.pv-tl .pv-tl__marker:focus-visible,
+.pv-tl .pv-tl__marker.is-near,
+.pv-tl .pv-tl__marker.is-snap {
+  z-index: 3;
+  scale: 2.6;
+}
+/* Tirette du parcours : petit point blanc au bout de l'avancement. */
+.pv-tl .pv-tl__handle {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+  cursor: grab;
+}
+/* Frise : grand rond blanc sur l'œuvre en cours ; tenu, il rétrécit et s'aimante. */
+.pv-tl.is-frieze .pv-tl__handle {
+  width: 42px;
+  height: 42px;
+  margin: -21px 0 0 -21px;
+  transition: left 0.35s ease, scale 0.2s ease;
+}
+.pv-tl.is-frieze.is-grab .pv-tl__handle {
+  scale: 0.5;
+  transition: scale 0.2s ease;
+  cursor: grabbing;
+}
+.pv-tl.is-frieze .pv-tl__marker.is-current {
+  visibility: hidden;
+}
+.pv-tl.is-zoomed .pv-tl__handle {
+  scale: 1.4;
+}
+
+/* ---- Barres du parcours et de la visite : de part et d'autre du panneau ---- */
+.pv-bar--dock .pv-bar__left,
+.pv-bar--dock .pv-bar__right {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 9px);
+}
+.pv-bar--dock .pv-bar__left {
+  left: 24px;
+}
+.pv-bar--dock .pv-bar__right {
+  right: 24px;
+}
+.pv-bar--dock .pv-bar__center {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px);
+}
+.pv-bar--dock .pv-bar__free > .pv-home {
+  width: 58px;
+  height: 58px;
+}
+.pv-ui.has-strip .pv-tl {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px);
+}
+.pv-ui.has-strip .pv-tbar .pv-bar__left,
+.pv-ui.has-strip .pv-tbar .pv-bar__right {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 129px);
+}
+
+/* ---- Mini-carte : point de suivi de la caméra (position et direction) ---- */
+.pv-minimap {
+  z-index: 1;
+}
+.pv-minimap__me {
+  position: absolute;
+  z-index: 2;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px rgb(255 255 255 / 0.7);
+  pointer-events: none;
+}
+.pv-minimap__me::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 16px solid rgb(255 255 255 / 0.45);
+  translate: -50% -100%;
+  rotate: var(--a, 0rad);
+  transform-origin: 50% 100%;
+}
+
+/* ---- Texte d'un point d'intérêt (mobile) : juste au-dessus des boutons ---- */
+.pv-ui > .pv-spotcard {
+  position: absolute;
+  inset: auto;
+  left: 50%;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 80px);
+  translate: -50% 0;
+  z-index: 3;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
+  padding: 20px 52px 20px 24px;
+  border-radius: 14px;
+  pointer-events: auto;
+}
+.pv-ui > .pv-spotcard .pv-spotcard__text {
+  max-width: none;
+  text-align: left;
+  font-size: 15px;
+}
+.pv-ui > .pv-spotcard .pv-spotcard__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+@container pv (max-width: 719px) {
+  .pv-head__actions {
+    margin-top: 18px;
+  }
+  .pv-head__actions .pv-headshare {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: var(--cmp-r, 50%);
+  }
+  .pv-head__actions .pv-headshare span {
+    display: none;
+  }
+  .pv-head__actions .pv-headshare i {
+    background: none;
+    color: inherit;
+  }
+  .pv-head__actions .pv-headshare i svg {
+    width: 22px;
+    height: 22px;
+  }
+  .pv-tl {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    min-width: 0;
+    translate: none;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    height: 60px;
+    padding: 0 18px 0 6px;
+  }
+  .pv-ui .pv-tl[data-ui] {
+    translate: var(--ox, 0px) var(--oy, 0px);
+  }
+  .pv-bar--dock .pv-bar__left,
+  .pv-bar--dock .pv-bar__right,
+  .pv-bar--dock .pv-bar__center {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 72px);
+  }
+  .pv-bar--dock .pv-bar__left {
+    left: 12px;
+  }
+  .pv-bar--dock .pv-bar__right {
+    right: 12px;
+  }
+  .pv-bar--dock .pv-bar__left,
+  .pv-bar--dock .pv-bar__right {
+    gap: 8px;
+  }
+  .pv-bar--dock .pv-bar__free > .pv-home {
+    width: 52px;
+    height: 52px;
+  }
+  /* Trois boutons sur une ligne (retour, observer, collection) : pilules compactes. */
+  .pv-bar--dock .pv-start__go {
+    height: 42px !important;
+    padding: 0 5px 0 11px !important;
+    gap: 7px;
+    font-size: 13px !important;
+    white-space: nowrap;
+  }
+  .pv-bar--dock .pv-start__go i {
+    width: 28px;
+    height: 28px;
+  }
+  .pv-bar--dock .pv-bar__left,
+  .pv-bar--dock .pv-bar__right {
+    gap: 6px;
+  }
+  /* « Retour à la visite » sur deux lignes, comme la maquette mobile. */
+  .pv-bar--dock [data-act='back-motion'] {
+    white-space: normal !important;
+  }
+  .pv-bar--dock [data-act='back-motion'] span {
+    max-width: 66px;
+    line-height: 1.02;
+  }
+  .pv-ui > .pv-spotcard {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    translate: none;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 136px);
+  }
+}

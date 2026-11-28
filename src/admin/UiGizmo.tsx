@@ -1,6 +1,6 @@
 import { createUsePuck } from '@puckeditor/core';
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_FREE_POS, uiElements, type DesignConfig, type Offset } from '../viewer/config/design';
+import { freePosOf, uiElements, type DesignConfig, type Offset } from '../viewer/config/design';
 import { bridge, useDevice, useUiSelected, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 
@@ -99,7 +99,7 @@ export function UiGizmo() {
     if (freeEl && ui && (o[0] !== d.start[0] || o[1] !== d.start[1])) {
       const W = ui.offsetWidth || 1;
       const H = ui.offsetHeight || 1;
-      const cur = design.elements[id]?.pos?.[device] ?? DEFAULT_FREE_POS;
+      const cur = freePosOf(design, id, device);
       const r = (v: number) => Math.min(Math.max(Math.round(v * 10) / 10, 0), 100);
       const next: [number, number] = [r(cur[0] + ((o[0] - d.start[0]) / W) * 100), r(cur[1] + ((o[1] - d.start[1]) / H) * 100)];
       dispatch({

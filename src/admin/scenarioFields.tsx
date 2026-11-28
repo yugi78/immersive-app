@@ -403,8 +403,6 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const dispatch = usePuck((st) => st.dispatch);
   const tourEnterS = usePuck((st) => st.appState.data.root?.props?.tourEnterS) as number | undefined;
   const tourExitS = usePuck((st) => st.appState.data.root?.props?.tourExitS) as number | undefined;
-  const setRootProp = (key: string, val: unknown) =>
-    dispatch({ type: 'setData', data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [key]: val } as typeof prev.root.props } }) });
   const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
   const m = s.motion;
   const motionShots = playableShots(m.shots);
@@ -612,7 +610,9 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           const v = ps ? s.passages[ps] : null;
           const motionSide = tr.from === 'motion' || tr.to === 'motion';
           const off = motionSide && (!m.enabled || !motionShots.length);
-          const dur = motionSide && tr.to !== 'tour' ? m.transition.durationMs : tr.to === 'tour' ? (tourEnterS ?? 3) * 1000 : (tourExitS ?? 3) * 1000;
+          // Durée propre à la transition ; sans réglage : l'ancienne durée commune.
+          const shared = motionSide && tr.to !== 'tour' ? m.transition.durationMs : tr.to === 'tour' ? (tourEnterS ?? 3) * 1000 : (tourExitS ?? 3) * 1000;
+          const dur = t.durationMs ?? shared;
           const outs = modeCuts(tr.from);
           const ins = modeCuts(tr.to);
           // Sphères autour de la caméra : plage du trajet où aucune n'est active (la caméra
@@ -655,29 +655,16 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
                   )}
                 </>
               )}
-              {motionSide && tr.to !== 'tour' ? (
-                <Slider
-                  label="Durée (commune aux transitions vers et depuis le parcours, hors arrivée en visite)"
-                  min={0.5}
-                  max={15}
-                  step={0.1}
-                  unit="s"
-                  value={sec(m.transition.durationMs)}
-                  readOnly={readOnly}
-                  onChange={(x) => patch('motion', { transition: { ...m.transition, durationMs: ms(x) } })}
-                />
-              ) : (
-                <Slider
-                  label={tr.to === 'tour' ? (v?.kind === 'path' ? 'Durée de l’entrée vers l’œuvre (après le trajet)' : 'Durée (commune à toutes les entrées dans la visite)') : 'Durée de la sortie'}
-                  min={0.5}
-                  max={15}
-                  step={0.1}
-                  unit="s"
-                  value={(tr.to === 'tour' ? tourEnterS : tourExitS) ?? 3}
-                  readOnly={readOnly}
-                  onChange={(x) => setRootProp(tr.to === 'tour' ? 'tourEnterS' : 'tourExitS', Math.round(x * 10) / 10)}
-                />
-              )}
+              <Slider
+                label={v?.kind === 'path' && tr.to === 'tour' ? 'Durée de cette transition (entrée vers l’œuvre, après le trajet)' : 'Durée de cette transition'}
+                min={0.5}
+                max={15}
+                step={0.1}
+                unit="s"
+                value={sec(dur)}
+                readOnly={readOnly}
+                onChange={(x) => setTransition(tr.id, { durationMs: ms(x) })}
+              />
               <div className="bo-cutpick">
                 <span>Orientation de la caméra</span>
                 <small className="bo-scn__hint">

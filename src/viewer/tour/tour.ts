@@ -210,7 +210,7 @@ export function createTour(opts: TourOptions) {
   }
 
   /** Va à l'œuvre `i` depuis la position courante. */
-  function goTo(i: number, fromLook?: Vector3) {
+  function goTo(i: number, fromLook?: Vector3, enterMs?: number) {
     const list = works();
     if (!list.length) return;
     const target = ((i % list.length) + list.length) % list.length;
@@ -224,7 +224,7 @@ export function createTour(opts: TourOptions) {
       // Depuis l'orbite, le parcours animé (ou une entrée en cours) : découpe active, son
       // extrémité glisse vers le focus de l'œuvre pendant que la caméra entre.
       const cutFrom = phase ? cutTarget.clone() : from.clone();
-      phase = makePhase('enter', new Path([pos, workStart(w)]), ms(cfg.durations.enterMs), [from, focus], [cutFrom, focus]);
+      phase = makePhase('enter', new Path([pos, workStart(w)]), ms(enterMs ?? cfg.durations.enterMs), [from, focus], [cutFrom, focus]);
       phase.q0 = camera.quaternion.clone();
       phase.q1 = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(workStart(w), focus, UP));
     } else if (phase.kind === 'exit') {
@@ -257,11 +257,11 @@ export function createTour(opts: TourOptions) {
     emit();
   }
 
-  function stop() {
+  function stop(exitMs?: number) {
     if (!phase || phase.kind === 'exit') return;
     const h = opts.home();
     const focus = lookTarget.clone();
-    phase = makePhase('exit', new Path([camera.position.clone(), h.position]), ms(opts.config().durations.exitMs), [focus, h.target], [focus, h.target]);
+    phase = makePhase('exit', new Path([camera.position.clone(), h.position]), ms(exitMs ?? opts.config().durations.exitMs), [focus, h.target], [focus, h.target]);
     phase.q0 = camera.quaternion.clone();
     phase.q1 = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(h.position, h.target, UP));
     manualPause = false;
@@ -417,9 +417,9 @@ export function createTour(opts: TourOptions) {
       return { position: p, target: v3(w.focus) };
     },
     /** Démarre sur l'œuvre `i` ; `fromLook` : point regardé au départ (sinon la cible d'orbite). */
-    start(i = 0, fromLook?: Vector3) {
+    start(i = 0, fromLook?: Vector3, enterMs?: number) {
       manualPause = false;
-      goTo(i, fromLook);
+      goTo(i, fromLook, enterMs);
     },
     goTo,
     jumpTo,

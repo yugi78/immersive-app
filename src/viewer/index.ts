@@ -421,8 +421,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     skip: opts.skipIntro,
     flying: () => !!editorTools?.observing,
     tour: {
-      start: (i, from) => tour.start(i, from),
-      stop: () => tour.stop(),
+      start: (i, from, ms) => tour.start(i, from, ms),
+      stop: (ms) => tour.stop(ms),
       cancel: () => tour.cancel(),
       jump: (i) => tour.jumpTo(i),
       get active() {
@@ -485,6 +485,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         looking: () => scenario.looking,
         resume: () => scenario.resumeLook(),
         paused: () => scenario.motionPaused,
+        back: () => scenario.backToMotion(),
         setPaused: (v) => scenario.setMotionPaused(v),
       },
       lineOfSight,

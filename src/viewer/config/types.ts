@@ -286,6 +286,8 @@ export type TransitionId = 'orbit>tour' | 'tour>orbit' | 'orbit>motion' | 'motio
  * Les découpes possibles dépendent des deux modes (celles de l'origine et de l'arrivée).
  */
 export interface ModeTransition {
+  /** Durée propre à cette transition (ms) ; absente : la durée commune (parcours, entrée / sortie de visite). */
+  durationMs?: number;
   outRange: Record<string, [number, number]>;
   inRange: Record<string, [number, number]>;
   turn: [number, number];

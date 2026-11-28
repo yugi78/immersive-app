@@ -340,7 +340,8 @@ OBJECT_KEYS.scenario = {
         const t = (q[id] ?? {}) as Record<string, unknown>;
         const m = `${n}.${id}`;
         const turn = t.turn == null ? [0, 1] : range(t.turn, `${m}.turn`);
-        return [id, { outRange: ranges(t.outRange, `${m}.outRange`), inRange: ranges(t.inRange, `${m}.inRange`), turn }];
+        const dur = t.durationMs == null ? {} : { durationMs: Math.min(positive(t.durationMs, `${m}.durationMs`), 60000) };
+        return [id, { ...dur, outRange: ranges(t.outRange, `${m}.outRange`), inRange: ranges(t.inRange, `${m}.inRange`), turn }];
       }),
     );
   },
@@ -442,7 +443,7 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|btn:[\w-]{1,40})$/;
+    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|btn:[\w-]{1,40})$/;
     const list = (v: unknown, m: string) => {
       if (v == null) return [];
       if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);
@@ -461,6 +462,15 @@ OBJECT_KEYS.design = {
     const SCREENS = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
     for (const k of Object.keys(q)) if (!SCREENS.includes(k)) throw new Error(`${n} : écran inconnu ${k}`);
     return Object.fromEntries(SCREENS.filter((k) => q[k] != null).map((k) => [k, bar(q[k], `${n}.${k}`)]));
+  },
+  panels: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const list = (x: unknown, m: string, re: RegExp) => {
+      if (x == null) return [];
+      if (!Array.isArray(x)) throw new Error(`${m} doit être une liste`);
+      return [...new Set(x.map((y, i) => str(y, `${m}[${i}]`, re)))];
+    };
+    return { minimap: list(q.minimap, `${n}.minimap`, /^(tour|motion)$/), strip: list(q.strip, `${n}.strip`, /^tour$/) };
   },
   buttons: (v, n) =>
     idList(v, n, 32, (q, p) => {

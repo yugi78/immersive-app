@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { BAR_SCREENS, DEFAULT_FREE_POS, buttonElementId, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, buttonElementId, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -55,6 +55,8 @@ export interface TourUiOptions {
     /** Pause du parcours (bouton pause, fiche d'une œuvre). */
     paused(): boolean;
     setPaused(v: boolean): void;
+    /** Visite guidée → parcours, là où on l'avait quitté. */
+    back(): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
   lineOfSight?: (from: Vector3, to: Vector3) => boolean;
@@ -129,7 +131,10 @@ export function createTourUi(o: TourUiOptions) {
         <button type="button" class="pv-round pv-info-close" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
       </div>
       <p class="pv-author"></p>
-      <button type="button" class="pv-pill pv-more" data-act="info-open"><span>Découvrir</span><i>${ICONS.arrowDown}</i></button>
+      <div class="pv-head__actions">
+        <button type="button" class="pv-pill pv-more" data-act="info-open"><span>Découvrir</span><i>${ICONS.arrowDown}</i></button>
+        <button type="button" class="pv-pill pv-pill--dark pv-share pv-headshare" data-act="share" aria-label="Partager le lien de l'œuvre"><span>Partager</span><i>${ICONS.share}</i></button>
+      </div>
     </header>
     <section class="pv-info" aria-label="Fiche de l'œuvre">
       <div class="pv-info__track"><div class="pv-info__thumb"></div></div>
@@ -139,39 +144,35 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-arrow pv-arrow--next" data-act="next" aria-label="Œuvre suivante">${ICONS.chevronRight}</button>
     <button type="button" class="pv-about-btn" data-act="about">à propos</button>
     <div class="pv-bottom" data-tour>
-      <div class="pv-minimap">
-        <div class="pv-minimap__head"><span>Plans</span><button type="button" class="pv-minimap__expand" data-act="map" aria-label="Ouvrir la carte">${ICONS.expand}</button></div>
-        <div class="pv-minimap__area"><div class="pv-minimap__plan" aria-label="Plan du Panthéon"><canvas></canvas><div class="pv-minimap__dots"></div></div></div>
-      </div>
-      <div class="pv-row" data-bar="tour">
-        <div class="pv-row__group" data-group="left"></div>
-        <div class="pv-row__group" data-group="center"></div>
-        <div class="pv-row__group" data-group="right"></div>
-      </div>
       <div class="pv-strip">
         <div class="pv-strip__scroll"></div>
         <div class="pv-strip__bar"><i></i></div>
-        <div class="pv-spotcard" role="status" aria-live="polite">
-          <p class="pv-spotcard__text"></p>
-          <button type="button" class="pv-spotcard__close" data-act="spot-close" aria-label="Fermer">${ICONS.close}</button>
-        </div>
       </div>
-      <div class="pv-tour-corner"></div>
+    </div>
+    <div class="pv-minimap">
+      <div class="pv-minimap__head"><span>Plans</span><button type="button" class="pv-minimap__expand" data-act="map" aria-label="Ouvrir la carte">${ICONS.expand}</button></div>
+      <div class="pv-minimap__area"><div class="pv-minimap__plan" aria-label="Plan du Panthéon"><canvas></canvas><div class="pv-minimap__dots"></div><i class="pv-minimap__me" aria-hidden="true"></i></div></div>
+    </div>
+    <div class="pv-spotcard" role="status" aria-live="polite">
+      <p class="pv-spotcard__text"></p>
+      <button type="button" class="pv-spotcard__close" data-act="spot-close" aria-label="Fermer">${ICONS.close}</button>
     </div>
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
 
     <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
-    <div class="pv-bar pv-mbar" data-bar="motion">
-      <div class="pv-tl" aria-label="Timeline du parcours">
-        <button type="button" class="pv-round pv-tl__pause" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>
+    <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
+    <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
+    <div class="pv-tl" aria-label="Timeline">
+      <i class="pv-tl__fill"></i>
+      <button type="button" class="pv-tl__pause" data-act="tl-pause" aria-label="Pause">${ICONS.pause}</button>
+      <div class="pv-tl__track">
+        <i class="pv-tl__line"></i>
         <div class="pv-tl__markers"></div>
-        <div class="pv-tl__track"><i class="pv-tl__fill"></i><button type="button" class="pv-tl__handle" aria-label="Position dans le parcours"></button></div>
+        <button type="button" class="pv-tl__handle" aria-label="Position"></button>
       </div>
-      <div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div>
     </div>
-    <div class="pv-bar__free pv-tour-free"></div>
     <button type="button" class="pv-round pv-look-resume" data-act="look-resume" aria-label="Reprendre le parcours">${ICONS.back}</button>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
       <div class="pv-collection__panel">
@@ -211,9 +212,10 @@ export function createTourUi(o: TourUiOptions) {
     infoThumb: $('.pv-info .pv-info__thumb'),
     hotspots: $('.pv-hotspots'),
     bottom: $('.pv-bottom'),
-    tourCorner: $('.pv-tour-corner'),
-    tourFree: $('.pv-tour-free'),
-    row: $('.pv-row'),
+    headActions: $('.pv-head__actions'),
+    minimapMe: $('.pv-minimap__me'),
+    tlPause: $('.pv-tl__pause'),
+    tbar: $('.pv-tbar'),
     arrows: root.querySelectorAll<HTMLElement>('.pv-arrow'),
     strip: $('.pv-strip__scroll'),
     stripBar: $('.pv-strip__bar i'),
@@ -253,7 +255,7 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Affichage animé des blocs ---------------------------------------------------
   const fade = (target: gsap.TweenTarget, on: boolean, extra: gsap.TweenVars = {}) =>
     gsap.to(target, { autoAlpha: on ? 1 : 0, duration: D(on ? 0.5 : 0.3), ease: on ? 'power2.out' : 'power2.in', overwrite: 'auto', ...extra });
-  gsap.set([el.head, el.bottom, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume], { autoAlpha: 0 });
+  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume], { autoAlpha: 0 });
 
   // ---- Main « Déplacez-vous librement » ---------------------------------------------
   let handTl: gsap.core.Timeline | null = null;
@@ -324,8 +326,10 @@ export function createTourUi(o: TourUiOptions) {
     root.querySelectorAll<HTMLElement>('[data-act="motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
     const free = status.state === 'idle' && !collectionOpen && !mapOpen && !sheetOn;
     fade(el.start, free && !inMotion);
-    fade(el.mbar, free && inMotion && !looking);
+    const motionUi = free && inMotion && !looking;
+    fade(el.mbar, motionUi);
     fade(el.lookResume, free && looking);
+    root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
     // Barres des fenêtres (carte, collection, « À propos ») : la plus haute ouverte.
     const top: BarScreen | null = aboutOpen ? 'about' : collectionOpen ? 'collection' : mapOpen ? 'map' : null;
     for (const sc of ['map', 'collection', 'about'] as BarScreen[]) if (xbars[sc]) fade(xbars[sc]!, top === sc);
@@ -335,9 +339,20 @@ export function createTourUi(o: TourUiOptions) {
     fade([el.head, el.veil], show || sheetOn);
     // Fiche sur mobile : plus aucune commande autour, une croix en bas au centre.
     const bottom = show && !(mobile && screen === 'info');
-    fade(el.bottom, bottom, { y: bottom ? 0 : 16 });
-    fade(el.tourFree, bottom);
-    fade(el.more, show && screen === 'auto');
+    // Panneaux réglables (design) : mini-carte (visite, parcours), bandeau des œuvres (visite).
+    const panels = o.design?.().panels;
+    const stripOn = !!panels?.strip.includes('tour');
+    root.classList.toggle('has-strip', stripOn && bottom);
+    fade(el.bottom, bottom && stripOn, { y: bottom ? 0 : 16 });
+    fade(el.tbar, bottom);
+    const mm = (bottom && !!panels?.minimap.includes('tour')) || (motionUi && !!panels?.minimap.includes('motion'));
+    fade(el.minimap, mm && !!o.minimap);
+    minimapShown = mm;
+    // Timeline (parcours) / frise (visite) : affichée si le parcours a des pastilles.
+    const tlInfo = o.motion?.timeline();
+    const hasTl = !!tlInfo && tlInfo.total > 0;
+    fade(el.tl, (motionUi && hasTl && tlInfo!.show) || (bottom && hasTl && tlInfo!.markers.length > 0));
+    fade(el.headActions, show && screen === 'auto');
     fade(el.infoClose, info && !mobile);
     fade(el.infoCloseBottom, info && mobile);
     if (info && mobile) placeInfo();
@@ -426,8 +441,7 @@ export function createTourUi(o: TourUiOptions) {
   el.extDots.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-work]');
     if (!b) return;
-    if (o.motion?.active()) openSheet(Number(b.dataset.work));
-    else tour.start(Number(b.dataset.work));
+    tour.start(Number(b.dataset.work));
   });
   const cutAxis = new Vector3();
   const cutRel = new Vector3();
@@ -645,7 +659,8 @@ export function createTourUi(o: TourUiOptions) {
   function measureSafe() {
     const r = o.container.getBoundingClientRect();
     const head = el.head.getBoundingClientRect();
-    const ctrl = el.row.getBoundingClientRect();
+    const tlr = el.tl.getBoundingClientRect();
+    const ctrl = tlr.height ? tlr : el.tbar.getBoundingClientRect();
     safe = {
       left: 16,
       right: r.width - 16,
@@ -910,6 +925,23 @@ export function createTourUi(o: TourUiOptions) {
     if (mapRot === 270) return [v, 1 - u];
     return [u, v];
   }
+  /** Mini-carte affichée (visite ou parcours, selon le design). */
+  let minimapShown = false;
+  const fwd = new Vector3();
+  /** Point de suivi : position de la caméra sur le plan, et sa direction. */
+  function updateMinimapMe() {
+    if (!minimapShown || !o.minimap) return;
+    const c = o.camera;
+    const [u, v] = mapUv(c.position.x, c.position.z);
+    c.getWorldDirection(fwd);
+    const [u2, v2] = mapUv(c.position.x + fwd.x, c.position.z + fwd.z);
+    const a = Math.atan2(v2 - v, (u2 - u) * planAspect);
+    const inside = u >= -0.05 && u <= 1.05 && v >= -0.05 && v <= 1.05;
+    el.minimapMe.style.visibility = inside ? '' : 'hidden';
+    el.minimapMe.style.left = `${Math.min(Math.max(u, 0), 1) * 100}%`;
+    el.minimapMe.style.top = `${Math.min(Math.max(v, 0), 1) * 100}%`;
+    el.minimapMe.style.setProperty('--a', `${a + Math.PI / 2}rad`);
+  }
   function markMinimap() {
     el.minimapDots.querySelectorAll<HTMLElement>('[data-work]').forEach((d) => d.classList.toggle('is-current', Number(d.dataset.work) === workIndex));
   }
@@ -971,10 +1003,10 @@ export function createTourUi(o: TourUiOptions) {
     el: string;
     label: string;
     icon: string;
-    bar: Shape;
-    row: Shape;
+    /** Forme d'origine : la même partout, ou [écran large, mobile]. */
+    shape: Shape | [Shape, Shape];
     cls?: string;
-    /** Bouton clair (pause de la visite). */
+    /** Bouton clair (pause de la visite, retour au parcours). */
     light?: boolean;
     attrs?: string;
   }
@@ -982,50 +1014,54 @@ export function createTourUi(o: TourUiOptions) {
     if (a.startsWith('btn:')) {
       const b = o.design?.().buttons.find((x) => x.id === a.slice(4));
       if (!b) return null;
-      return { act: 'custom', el: buttonElementId(b.id), label: b.label, icon: b.shape === 'round' ? ICONS.link : ICONS.arrowRight, bar: b.shape, row: b.shape, attrs: `data-btn="${esc(b.id)}"` };
+      return { act: 'custom', el: buttonElementId(b.id), label: b.label, icon: b.shape === 'round' ? ICONS.link : ICONS.arrowRight, shape: b.shape, attrs: `data-btn="${esc(b.id)}"` };
     }
+    const docked = screen === 'tour' || screen === 'motion';
     switch (a) {
       case 'tour':
-        return screen === 'tour' ? null : { act: 'start', el: 'go', label: 'Visite guidée', icon: ICONS.arrowRight, bar: 'text', row: 'pill' };
+        return screen === 'tour' ? null : { act: 'start', el: 'go', label: 'Visite guidée', icon: ICONS.arrowRight, shape: 'text' };
       case 'motion':
-        return screen === 'motion' ? null : { act: 'motion', el: screen === 'tour' ? 'motiongo2' : 'motiongo', label: 'Parcours animé', icon: ICONS.play, bar: 'text', row: 'pill' };
+        return screen === 'motion' ? null : { act: 'motion', el: screen === 'tour' ? 'motiongo2' : 'motiongo', label: 'Parcours animé', icon: ICONS.play, shape: screen === 'tour' ? 'pill' : 'text' };
+      case 'back':
+        return screen === 'tour' ? { act: 'back-motion', el: 'back', label: 'Retour à la visite', icon: ICONS.arrowLeft, shape: 'pill', light: true } : null;
       case 'map':
-        // Visite guidée, écran large : la mini-carte (et son bouton) ; ce bouton sur mobile.
-        return { act: 'map', el: 'map', label: 'Carte', icon: ICONS.map, bar: 'round', row: 'round', cls: screen === 'tour' ? 'pv-mobile' : '' };
+        return { act: 'map', el: 'map', label: 'Carte', icon: ICONS.map, shape: 'round' };
       case 'collection':
-        return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, bar: 'round', row: 'pill', cls: screen === 'tour' ? 'pv-coll' : '' };
+        return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, shape: docked ? 'pill' : 'round', cls: 'pv-coll' };
       case 'about':
-        return { act: 'about', el: 'aboutgo', label: 'À propos', icon: ICONS.arrowRight, bar: 'text', row: 'pill' };
+        return { act: 'about', el: 'aboutgo', label: 'À propos', icon: ICONS.arrowRight, shape: 'text' };
       case 'exit':
         if (screen === 'exterior') return null;
-        return { act: screen === 'tour' ? 'stop' : screen === 'motion' ? 'motion-stop' : 'exit-any', el: 'home', label: 'Revenir à la vue extérieure', icon: ICONS.monument, bar: 'round', row: 'round', cls: 'pv-home' };
+        return { act: screen === 'tour' ? 'stop' : screen === 'motion' ? 'motion-stop' : 'exit-any', el: 'home', label: 'Revenir à la vue extérieure', icon: ICONS.monument, shape: 'round', cls: 'pv-home' };
       case 'pause':
-        return screen === 'motion' ? { act: 'motion-pause', el: 'mpause', label: 'Pause', icon: ICONS.pause, bar: 'round', row: 'round' } : null;
+        return screen === 'motion' ? { act: 'motion-pause', el: 'mpause', label: 'Pause', icon: ICONS.pause, shape: 'round' } : null;
       case 'tourpause':
-        return screen === 'tour' ? { act: 'pause', el: 'pause', label: 'Pause', icon: ICONS.pause, bar: 'round', row: 'round', cls: 'pv-pause', light: true } : null;
+        return screen === 'tour' ? { act: 'pause', el: 'pause', label: 'Pause', icon: ICONS.pause, shape: 'round', cls: 'pv-pause', light: true } : null;
       case 'share':
-        return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, bar: 'pill', row: 'pill', cls: 'pv-share' } : null;
+        return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, shape: ['pill', 'round'], cls: 'pv-share' } : null;
       case 'orbit':
-        return screen === 'tour' ? { act: 'orbit', el: 'orbit', label: 'Tourner librement autour de l’œuvre', icon: ICONS.cube, bar: 'round', row: 'round', cls: 'pv-orbit' } : null;
+        return screen === 'tour' ? { act: 'orbit', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: ['round', 'pill'], cls: 'pv-orbit' } : null;
     }
     return null;
   }
-  /** Forme d'un bouton sur l'appareil courant : choisie dans le design, sinon par défaut. */
-  function shapeOf(s: ButtonSpec, inRow: boolean) {
-    const chosen = o.design?.().elements[s.el]?.shape?.[MOBILE.matches ? 'mobile' : 'desktop'];
-    return { shape: chosen ?? (inRow ? s.row : s.bar), chosen: !!chosen };
+  /** Forme d'un bouton sur l'appareil courant : choisie dans le design, sinon d'origine. */
+  function shapeOf(s: ButtonSpec) {
+    const dev = MOBILE.matches ? 'mobile' : 'desktop';
+    const chosen = o.design?.().elements[s.el]?.shape?.[dev];
+    const base = Array.isArray(s.shape) ? s.shape[dev === 'mobile' ? 1 : 0] : s.shape;
+    return { shape: chosen ?? base, chosen: !!chosen };
   }
   function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false) {
     const s = spec(a, screen);
     if (!s) return '';
-    const inRow = screen === 'tour' && !free;
-    const { shape, chosen } = shapeOf(s, inRow);
+    const { shape, chosen } = shapeOf(s);
     const def = o.design?.().elements[s.el]?.label;
     const label = esc(s.act === 'custom' ? s.label : (def ?? s.label));
     const tone = s.light ? '' : shape === 'round' ? ' pv-round--dark' : ' pv-pill--dark';
-    const cls = [s.cls, extra, chosen ? 'pv-shape' : '', inRow ? '' : shape === 'round' ? 'pv-start__icon' : 'pv-start__go'].filter(Boolean).join(' ');
+    const cls = [s.cls, extra, chosen ? 'pv-shape' : '', shape === 'round' ? 'pv-start__icon' : 'pv-start__go'].filter(Boolean).join(' ');
     // Placement libre : centre du bouton en % de l'écran (selon l'appareil).
-    const at = free ? o.design?.().elements[s.el]?.pos?.[MOBILE.matches ? 'mobile' : 'desktop'] ?? DEFAULT_FREE_POS : null;
+    const d = o.design?.();
+    const at = free && d ? freePosOf(d, s.el, MOBILE.matches ? 'mobile' : 'desktop') : null;
     const attrs = `data-act="${s.act}" ${s.attrs ?? ''}${at ? ` style="left:${at[0]}%;top:${at[1]}%"` : ''}`;
     if (shape === 'round') return `<button type="button" class="pv-round${tone} ${cls}" ${attrs} aria-label="${label}" title="${label}">${s.icon}</button>`;
     return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs}><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
@@ -1049,25 +1085,14 @@ export function createTourUi(o: TourUiOptions) {
     const bars = o.design?.().bars;
     if (!bars) return;
     // Formes par appareil : reconstruites au passage écran large ↔ mobile.
-    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, MOBILE.matches]);
+    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches]);
     if (key === barsKey) return;
     barsKey = key;
     for (const screen of BAR_SCREENS) {
       const b = bars[screen];
       if (!b) continue;
-      if (screen === 'tour') {
-        const row = el.row;
-        row.querySelector('[data-group="left"]')!.innerHTML = b.left.map((a) => makeButton(a, 'tour')).join('');
-        row.querySelector('[data-group="center"]')!.innerHTML = b.center.map((a) => makeButton(a, 'tour')).join('');
-        // Mobile : le bouton d'angle rejoint la fin de la rangée.
-        row.querySelector('[data-group="right"]')!.innerHTML = b.right.map((a) => makeButton(a, 'tour')).join('') + (b.corner ? makeButton(b.corner, 'tour', 'pv-mobile') : '');
-        el.tourFree.innerHTML = (b.free ?? []).map((a) => makeButton(a, 'tour', '', true)).join('');
-        const cs = b.corner ? spec(b.corner, 'tour') : null;
-        const round = cs ? shapeOf(cs, true).shape === 'round' : true;
-        el.tourCorner.innerHTML = b.corner ? makeButton(b.corner, 'tour', round ? 'pv-home--corner' : 'pv-home--corner pv-corner-pill') : '';
-        continue;
-      }
-      const host = screen === 'exterior' || screen === 'motion' ? root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)! : xbar(screen);
+
+      const host = screen === 'exterior' || screen === 'motion' || screen === 'tour' ? root.querySelector<HTMLElement>(`.pv-bar[data-bar="${screen}"]`)! : xbar(screen);
       for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
       host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
@@ -1121,6 +1146,7 @@ export function createTourUi(o: TourUiOptions) {
       case 'motion':
         if (inMotion) return;
         closeOverlays();
+        if (tour.active) return o.motion?.back();
         if (tour.active) tour.cancel();
         return o.motion?.start();
       case 'pause':
@@ -1150,7 +1176,16 @@ export function createTourUi(o: TourUiOptions) {
     }
   }
 
-  // ---- Timeline du parcours animé --------------------------------------------------------
+  // ---- Timeline (parcours animé) et frise (visite guidée) ---------------------------------
+  /**
+   * Un même panneau en bas de l'écran :
+   * - PARCOURS : pause du parcours, piste avec l'avancement, pastilles des œuvres (vignettes,
+   *   agrandies au survol ou quand la tirette passe dessus) ; un clic sur une pastille mène
+   *   à l'œuvre (visite guidée) ; glisser la tirette avance ou recule ; mobile : appui long = zoom.
+   * - VISITE (frise) : pause de la boucle de l'œuvre ; le grand rond blanc est sur l'œuvre en
+   *   cours. Tenu, il rétrécit et suit le doigt ; près d'une pastille il s'y aimante (elle
+   *   grandit) ; relâché sur une pastille : cette œuvre ; ailleurs : il revient à sa place.
+   */
   /** Capture du pointeur (sans effet si le pointeur n'est plus actif). */
   const capture = (t: HTMLElement, id: number) => {
     try {
@@ -1159,13 +1194,17 @@ export function createTourUi(o: TourUiOptions) {
       // Pointeur déjà relâché : rien à capturer.
     }
   };
-  /** Zoom (mobile) : facteur courant et voulu, centre (0–1), fin du maintien après relâché. */
+  /** Zoom (mobile, parcours) : facteur courant et voulu, centre (0–1), fin du maintien après relâché. */
   const zoom = { k: 1, want: 1, center: 0.5, until: 0 };
   let tlKey = '';
   let tlDrag: { id: number; moved: boolean; x0: number; press: number } | null = null;
+  /** Frise : rond blanc tenu (place suivie, pastille aimantée). */
+  let grab: { id: number; f: number; snap: HTMLElement | null } | null = null;
   /** Back-office : glisser une pastille la déplace (au lieu d'y aller). */
   let tlEdit: ((id: string, t: number) => void) | null = null;
   let markerDrag: { id: string; el: HTMLElement } | null = null;
+  let tlPaused: boolean | null = null;
+  const SNAP_PX = 26;
   const win = () => {
     const w = 1 / zoom.k;
     const lo = Math.min(Math.max(zoom.center - w / 2, 0), 1 - w);
@@ -1184,51 +1223,92 @@ export function createTourUi(o: TourUiOptions) {
   function buildMarkers() {
     const tl = o.motion?.timeline();
     const works = o.works();
-    const key = JSON.stringify([tl?.markers, works.map((w) => w.title)]);
+    const key = JSON.stringify([tl?.markers, works.map((w) => [w.title, w.thumbnail])]);
     if (key === tlKey) return;
     tlKey = key;
     el.tlMarkers.innerHTML = (tl?.markers ?? [])
       .map((m) => {
         const w = works[m.work];
-        return `<button type="button" class="pv-tl__marker" data-marker="${esc(m.id)}" data-t="${m.t}" data-work="${m.work}" aria-label="${esc(w?.title ?? '')}"><span>${esc(w?.title ?? '')}</span></button>`;
+        const img = w?.thumbnail ? `<img src="${esc(withBase(w.thumbnail))}" alt="" loading="lazy" draggable="false">` : '';
+        return `<button type="button" class="pv-tl__marker" data-marker="${esc(m.id)}" data-t="${m.t}" data-work="${m.work}" aria-label="${esc(w?.title ?? '')}" title="${esc(w?.title ?? '')}">${img}</button>`;
       })
       .join('');
     applyDesign();
   }
+  /** Mode du panneau : frise en visite guidée, timeline pendant le parcours. */
+  const friezeOn = () => tour.active;
   function updateTimeline(dt: number) {
     const tl = o.motion?.timeline();
-    const show = !!tl?.show && tl.total > 0;
-    el.tl.style.display = show ? '' : 'none';
-    if (!show || !tl) return;
+    if (!tl || !tl.total) return;
     buildMarkers();
-    // Zoom : maintenu 2 s après le relâché, puis retour.
+    const frieze = friezeOn();
+    el.tl.classList.toggle('is-frieze', frieze);
+    // Zoom (parcours, mobile) : maintenu 2 s après le relâché, puis retour.
+    if (frieze) zoom.want = 1;
     if (zoom.want > 1 && !tlDrag && performance.now() > zoom.until) zoom.want = 1;
     zoom.k += (zoom.want - zoom.k) * (1 - Math.exp(-10 * dt));
     if (Math.abs(zoom.k - zoom.want) < 0.002) zoom.k = zoom.want;
     el.tl.classList.toggle('is-zoomed', zoom.k > 1.05);
-    const f = tl.time / tl.total;
-    const x = toX(f);
-    el.tlFill.style.width = `${Math.min(Math.max(x, 0), 1) * 100}%`;
-    el.tlHandle.style.left = `${Math.min(Math.max(x, 0), 1) * 100}%`;
+    // Place de la tirette : instant du parcours, ou pastille de l'œuvre en cours (frise).
+    let f = tl.time / tl.total;
+    if (frieze) {
+      const cur = tl.markers.find((m) => m.work === workIndex);
+      f = grab ? grab.f : cur ? cur.t : -1;
+    }
+    const x = Math.min(Math.max(toX(f), 0), 1);
+    el.tlHandle.style.visibility = f < 0 ? 'hidden' : '';
+    el.tlHandle.style.left = `${x * 100}%`;
+    el.tl.classList.toggle('is-grab', !!grab);
+    // Avancement (parcours) : bloc clair du bord du panneau jusqu'à la tirette.
+    const trackW = el.tlTrack.clientWidth;
+    el.tlFill.style.width = frieze ? '0px' : `${Math.round(el.tlTrack.offsetLeft + x * trackW + 10)}px`;
+    const hx = x * trackW;
     el.tlMarkers.querySelectorAll<HTMLElement>('.pv-tl__marker').forEach((m) => {
       if (markerDrag?.el === m) return;
       const t = Number(m.dataset.t);
       const mx = toX(t);
       m.style.left = `${mx * 100}%`;
       m.style.visibility = mx < -0.01 || mx > 1.01 ? 'hidden' : '';
-      // Pastille de la zone où l'on est : son nom reste affiché.
-      m.classList.toggle('is-near', Math.abs(t - f) < 0.04);
-      m.classList.toggle('is-past', t <= f);
+      // Tirette (parcours) sur la pastille : elle s'agrandit, sa vignette se voit.
+      m.classList.toggle('is-near', !frieze && Math.abs(mx * trackW - hx) < 14);
+      m.classList.toggle('is-snap', !!grab && grab.snap === m);
+      m.classList.toggle('is-current', frieze && Number(m.dataset.work) === workIndex && !grab);
     });
+    // Icône pause : parcours (pause du parcours) ou visite (boucle de l'œuvre).
+    const p = frieze ? tour.manualPaused : !!o.motion?.paused();
+    if (p !== tlPaused) {
+      tlPaused = p;
+      setIcon(el.tlPause, p ? ICONS.play : ICONS.pause);
+      el.tlPause.setAttribute('aria-label', frieze ? (p ? 'Relancer l’animation de l’œuvre' : 'Arrêter l’animation de l’œuvre') : p ? 'Reprendre le parcours' : 'Mettre le parcours en pause');
+    }
   }
-  // Tirette et piste : aller / glisser ; appui long immobile (tactile) : zoom.
+  // Pastille la plus proche d'une position de la piste (px), dans la distance d'aimantation.
+  function nearestMarker(clientX: number) {
+    let best: { m: HTMLElement; d: number } | null = null;
+    el.tlMarkers.querySelectorAll<HTMLElement>('.pv-tl__marker').forEach((m) => {
+      const r = m.getBoundingClientRect();
+      const d = Math.abs(r.left + r.width / 2 - clientX);
+      if (d < SNAP_PX && (!best || d < best.d)) best = { m, d };
+    });
+    return (best as { m: HTMLElement; d: number } | null)?.m ?? null;
+  }
+  // Tirette et piste : aller / glisser (parcours) ; rond blanc à aimanter (frise).
   el.tlTrack.addEventListener('pointerdown', (e) => {
     const tl = o.motion?.timeline();
     if (!tl || !tl.total) return;
+    const onHandle = !!(e.target as HTMLElement).closest('.pv-tl__handle');
+    if ((e.target as HTMLElement).closest('.pv-tl__marker')) return;
+    if (friezeOn()) {
+      if (!onHandle) return;
+      e.preventDefault();
+      capture(el.tlTrack, e.pointerId);
+      const cur = tl.markers.find((m) => m.work === workIndex);
+      grab = { id: e.pointerId, f: cur?.t ?? fromClient(e.clientX), snap: null };
+      return;
+    }
     e.preventDefault();
     capture(el.tlTrack, e.pointerId);
     tlDrag = { id: e.pointerId, moved: false, x0: e.clientX, press: performance.now() };
-    const onHandle = (e.target as HTMLElement).closest('.pv-tl__handle');
     if (!onHandle) o.motion!.seek(fromClient(e.clientX) * tl.total, true);
     else o.motion!.seek(tl.time, true);
     if (e.pointerType === 'touch' || MOBILE.matches) {
@@ -1242,6 +1322,12 @@ export function createTourUi(o: TourUiOptions) {
     }
   });
   el.tlTrack.addEventListener('pointermove', (e) => {
+    if (grab && e.pointerId === grab.id) {
+      const snap = nearestMarker(e.clientX);
+      grab.snap = snap;
+      grab.f = snap ? Number(snap.dataset.t) : fromClient(e.clientX);
+      return;
+    }
     if (!tlDrag || e.pointerId !== tlDrag.id) return;
     if (Math.abs(e.clientX - tlDrag.x0) > 6) tlDrag.moved = true;
     if (!tlDrag.moved) return;
@@ -1249,6 +1335,14 @@ export function createTourUi(o: TourUiOptions) {
     if (tl) o.motion!.seek(fromClient(e.clientX) * tl.total, true);
   });
   const tlUp = (e: PointerEvent) => {
+    if (grab && e.pointerId === grab.id) {
+      const snap = grab.snap;
+      grab = null;
+      // Relâché sur une pastille : son œuvre ; sinon le rond revient sur l'œuvre en cours.
+      const w = snap ? Number(snap.dataset.work) : -1;
+      if (w >= 0 && w !== workIndex) goToWork(w);
+      return;
+    }
     if (!tlDrag || e.pointerId !== tlDrag.id) return;
     tlDrag = null;
     o.motion?.release();
@@ -1256,10 +1350,10 @@ export function createTourUi(o: TourUiOptions) {
   };
   el.tlTrack.addEventListener('pointerup', tlUp);
   el.tlTrack.addEventListener('pointercancel', tlUp);
-  // Pastilles : aller à la zone (ou, dans le back-office, glisser pour la placer).
+  // Pastilles : aller à l'œuvre (ou, dans le back-office, glisser pour la placer).
   el.tlMarkers.addEventListener('pointerdown', (e) => {
     const m = (e.target as HTMLElement).closest<HTMLElement>('.pv-tl__marker');
-    if (!m || !tlEdit) return;
+    if (!m || !tlEdit || friezeOn()) return;
     e.preventDefault();
     e.stopPropagation();
     capture(m, e.pointerId);
@@ -1279,10 +1373,9 @@ export function createTourUi(o: TourUiOptions) {
   });
   el.tlMarkers.addEventListener('click', (e) => {
     const m = (e.target as HTMLElement).closest<HTMLElement>('.pv-tl__marker');
-    const tl = o.motion?.timeline();
-    if (!m || !tl || tlEdit) return;
-    o.motion!.seek(Number(m.dataset.t) * tl.total, false);
-    if (zoom.want > 1) zoom.until = performance.now() + 2000;
+    if (!m || (tlEdit && !friezeOn())) return;
+    const w = Number(m.dataset.work);
+    if (w >= 0 && w !== workIndex) goToWork(w);
   });
 
   // ---- Actions -----------------------------------------------------------------------
@@ -1338,6 +1431,13 @@ export function createTourUi(o: TourUiOptions) {
       if (o.motion?.active()) o.motion.stop();
       else if (tour.active) tour.stop();
     },
+    // Retour de la visite guidée au parcours, là où on l'avait quitté.
+    'back-motion': () => {
+      closeOverlays();
+      o.motion?.back();
+    },
+    // Pause du panneau : parcours (timeline) ou boucle de l'œuvre (frise).
+    'tl-pause': () => (friezeOn() ? actions.pause() : actions['motion-pause']()),
     'motion-pause': () => {
       if (!o.motion?.active()) return;
       o.motion.setPaused(!o.motion.paused());
@@ -1346,7 +1446,8 @@ export function createTourUi(o: TourUiOptions) {
     'spot-close': () => closeSpotCard(),
     motion: () => {
       closeOverlays();
-      if (tour.active) tour.cancel();
+      // Depuis la visite : retour au parcours là où on l'avait quitté.
+      if (tour.active) return o.motion?.back();
       o.motion?.start();
     },
     'motion-stop': () => o.motion?.stop(),
@@ -1498,10 +1599,9 @@ export function createTourUi(o: TourUiOptions) {
     update(dt: number) {
       const inMotion = !!o.motion?.active();
       if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();
-      if (inMotion) {
-        updateTimeline(dt);
-        syncPause();
-      }
+      if (inMotion || tour.active) updateTimeline(dt);
+      if (inMotion) syncPause();
+      updateMinimapMe();
       measureT += dt;
       if (measureT > 0.5) {
         measureT = 0;

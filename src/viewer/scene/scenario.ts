@@ -102,7 +102,7 @@ interface Options {
   /** Vol libre du back-office en cours (l'orbite reste alors coupée). */
   flying?: () => boolean;
   /** Visite guidée : démarrer sur une œuvre (entrée animée depuis la caméra), sortie animée, arrêt immédiat. */
-  tour: { start(work: number, from?: Vector3): void; stop(): void; cancel(): void; jump(work: number): void; readonly active: boolean };
+  tour: { start(work: number, from?: Vector3, enterMs?: number): void; stop(exitMs?: number): void; cancel(): void; jump(work: number): void; readonly active: boolean };
   /** Réglages de l'orbite (distances, rotation…). */
   applyOrbit: (o: OrbitMode) => void;
   /** Appelé une fois, quand le visiteur peut agir (fin ou interruption de l'accueil). */
@@ -333,6 +333,17 @@ export function createScenario(o: Options) {
         jumpTo = null;
         return begin(t);
       }
+      // Premier plan joué à partir d'un instant (reprise) : raccord vers la pose de cet instant.
+      const at = first ? firstAt : 0;
+      if (first) firstAt = 0;
+      if (at > 0) {
+        const dur = Math.max(shot.durationMs, 100) / 1000 * (reduced ? 2 : 1);
+        const p = new Vector3();
+        const q = new Vector3();
+        curve.at(dur > 0 ? at / dur : 0, p, q);
+        if (typeof blendIn === 'object') return blendTo({ position: p, target: q }, () => begin(at), blendIn);
+        return begin(at);
+      }
       const pose = shotPose(shot)!;
       if (first && typeof blendIn === 'object') {
         blendTo(pose, begin, blendIn);
@@ -350,6 +361,8 @@ export function createScenario(o: Options) {
   /** Saut direct dans un plan, à un instant (timeline) : sans transition. */
   let jumpShot: (index: number, time: number) => void = () => {};
   let jumpTo: number | null = null;
+  /** Instant de départ du premier plan joué (reprise du parcours), puis 0. */
+  let firstAt = 0;
 
   /** Durées des plans du parcours (s), dans l'ordre. */
   const motionDurations = () => motionShots().map((x) => Math.max(x.durationMs, 100) / 1000);
@@ -393,17 +406,21 @@ export function createScenario(o: Options) {
   /** Découpe du plan en cours du parcours (ou du dernier joué). */
   const motionCut = () => shotCut(seq?.kind === 'motion' ? seq.shots[seq.index] : (lastShot ?? motionShots()[0]), 'motion');
   const turnOf = (id: TransitionId) => cfg().transitions[id]?.turn ?? null;
+  /** Durée d'une transition : la sienne, sinon la durée commune (parcours ; visite : réglage de la visite). */
+  const durOf = (id: TransitionId): number | undefined => cfg().transitions[id]?.durationMs ?? (id.includes('motion') && !id.endsWith('>tour') ? cfg().motion.transition.durationMs : undefined);
+  /** Instant du parcours quitté pour une œuvre : « retour » y reprend. */
+  let motionResume: number | null = null;
 
   /** Transition de sortie du parcours : vers la vue de départ (réglages « parcours → extérieur »). */
   function motionOut() {
     const out = motionCut();
     stopMotion();
     tx = { id: 'motion>orbit', out, in: cfg().orbit.cut };
-    blendTo(orbitPose(), () => enterOrbit(reference.focus), { durationMs: cfg().motion.transition.durationMs, part: 'motion>out', turn: turnOf('motion>orbit') });
+    blendTo(orbitPose(), () => enterOrbit(reference.focus), { durationMs: durOf('motion>orbit'), part: 'motion>out', turn: turnOf('motion>orbit') });
   }
 
   /** Parcours animé : depuis la vue extérieure (bouton) ou comme premier mode. */
-  function enterMotion(from = 0) {
+  function enterMotion(from = 0, atTime?: number) {
     if (!motionOk()) return;
     // Depuis la visite guidée (en cours, ou tout juste arrêtée par l'interface) : ses
     // découpes s'effacent, réglages de la transition « visite → parcours ».
@@ -412,10 +429,21 @@ export function createScenario(o: Options) {
     loopFromIdle = false;
     const m = cfg().motion;
     const shots = motionShots();
+    // Reprise à un instant du parcours (retour depuis une œuvre) : plan et instant dans ce plan.
+    let startAt = 0;
+    if (atTime !== undefined) {
+      const d = motionDurations();
+      let t = Math.min(Math.max(atTime, 0), d.reduce((a, b) => a + b, 0) - 1e-3);
+      let i = 0;
+      while (i < d.length - 1 && t >= d[i]) t -= d[i++];
+      from = i;
+      startAt = t;
+    }
     const first = shots[Math.min(Math.max(from, 0), shots.length - 1)];
     const id: TransitionId = fromTour ? 'tour>motion' : 'orbit>motion';
     const out = fromTour ? cfg().tour.workCut : state === 'control' ? cfg().orbit.cut : [];
-    playSequence('motion', shots, from, m.repeat, motionOut, { durationMs: m.transition.durationMs, part: 'motion>in', turn: turnOf(id) });
+    firstAt = startAt;
+    playSequence('motion', shots, from, m.repeat, motionOut, { durationMs: durOf(id) ?? m.transition.durationMs, part: 'motion>in', turn: turnOf(id) });
     tx = { id, out, in: shotCut(first, 'motion') };
   }
   /** Fin du parcours animé (bouton « Quitter ») : transition de sortie vers la vue de départ. */
@@ -465,13 +493,13 @@ export function createScenario(o: Options) {
    * Visite guidée : le module de visite pilote la caméra, le scénario s'efface. `from` :
    * point regardé au départ (celui du parcours animé quand on en vient).
    */
-  function startTourNow(work: number, from?: Vector3) {
+  function startTourNow(work: number, from?: Vector3, enterMs?: number) {
     clearIdle();
     stopMotion();
     state = 'paused';
     part = 'tour';
     markReady();
-    o.tour.start(Math.max(0, work), from);
+    o.tour.start(Math.max(0, work), from, enterMs);
   }
 
   // ---- Passages --------------------------------------------------------------------------
@@ -486,13 +514,15 @@ export function createScenario(o: Options) {
       ? { id: 'motion>tour', out: [...motionCut()], in: cfg().tour.workCut }
       : { id: 'orbit>tour', out: state === 'control' || state === 'passage' ? cfg().orbit.cut : [], in: cfg().tour.workCut };
     const from = fromMotion ? lookTarget.clone() : undefined;
+    motionResume = fromMotion ? motionTimeline().time : null;
+    const ms = durOf(tourEntry.id);
     clearIdle();
     stopMotion();
-    if (fromMotion || p.kind !== 'path' || !p.waypoints.length) return startTourNow(work, from);
+    if (fromMotion || p.kind !== 'path' || !p.waypoints.length) return startTourNow(work, from, ms);
     // Le trajet part de la caméra ; la visite enchaîne depuis son dernier point.
     state = 'passage';
     part = 'orbit>tour';
-    playWay([camera.position.clone(), ...p.waypoints.map(v3)], p.look ? v3(p.look) : reference.focus.clone(), null, p.durationMs, () => startTourNow(work));
+    playWay([camera.position.clone(), ...p.waypoints.map(v3)], p.look ? v3(p.look) : reference.focus.clone(), null, p.durationMs, () => startTourNow(work, undefined, ms));
   }
 
   /** Visite guidée → vue extérieure (bouton du monument). */
@@ -500,7 +530,7 @@ export function createScenario(o: Options) {
     const p = cfg().passages['tour>orbit'];
     if (p.kind !== 'path' || !p.waypoints.length) {
       // Mouvement standard : la sortie animée de la visite, puis resume().
-      o.tour.stop();
+      o.tour.stop(durOf('tour>orbit'));
       return;
     }
     o.tour.cancel();
@@ -711,6 +741,15 @@ export function createScenario(o: Options) {
     },
     enterMotion,
     leaveMotion,
+    /** Visite guidée → parcours animé, là où on l'avait quitté pour l'œuvre (sinon au début). */
+    backToMotion() {
+      if (!motionOk()) return;
+      enterMotion(0, motionResume ?? undefined);
+    },
+    /** Le parcours peut être repris (bouton « retour » de la visite). */
+    get canResumeMotion() {
+      return motionOk();
+    },
     motionTimeline,
     seekMotion,
     /** Fin de tirette tenue (timeline). */

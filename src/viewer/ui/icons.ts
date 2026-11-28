@@ -12,6 +12,7 @@ export const ICONS = {
   ),
   share: svg('<path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M8.5 10.5H7A2.5 2.5 0 0 0 4.5 13v4A2.5 2.5 0 0 0 7 19.5h10a2.5 2.5 0 0 0 2.5-2.5v-4a2.5 2.5 0 0 0-2.5-2.5h-1.5"/>'),
   arrowDownLeft: svg('<path d="M16.5 7.5l-9 9M7.5 9.5v7h7"/>'),
+  arrowLeft: svg('<path d="M18.5 12h-12M11.5 6.5 6 12l5.5 5.5"/>'),
   arrowRight: svg('<path d="M5.5 12h12M12.5 6.5 18 12l-5.5 5.5"/>'),
   link: svg('<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>'),
   arrowDown: svg('<path d="M12 5.5v12M6.5 12.5l5.5 5.5 5.5-5.5"/>'),
