@@ -1,7 +1,7 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_IN_RANGE, DEFAULT_OUT_RANGE, MODES, modeLabel, PASSAGES } from '../viewer/config/scenario';
-import type { CutPreset, ModeId, Passage, PassageId, ScenarioConfig, Vec3 } from '../viewer/config/types';
+import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
+import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3 } from '../viewer/config/types';
 import { playableShots } from '../viewer/config/motion';
 import { ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
@@ -13,11 +13,14 @@ import { Button, GizmoButton, XYZ } from './tourFields';
  * Onglet Expérience → « Scénario » :
  *   ACCUEIL   intro → boucle d'attente → premier mode (une fois, à l'arrivée)
  *   MODES     vue extérieure, visite guidée (visite à pied plus tard)
- *   PASSAGES  comment la caméra va d'un mode à l'autre (direct ou trajet)
+ *   TRANSITIONS  comment la caméra va d'un mode à l'autre : découpes (selon le mode
+ *                d'origine et d'arrivée), orientation, trajet éventuel
  * Une seule valeur Puck (`scenario`), au format de content.json.
  */
 
 type S = ScenarioConfig;
+/** D'où viennent les découpes de chaque mode (transitions). */
+const CUT_OF: Record<ModeId, string> = { orbit: 'découpe de la vue extérieure', tour: 'découpe sur une œuvre (visite)', motion: 'découpes des plans du parcours' };
 const usePuck = createUsePuck();
 const sec = (msv: number) => Math.round(msv / 100) / 10;
 const ms = (s: number) => Math.round(s * 1000);
@@ -211,6 +214,52 @@ function RangeRows({
   );
 }
 
+/** Orientation de la caméra pendant une transition : elle tourne entre ces deux points du trajet. */
+function TurnRange({ value, onChange, readOnly }: { value: [number, number]; onChange: (v: [number, number]) => void; readOnly?: boolean }) {
+  const [a, b] = value;
+  const pct = (x: number) => Math.round(x * 100);
+  const set = (na: number, nb: number) => {
+    const lo = Math.min(Math.max(na, 0), 100);
+    const hi = Math.min(Math.max(nb, 0), 100);
+    onChange([Math.min(lo, hi) / 100, Math.max(lo, hi) / 100]);
+  };
+  const num = (v: number, onV: (n: number) => void, label: string) => (
+    <input
+      type="number"
+      min={0}
+      max={100}
+      step={1}
+      value={pct(v)}
+      disabled={readOnly}
+      aria-label={label}
+      onChange={(e) => {
+        const n = Number(e.currentTarget.value);
+        if (Number.isFinite(n)) onV(n);
+      }}
+    />
+  );
+  return (
+    <div className="bo-fades">
+      <div className="bo-range2__item">
+        <div className="bo-fades__row">
+          <span className="bo-fades__name">Orientation</span>
+          <span className="bo-fades__hint">tourne de</span>
+          {num(a, (n) => set(n, pct(b)), 'Début de la rotation (% du trajet)')}
+          <span className="bo-fades__unit">à</span>
+          {num(b, (n) => set(pct(a), n), 'Fin de la rotation (% du trajet)')}
+          <span className="bo-fades__unit">%</span>
+        </div>
+        <div className="bo-range2" style={{ ['--a' as string]: `${pct(a)}%`, ['--b' as string]: `${pct(b)}%` }}>
+          <span className="bo-range2__track" aria-hidden="true" />
+          <span className="bo-range2__fill" aria-hidden="true" />
+          <input type="range" min={0} max={100} step={1} value={pct(a)} disabled={readOnly} aria-label="Orientation : début" onChange={(e) => set(Number(e.currentTarget.value), pct(b))} />
+          <input type="range" min={0} max={100} step={1} value={pct(b)} disabled={readOnly} aria-label="Orientation : fin" onChange={(e) => set(pct(a), Number(e.currentTarget.value))} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CutPicker({ label, value, presets, onChange, readOnly, fades, onFades }: { label: string; value: string[]; presets: CutPreset[]; onChange: (ids: string[]) => void; readOnly?: boolean; fades?: Record<string, number>; onFades?: (f: Record<string, number>) => void }) {
   return (
     <div className="bo-cutpick">
@@ -348,11 +397,21 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const works = useMemo(() => (tourWorks ?? []).map((w, i) => w.infos?.title || `Œuvre ${i + 1}`), [tourWorks]);
   const patch = <K extends keyof S>(k: K, v: Partial<S[K]>) => onChange({ ...s, [k]: { ...(s[k] as object), ...v } } as S);
   const setPassage = (id: PassageId, v: Partial<Passage>) => onChange({ ...s, passages: { ...s.passages, [id]: { ...s.passages[id], ...v } } });
+  const setTransition = (id: TransitionId, v: Partial<ModeTransition>) =>
+    onChange({ ...s, transitions: { ...s.transitions, [id]: { ...(s.transitions[id] ?? newTransition()), ...v } } });
+  // Durées d'entrée et de sortie de la visite (réglages de la visite, communs à toutes les entrées).
+  const dispatch = usePuck((st) => st.dispatch);
+  const tourEnterS = usePuck((st) => st.appState.data.root?.props?.tourEnterS) as number | undefined;
+  const tourExitS = usePuck((st) => st.appState.data.root?.props?.tourExitS) as number | undefined;
+  const setRootProp = (key: string, val: unknown) =>
+    dispatch({ type: 'setData', data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [key]: val } as typeof prev.root.props } }) });
   const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
   const m = s.motion;
   const motionShots = playableShots(m.shots);
   /** Découpes utilisées par les plans du parcours (apparition pendant la transition). */
   const shotCuts = [...new Set(m.shots.flatMap((x) => x.cut))];
+  /** Découpes d'un mode : celles qui peuvent s'effacer (départ) ou apparaître (arrivée) pendant une transition. */
+  const modeCuts = (mode: ModeId) => (mode === 'orbit' ? s.orbit.cut : mode === 'tour' ? s.tour.workCut : shotCuts);
   const cutOfShot = (label: string) => (shot: { cut: string[] }, set: (cut: string[]) => void) => (
     <CutPicker label={label} value={shot.cut} presets={presets} readOnly={readOnly} onChange={set} />
   );
@@ -504,19 +563,6 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             fades={s.tour.transitFade}
             onFades={(transitFade) => patch('tour', { transitFade })}
           />
-          <div className="bo-cutpick">
-            <span>Arrivée dans la visite (et sortie)</span>
-            <small className="bo-scn__hint">
-              Chaque découpe de la caméra de départ s’efface entre deux points du trajet d’entrée (0 % : départ, 100 % : arrivée sur l’œuvre). À la sortie, elle
-              réapparaît sur la même plage, dans l’autre sens.
-            </small>
-            <b className="bo-fades__from">Depuis la vue extérieure</b>
-            {o.cut.length ? (
-              <RangeRows ids={o.cut} ranges={s.tour.edgeRange} presets={presets} readOnly={readOnly} onRanges={(edgeRange) => patch('tour', { edgeRange })} />
-            ) : (
-              <small className="bo-scn__hint">La vue extérieure n’a pas de découpe.</small>
-            )}
-          </div>
           <p className="bo-scn__help">Les œuvres et leurs parcours se règlent dans l’onglet Œuvres.</p>
         </Card>
         <Card
@@ -533,26 +579,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             l’autre, la caméra coupe (cut) ou fait un raccord doux. Le visiteur le lance avec le bouton « Parcours animé » de la vue extérieure.
           </p>
           <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
-          <div className="bo-cutpick">
-            <span>Transition d’entrée et de sortie</span>
-            <small className="bo-scn__hint">
-              Depuis la vue extérieure jusqu’au premier plan (0 % : vue extérieure, 100 % : premier plan). À la sortie (bouton « Quitter », fin du parcours), la
-              caméra revient sur la vue de départ et les mêmes plages sont parcourues dans l’autre sens.
-            </small>
-            <Slider label="Durée" min={0.5} max={15} step={0.1} unit="s" value={sec(m.transition.durationMs)} readOnly={readOnly} onChange={(v) => patch('motion', { transition: { ...m.transition, durationMs: ms(v) } })} />
-            <b className="bo-fades__from">Découpes de la vue extérieure</b>
-            {o.cut.length ? (
-              <RangeRows ids={o.cut} ranges={m.transition.outRange} fallback={DEFAULT_OUT_RANGE} presets={presets} readOnly={readOnly} onRanges={(outRange) => patch('motion', { transition: { ...m.transition, outRange } })} />
-            ) : (
-              <small className="bo-scn__hint">La vue extérieure n’a pas de découpe.</small>
-            )}
-            <b className="bo-fades__from">Découpes des plans</b>
-            {shotCuts.length ? (
-              <RangeRows ids={shotCuts} ranges={m.transition.inRange} fallback={DEFAULT_IN_RANGE} verb="apparaît de" presets={presets} readOnly={readOnly} onRanges={(inRange) => patch('motion', { transition: { ...m.transition, inRange } })} />
-            ) : (
-              <small className="bo-scn__hint">Aucun plan n’a de découpe.</small>
-            )}
-          </div>
+          <p className="bo-scn__help">Entrée et sortie du parcours (durée, découpes, orientation) : section Transitions, plus bas.</p>
           <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
           <Switch label="Regard libre au toucher" hint="Glisser fait regarder autour ; le parcours reprend avec le bouton ou après le délai" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
           {m.interruptible && (
@@ -565,45 +592,102 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
         ))}
       </Section>
 
-      <Section title="Passages" hint="Comment la caméra va d’un mode à l’autre">
-        {PASSAGES.map((ps) => {
-          const v = s.passages[ps.id];
-          const toOrbit = ps.to === 'orbit';
+      <Section title="Transitions" hint="D’un mode à l’autre : découpes du départ et de l’arrivée, orientation de la caméra">
+        {TRANSITIONS.map((tr) => {
+          const t = s.transitions[tr.id] ?? newTransition();
+          const ranges = defaultRanges(tr.id);
+          const ps = tr.id === 'orbit>tour' || tr.id === 'tour>orbit' ? (tr.id as PassageId) : null;
+          const v = ps ? s.passages[ps] : null;
+          const motionSide = tr.from === 'motion' || tr.to === 'motion';
+          const off = motionSide && (!m.enabled || !motionShots.length);
+          const dur = motionSide && tr.to !== 'tour' ? m.transition.durationMs : tr.to === 'tour' ? (tourEnterS ?? 3) * 1000 : (tourExitS ?? 3) * 1000;
+          const outs = modeCuts(tr.from);
+          const ins = modeCuts(tr.to);
           return (
             <Card
-              key={ps.id}
+              key={tr.id}
               icon={<Icon.arrowRight size={15} />}
               tone="path"
-              title={`${modeLabel(ps.from)} → ${modeLabel(ps.to)}`}
-              summary={`${ps.hint} · ${v.kind === 'direct' ? 'direct' : `trajet ${v.waypoints.length} point${v.waypoints.length > 1 ? 's' : ''}, ${fmtS(v.durationMs)}`}`}
+              title={`${modeLabel(tr.from)} → ${modeLabel(tr.to)}`}
+              summary={off ? 'Parcours animé désactivé' : `${tr.hint} · ${v?.kind === 'path' ? `trajet ${v.waypoints.length} point${v.waypoints.length > 1 ? 's' : ''}, ` : ''}${fmtS(dur)}`}
             >
-              <Seg
-                value={v.kind}
-                readOnly={readOnly}
-                onChange={(kind) => setPassage(ps.id, { kind })}
-                options={[
-                  { value: 'direct', label: 'Direct' },
-                  { value: 'path', label: 'Trajet' },
-                ]}
-              />
-              {v.kind === 'direct' ? (
-                <p className="bo-scn__help">
-                  Mouvement standard : {toOrbit ? 'sortie de la visite vers la vue de départ' : 'entrée de la visite vers la première œuvre'} (durée dans Œuvres → Transitions entre œuvres).
-                </p>
-              ) : (
+              {v && ps && (
                 <>
-                  <Slider label="Durée totale" min={0.5} max={30} step={0.1} unit="s" value={sec(v.durationMs)} readOnly={readOnly} onChange={(x) => setPassage(ps.id, { durationMs: ms(x) })} />
-                  <p className="bo-scn__help">
-                    Le trajet part de la caméra, passe par ces points
-                    {toOrbit ? ' et arrive sur la vue de départ (repère D).' : ', puis la visite enchaîne vers l’œuvre choisie.'}
-                  </p>
-                  <Waypoints id={ps.id} waypoints={v.waypoints} look={v.look} endsOnNext={toOrbit} readOnly={readOnly} onChange={(x) => setPassage(ps.id, x)} />
-                  <CutPicker label="Découpe pendant le trajet" value={v.cut} presets={presets} readOnly={readOnly} onChange={(cut) => setPassage(ps.id, { cut })} fades={v.cutFade} onFades={(cutFade) => setPassage(ps.id, { cutFade })} />
+                  <Seg
+                    value={v.kind}
+                    readOnly={readOnly}
+                    onChange={(kind) => setPassage(ps, { kind })}
+                    options={[
+                      { value: 'direct', label: 'Direct' },
+                      { value: 'path', label: 'Trajet' },
+                    ]}
+                  />
+                  {v.kind === 'path' && (
+                    <>
+                      <Slider label="Durée du trajet" min={0.5} max={30} step={0.1} unit="s" value={sec(v.durationMs)} readOnly={readOnly} onChange={(x) => setPassage(ps, { durationMs: ms(x) })} />
+                      <p className="bo-scn__help">
+                        Le trajet part de la caméra, passe par ces points
+                        {ps === 'tour>orbit' ? ' et arrive sur la vue de départ (repère D).' : ', puis la visite entre vers l’œuvre choisie.'}
+                      </p>
+                      <Waypoints id={ps} waypoints={v.waypoints} look={v.look} endsOnNext={ps === 'tour>orbit'} readOnly={readOnly} onChange={(x) => setPassage(ps, x)} />
+                      <CutPicker label="Découpe pendant le trajet" value={v.cut} presets={presets} readOnly={readOnly} onChange={(cut) => setPassage(ps, { cut })} fades={v.cutFade} onFades={(cutFade) => setPassage(ps, { cutFade })} />
+                    </>
+                  )}
                 </>
               )}
+              {motionSide && tr.to !== 'tour' ? (
+                <Slider
+                  label="Durée (commune à l’entrée et à la sortie du parcours)"
+                  min={0.5}
+                  max={15}
+                  step={0.1}
+                  unit="s"
+                  value={sec(m.transition.durationMs)}
+                  readOnly={readOnly}
+                  onChange={(x) => patch('motion', { transition: { ...m.transition, durationMs: ms(x) } })}
+                />
+              ) : (
+                <Slider
+                  label={tr.to === 'tour' ? (v?.kind === 'path' ? 'Durée de l’entrée vers l’œuvre (après le trajet)' : 'Durée (commune à toutes les entrées dans la visite)') : 'Durée de la sortie'}
+                  min={0.5}
+                  max={15}
+                  step={0.1}
+                  unit="s"
+                  value={(tr.to === 'tour' ? tourEnterS : tourExitS) ?? 3}
+                  readOnly={readOnly}
+                  onChange={(x) => setRootProp(tr.to === 'tour' ? 'tourEnterS' : 'tourExitS', Math.round(x * 10) / 10)}
+                />
+              )}
+              <div className="bo-cutpick">
+                <span>Orientation de la caméra</span>
+                <small className="bo-scn__hint">
+                  La position suit le trajet ; l’orientation, elle, ne passe de celle du départ à celle de l’arrivée qu’entre ces deux points (0 % : départ, 100 % :
+                  arrivée). Avant, la caméra garde sa direction ; après, elle vise l’arrivée.
+                </small>
+                <TurnRange value={t.turn ?? DEFAULT_TURN} readOnly={readOnly} onChange={(turn) => setTransition(tr.id, { turn })} />
+              </div>
+              <div className="bo-cutpick">
+                <span>Découpes</span>
+                <small className="bo-scn__hint">
+                  Seules les découpes des deux modes concernés existent ici : celles du départ s’effacent, celles de l’arrivée apparaissent, chacune sur sa plage du
+                  trajet. Une forme présente des deux côtés reste.
+                </small>
+                <b className="bo-fades__from">Départ : {CUT_OF[tr.from]}</b>
+                {outs.length ? (
+                  <RangeRows ids={outs} ranges={t.outRange} fallback={ranges.out} presets={presets} readOnly={readOnly} onRanges={(outRange) => setTransition(tr.id, { outRange })} />
+                ) : (
+                  <small className="bo-scn__hint">Aucune découpe : rien à effacer.</small>
+                )}
+                <b className="bo-fades__from">Arrivée : {CUT_OF[tr.to]}</b>
+                {ins.length ? (
+                  <RangeRows ids={ins} ranges={t.inRange} fallback={ranges.in} verb="apparaît de" presets={presets} readOnly={readOnly} onRanges={(inRange) => setTransition(tr.id, { inRange })} />
+                ) : (
+                  <small className="bo-scn__hint">Aucune découpe : rien à faire apparaître.</small>
+                )}
+              </div>
               <div className="bo-scn__bar">
-                <Button icon={<Icon.play size={15} />} disabled={!viewer} onClick={() => viewer?.scenario.playPassage(ps.id)}>
-                  Jouer ce passage
+                <Button icon={<Icon.play size={15} />} disabled={!viewer || off} onClick={() => viewer?.scenario.playTransition(tr.id)}>
+                  Jouer cette transition
                 </Button>
               </div>
             </Card>

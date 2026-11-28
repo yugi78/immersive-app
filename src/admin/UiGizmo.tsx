@@ -1,6 +1,6 @@
 import { createUsePuck } from '@puckeditor/core';
 import { useEffect, useRef, useState } from 'react';
-import { UI_ELEMENTS, type DesignConfig, type Offset } from '../viewer/config/design';
+import { uiElements, type DesignConfig, type Offset } from '../viewer/config/design';
 import { bridge, useDevice, useUiSelected, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 
@@ -22,7 +22,7 @@ export function UiGizmo() {
   const tab = usePuck((s) => s.appState.ui.fieldTab);
   const dispatch = usePuck((s) => s.dispatch);
   const design = usePuck((s) => (s.appState.data.root?.props as { design?: DesignConfig } | undefined)?.design);
-  const def = UI_ELEMENTS.find((e) => e.id === id);
+  const def = uiElements(design).find((e) => e.id === id);
   const active = !!def && !def.fixed && tab === INTERFACE_TAB && view === 'experience';
   const [boxes, setBoxes] = useState<Box[]>([]);
   const layer = useRef<HTMLDivElement>(null);

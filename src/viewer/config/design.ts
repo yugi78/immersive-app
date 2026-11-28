@@ -64,19 +64,56 @@ export interface DesignIcon {
   svg: string;
 }
 /** Boutons d'une barre d'écran : actions disponibles. */
-export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit';
-export const BAR_ACTIONS: { id: BarAction; name: string; hint: string }[] = [
+export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about';
+export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?: BarScreen[] }[] = [
   { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée' },
-  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)' },
+  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior'] },
   { id: 'map', name: 'Carte', hint: 'Ouvre la carte interactive' },
   { id: 'collection', name: 'Collection', hint: 'Ouvre la collection' },
-  { id: 'exit', name: 'Sortie', hint: 'Revient à la vue extérieure (bouton du monument)' },
+  { id: 'exit', name: 'Sortie', hint: 'Revient à la vue extérieure (bouton du monument)', screens: ['motion'] },
+  { id: 'pause', name: 'Pause / lecture', hint: 'Met en pause le parcours animé, ou le relance', screens: ['motion'] },
+  { id: 'about', name: 'À propos', hint: 'Ouvre les crédits' },
 ];
+/** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
+export type BarItem = BarAction | `btn:${string}`;
 /** Barre du bas d'un écran : groupe centré, et bouton d'angle (en bas à droite). */
 export interface BarConfig {
-  center: BarAction[];
-  corner: BarAction | null;
+  center: BarItem[];
+  corner: BarItem | null;
 }
+/** Destination d'un bouton créé dans le back-office. */
+export type ButtonTargetKind = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'about' | 'pause' | 'work' | 'sheet' | 'url';
+export const BUTTON_TARGETS: { id: ButtonTargetKind; name: string }[] = [
+  { id: 'tour', name: 'Lancer la visite guidée' },
+  { id: 'work', name: 'Visiter une œuvre (visite guidée)' },
+  { id: 'sheet', name: 'Ouvrir la fiche d’une œuvre (sans quitter l’écran)' },
+  { id: 'motion', name: 'Lancer le parcours animé' },
+  { id: 'pause', name: 'Pause / lecture du parcours animé' },
+  { id: 'map', name: 'Ouvrir la carte' },
+  { id: 'collection', name: 'Ouvrir la collection' },
+  { id: 'about', name: 'Ouvrir « À propos »' },
+  { id: 'exit', name: 'Revenir à la vue extérieure' },
+  { id: 'url', name: 'Ouvrir une adresse (lien)' },
+];
+export interface ButtonTarget {
+  kind: ButtonTargetKind;
+  /** Œuvre (index) : visiter, ouvrir sa fiche. */
+  work?: number;
+  /** Adresse : https://…, mailto:…, tel:… */
+  url?: string;
+  /** Adresse ouverte dans un nouvel onglet. */
+  newTab?: boolean;
+}
+/** Bouton créé dans le back-office : texte, forme, destination ; apparence : élément `btn-<id>`. */
+export interface CustomButton {
+  id: string;
+  label: string;
+  /** Pilule (texte et icône) ou rond (icône seule). */
+  shape: 'pill' | 'round';
+  target: ButtonTarget;
+}
+/** Adresse autorisée pour un bouton (pas de javascript:). */
+export const safeLink = (u: string | undefined) => (u && /^(https?:\/\/|mailto:|tel:|\/)[^\s"'<>]{0,500}$/i.test(u) ? u : '');
 /** Écrans dont la barre se compose dans le back-office. */
 export type BarScreen = 'exterior' | 'motion';
 export interface DesignConfig {
@@ -91,6 +128,8 @@ export interface DesignConfig {
   icons: DesignIcon[];
   /** Boutons de chaque écran. */
   bars: Record<BarScreen, BarConfig>;
+  /** Boutons créés dans le back-office (placés dans les barres). */
+  buttons: CustomButton[];
 }
 
 /** Écrans de l'interface publique (onglets de l'onglet Interface). */
@@ -126,6 +165,8 @@ export interface UiElementDef {
   work?: WorkLink;
   /** Section de la fiche d'œuvre à ouvrir (infos, points…). */
   workTab?: string;
+  /** Sélecteur dans l'interface (éléments créés dans le back-office). */
+  selector?: string;
 }
 
 /** Éléments réglables de l'interface publique (data-ui dans le DOM). */
@@ -143,7 +184,10 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'timeline', name: 'Timeline du parcours', kind: 'point', component: 'piste', screens: ['motion'], hint: 'Piste (fond), avancement et tirette (couleur du point)' },
   { id: 'tlmarker', name: 'Pastilles de la timeline', kind: 'point', component: 'point', screens: ['motion'], fixed: true, hint: 'Leur place se règle dans la liste « Pastilles de la timeline », ou en les glissant dans l’aperçu' },
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
-  { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; avec son nom pendant le parcours' },
+  { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'tlpause', name: 'Bouton pause / lecture du parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], hint: 'À gauche de la timeline' },
+  { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; pendant le parcours, son nom au survol (écran large) et sa fiche au clic' },
   // Visite guidée
   { id: 'title', name: 'Titre de l’œuvre', kind: 'text', component: 'titre', screens: ['tour'], work: 'current', workTab: 'infos' },
   { id: 'author', name: 'Auteur', kind: 'text', component: 'legende', screens: ['tour'], work: 'current', workTab: 'infos' },
@@ -208,7 +252,29 @@ export const DEFAULT_DESIGN: DesignConfig = {
     exterior: { center: ['map', 'tour', 'motion', 'collection'], corner: null },
     motion: { center: ['map', 'tour', 'collection'], corner: 'exit' },
   },
+  buttons: [],
 };
+
+/** Élément d'un bouton créé dans le back-office. */
+export const buttonElementId = (id: string) => `btn-${id}`;
+/** Éléments de l'interface : ceux de l'application, et les boutons créés dans le back-office. */
+export function uiElements(d: Pick<DesignConfig, 'buttons' | 'bars'> | undefined): UiElementDef[] {
+  const extra = (d?.buttons ?? []).map((b): UiElementDef => {
+    const item: BarItem = `btn:${b.id}`;
+    const screens = (['exterior', 'motion'] as const).filter((sc) => d!.bars[sc].center.includes(item) || d!.bars[sc].corner === item);
+    return {
+      id: buttonElementId(b.id),
+      name: `Bouton « ${b.label || 'sans texte'} »`,
+      kind: 'button',
+      component: 'bouton-sombre',
+      screens: screens.length ? [...screens] : ['exterior', 'motion'],
+      icon: true,
+      selector: `[data-btn="${b.id.replace(/[^\w-]/g, '')}"]`,
+      hint: 'Bouton créé ici : son texte, sa forme et sa destination se règlent dans « Boutons de l’écran »',
+    };
+  });
+  return [...UI_ELEMENTS, ...extra];
+}
 
 /** Design complet : celui du projet complété par les valeurs d'origine. */
 export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignConfig {
@@ -230,6 +296,7 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
       exterior: { ...d.bars.exterior, ...raw?.bars?.exterior },
       motion: { ...d.bars.motion, ...raw?.bars?.motion },
     },
+    buttons: (raw?.buttons ?? []).filter((x) => x && x.id).map((x) => ({ id: x.id, label: x.label ?? '', shape: x.shape === 'round' ? 'round' : 'pill', target: { ...x.target, kind: x.target?.kind ?? 'tour' } })),
   };
 }
 
@@ -289,7 +356,7 @@ export function designCss(d: DesignConfig, base = '') {
 
 /** Composant d'un élément (choisi, sinon d'origine). */
 export const componentOf = (d: DesignConfig, elementId: string) =>
-  d.elements[elementId]?.component ?? UI_ELEMENTS.find((e) => e.id === elementId)?.component ?? '';
+  d.elements[elementId]?.component ?? uiElements(d).find((e) => e.id === elementId)?.component ?? '';
 
 /** Où trouver chaque élément dans l'interface publique (sélecteurs CSS). */
 export const UI_SELECTORS: Record<string, string> = {
@@ -303,6 +370,9 @@ export const UI_SELECTORS: Record<string, string> = {
   timeline: '.pv-tl__track',
   tlmarker: '.pv-tl__marker',
   lookresume: '.pv-look-resume',
+  tlpause: '.pv-tl__pause',
+  mpause: '.pv-bar [data-act="motion-pause"]',
+  aboutgo: '.pv-bar [data-act="about"]',
   about: '.pv-about-btn',
   extdot: '.pv-ext-dot',
   title: '.pv-head .pv-title',
@@ -349,8 +419,8 @@ export function cleanSvg(markup: string): string {
  * icônes. À rappeler quand une partie de l'interface est (re)construite.
  */
 export function tagUi(root: ParentNode, d: DesignConfig) {
-  for (const def of UI_ELEMENTS) {
-    const sel = UI_SELECTORS[def.id];
+  for (const def of uiElements(d)) {
+    const sel = UI_SELECTORS[def.id] ?? def.selector;
     if (!sel) continue;
     const conf = d.elements[def.id];
     root.querySelectorAll<HTMLElement>(sel).forEach((el) => {

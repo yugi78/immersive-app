@@ -1,5 +1,5 @@
 import { Box3Helper, Color, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
-import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId } from './config/types';
+import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
 import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
@@ -10,9 +10,9 @@ import { createDof } from './scene/dof';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
-import { createScenario, homePose } from './scene/scenario';
+import { createScenario, homePose, type CutMix } from './scene/scenario';
 import { playableShots } from './config/motion';
-import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_IN_RANGE, DEFAULT_OUT_RANGE } from './config/scenario';
+import { DEFAULT_FADE, defaultRanges } from './config/scenario';
 import { easeInOut } from './tour/path';
 import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
 import { createCamera, createOrbit } from './scene/orbit';
@@ -87,6 +87,8 @@ export interface Viewer {
     /** Parcours animé : aller à la fraction `f` (0–1) de sa durée. */
     seek(f: number): void;
     playPassage(id: PassageId): void;
+    /** Aperçu d'une transition entre modes. */
+    playTransition(id: TransitionId): void;
     goHome(): void;
     readonly state: string;
     readonly part: string;
@@ -363,6 +365,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     config: () => tourCfg,
     home,
     orbitTarget: () => orbit.controls.target,
+    // Orientation à l'entrée (selon le mode d'où l'on vient) et à la sortie de la visite.
+    turnRange: (kind) => scenarioCfg.transitions[kind === 'enter' ? scenario.tourEntry.id : 'tour>orbit']?.turn,
   });
   // En visite, le scénario s'efface et l'orbite est coupée (la visite pilote la caméra).
   tour.onChange((s) => {
@@ -415,7 +419,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     skip: opts.skipIntro,
     flying: () => !!editorTools?.observing,
     tour: {
-      start: (i) => tour.start(i),
+      start: (i, from) => tour.start(i, from),
       stop: () => tour.stop(),
       cancel: () => tour.cancel(),
       jump: (i) => tour.jumpTo(i),
@@ -478,6 +482,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         release: () => scenario.release(),
         looking: () => scenario.looking,
         resume: () => scenario.resumeLook(),
+        paused: () => scenario.motionPaused,
+        setPaused: (v) => scenario.setMotionPaused(v),
       },
       lineOfSight,
     });
@@ -608,6 +614,37 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       return { cyl, sph, target, cylScale: cyl ? scaleOf(cyl) : 0, sphScale: sph ? scaleOf(sph) : 0 };
     };
     const tm = scenarioCfg.tour;
+    /**
+     * Transition entre deux modes : les découpes du mode d'origine s'effacent, celles du
+     * mode d'arrivée apparaissent, chacune sur sa plage (réglages de la transition). Par
+     * type de forme, la sortante garde la place tant qu'elle est visible ; une forme
+     * présente des deux côtés reste.
+     */
+    const mixMoment = (m: CutMix, target: Vector3): ReturnType<typeof pick> => {
+      const t = scenarioCfg.transitions[m.id];
+      const def = defaultRanges(m.id);
+      const both = (id: string) => m.out.includes(id) && m.in.includes(id);
+      const ss = (a: number, b: number) => MathUtils.smoothstep(m.along, a, Math.max(b, a + 1e-3));
+      const outs = pick(m.out, target, (x) => {
+        if (both(x.id)) return 1;
+        const [a, b] = t?.outRange[x.id] ?? def.out;
+        return 1 - ss(a, b);
+      });
+      const ins = pick(m.in, target, (x) => {
+        if (both(x.id)) return 1;
+        const [a, b] = t?.inRange[x.id] ?? def.in;
+        return ss(a, b);
+      });
+      const cylOut = !!outs.cyl && outs.cylScale > 0.001;
+      const sphOut = !!outs.sph && outs.sphScale > 0.001;
+      return {
+        target,
+        cyl: cylOut ? outs.cyl : ins.cyl,
+        cylScale: cylOut ? outs.cylScale : ins.cylScale,
+        sph: sphOut ? outs.sph : ins.sph,
+        sphScale: sphOut ? outs.sphScale : ins.sphScale,
+      };
+    };
     let moment: ReturnType<typeof pick>;
     if (tour.active) {
       if (tour.state === 'transit') {
@@ -617,48 +654,17 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       } else if (tour.state === 'loop') {
         moment = pick(tm.workCut, tour.lookTarget, () => 1);
       } else {
-        // Entrée / sortie : chaque découpe de la caméra de départ s'efface entre deux points
-        // du trajet d'entrée ; à la sortie (trajet inverse), elle réapparaît entre les mêmes.
-        const e = easeInOut(tour.phaseProgress);
-        const along = tour.state === 'enter' ? e : 1 - e;
-        moment = pick(scenarioCfg.orbit.cut, tour.cutTarget, (x) => {
-          const [a, b] = tm.edgeRange[x.id] ?? DEFAULT_EDGE_RANGE;
-          return 1 - MathUtils.smoothstep(along, a, Math.max(b, a + 1e-3));
-        });
+        // Entrée (depuis la vue extérieure ou le parcours animé), sortie (vers la vue extérieure).
+        const along = easeInOut(tour.phaseProgress);
+        const m: CutMix = tour.state === 'enter' ? { ...scenario.tourEntry, along } : { id: 'tour>orbit', out: tm.workCut, in: scenarioCfg.orbit.cut, along };
+        moment = mixMoment(m, tour.cutTarget);
       }
     } else {
       // Partie du scénario en cours ; raccords et passages : fondu propre à chaque forme.
       const c = scenario.cutNow();
       const target = scenario.driving ? scenario.lookTarget : orbit.controls.target;
-      if (c.mix) {
-        // Transition du parcours animé : les découpes de la vue extérieure s'effacent, celles
-        // du plan apparaissent, chacune sur sa plage du trajet. Par type de forme, la sortante
-        // garde la place tant qu'elle est visible ; une forme présente des deux côtés reste.
-        const m = c.mix;
-        const both = (id: string) => m.out.includes(id) && m.in.includes(id);
-        const ss = (a: number, b: number) => MathUtils.smoothstep(m.along, a, Math.max(b, a + 1e-3));
-        const outs = pick(m.out, target, (x) => {
-          if (both(x.id)) return 1;
-          const [a, b] = m.outRange[x.id] ?? DEFAULT_OUT_RANGE;
-          return 1 - ss(a, b);
-        });
-        const ins = pick(m.in, target, (x) => {
-          if (both(x.id)) return 1;
-          const [a, b] = m.inRange[x.id] ?? DEFAULT_IN_RANGE;
-          return ss(a, b);
-        });
-        const cylOut = !!outs.cyl && outs.cylScale > 0.001;
-        const sphOut = !!outs.sph && outs.sphScale > 0.001;
-        moment = {
-          target,
-          cyl: cylOut ? outs.cyl : ins.cyl,
-          cylScale: cylOut ? outs.cylScale : ins.cylScale,
-          sph: sphOut ? outs.sph : ins.sph,
-          sphScale: sphOut ? outs.sphScale : ins.sphScale,
-        };
-      } else {
-        moment = pick(c.ids, target, (x) => (c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE)));
-      }
+      if (c.mix) moment = mixMoment(c.mix, target);
+      else moment = pick(c.ids, target, (x) => (c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE)));
     }
     cutaway.update(camera.position, moment.target, moment.cyl, moment.cylScale);
     // Sphère : une seule à la fois dans le shader. Quand une autre sphère prend le relais
@@ -838,6 +844,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         return scenario.shot;
       },
       playPassage: (id) => scenario.playPassage(id),
+      playTransition: (id) => scenario.playTransition(id),
       goHome: () => {
         tour.cancel();
         scenario.goHome();

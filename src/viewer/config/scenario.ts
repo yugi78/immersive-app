@@ -1,4 +1,4 @@
-import type { IntroConfig, ModeId, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Shot, Vec3 } from './types';
+import type { IntroConfig, ModeId, ModeTransition, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Shot, TransitionId, Vec3 } from './types';
 import { normalizeShot, shotFromLoopPoints } from './motion';
 
 /** Modes de l'expérience (libellés du back-office). */
@@ -25,6 +25,35 @@ export const DEFAULT_EDGE_RANGE: [number, number] = [0.96, 1];
 /** Transition vers le parcours animé : la découpe sortante s'efface sur la 1re moitié, l'entrante apparaît sur la 2de. */
 export const DEFAULT_OUT_RANGE: [number, number] = [0, 0.5];
 export const DEFAULT_IN_RANGE: [number, number] = [0.5, 1];
+/** Orientation : la caméra tourne sur tout le trajet. */
+export const DEFAULT_TURN: [number, number] = [0, 1];
+
+/** Transitions entre modes (dans cet ordre dans le back-office). */
+export const TRANSITIONS: { id: TransitionId; from: ModeId; to: ModeId; hint: string }[] = [
+  { id: 'orbit>tour', from: 'orbit', to: 'tour', hint: 'Bouton « Visite guidée », clic sur une œuvre' },
+  { id: 'tour>orbit', from: 'tour', to: 'orbit', hint: 'Bouton du monument' },
+  { id: 'orbit>motion', from: 'orbit', to: 'motion', hint: 'Bouton « Parcours animé »' },
+  { id: 'motion>orbit', from: 'motion', to: 'orbit', hint: 'Bouton du monument, fin du parcours' },
+  { id: 'motion>tour', from: 'motion', to: 'tour', hint: 'Bouton « Visite guidée » pendant le parcours' },
+];
+/** Plages par défaut d'une transition : découpes sortantes, entrantes. */
+export function defaultRanges(id: TransitionId): { out: [number, number]; in: [number, number] } {
+  switch (id) {
+    case 'orbit>tour':
+      return { out: DEFAULT_EDGE_RANGE, in: [0.9, 1] };
+    case 'motion>tour':
+      return { out: DEFAULT_OUT_RANGE, in: [0.9, 1] };
+    case 'tour>orbit':
+      return { out: [0, 0.1], in: [0, 0.04] };
+    default:
+      return { out: DEFAULT_OUT_RANGE, in: DEFAULT_IN_RANGE };
+  }
+}
+export const newTransition = (): ModeTransition => ({ outRange: {}, inRange: {}, turn: [...DEFAULT_TURN] as [number, number] });
+const defaultTransitions = () => Object.fromEntries(TRANSITIONS.map((t) => [t.id, newTransition()])) as Record<TransitionId, ModeTransition>;
+/** Plage parcourue dans l'autre sens (sortie ↔ entrée). */
+const reverse = (r: Record<string, [number, number]> | undefined) =>
+  Object.fromEntries(Object.entries(r ?? {}).map(([k, [a, b]]) => [k, [Math.round((1 - b) * 1000) / 1000, Math.round((1 - a) * 1000) / 1000] as [number, number]]));
 
 export function defaultScenario(): ScenarioConfig {
   return {
@@ -53,9 +82,10 @@ export function defaultScenario(): ScenarioConfig {
       idle: { action: 'rotate', afterMs: 4000 },
       cut: [],
     },
-    tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {}, edgeRange: {} },
-    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000, outRange: {}, inRange: {} }, resumeMs: 4000, timeline: true, markers: [] },
+    tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {} },
+    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000 }, resumeMs: 4000, timeline: true, markers: [] },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
+    transitions: defaultTransitions(),
     blend: { durationMs: 2500, cut: [], cutFade: {} },
   };
 }
@@ -109,7 +139,7 @@ function withCuts(s: ScenarioConfig, raw: Legacy): ScenarioConfig {
   const use = raw.cutaway?.use ?? {};
   const fade = raw.cutaway?.transitFade ?? DEFAULT_FADE;
   const edgeStart = raw.tour?.cutFadeStart !== undefined ? Math.min(Math.max(raw.tour.cutFadeStart, 0), 0.99) : DEFAULT_EDGE_RANGE[0];
-  const t = (raw.scenario?.tour ?? {}) as Partial<ScenarioConfig['tour']> & { edgeFade?: Record<string, number> };
+  const t = (raw.scenario?.tour ?? {}) as Partial<ScenarioConfig['tour']> & { edgeFade?: Record<string, number>; edgeRange?: Record<string, [number, number]> };
   // Ancien réglage (part du trajet avant l'arrivée) → plage [1 - part, 1].
   const oldEdge = Object.fromEntries(Object.entries(t.edgeFade ?? {}).map(([k, f]) => [k, [1 - f, 1] as [number, number]]));
   const transitCut = t.transitCut ?? ids(use.transit);
@@ -120,6 +150,23 @@ function withCuts(s: ScenarioConfig, raw: Legacy): ScenarioConfig {
       return [k, { ...p, cutFade: { ...fadeFor(p.cut, fade), ...p.cutFade } }];
     }),
   ) as ScenarioConfig['passages'];
+  // Transitions : réglées par paire de modes ; sinon reprises des anciens réglages (entrée de
+  // la visite, transition du parcours animé, la sortie parcourant les mêmes plages à l'envers).
+  const rawT = (raw.scenario as { transitions?: Partial<Record<TransitionId, Partial<ModeTransition>>> } | undefined)?.transitions;
+  let transitions: Record<TransitionId, ModeTransition>;
+  if (rawT) {
+    transitions = Object.fromEntries(TRANSITIONS.map(({ id }) => [id, { ...newTransition(), ...rawT[id] }])) as Record<TransitionId, ModeTransition>;
+  } else {
+    const edge = { ...Object.fromEntries(s.orbit.cut.map((id) => [id, [edgeStart, 1] as [number, number]])), ...oldEdge, ...t.edgeRange };
+    const mt = (raw.scenario?.motion as { transition?: { outRange?: Record<string, [number, number]>; inRange?: Record<string, [number, number]> } } | undefined)?.transition;
+    transitions = defaultTransitions();
+    transitions['orbit>tour'].outRange = edge;
+    transitions['tour>orbit'].inRange = reverse(edge);
+    transitions['orbit>motion'].outRange = { ...mt?.outRange };
+    transitions['orbit>motion'].inRange = { ...mt?.inRange };
+    transitions['motion>orbit'].outRange = reverse(mt?.inRange);
+    transitions['motion>orbit'].inRange = reverse(mt?.outRange);
+  }
   return {
     ...s,
     tour: {
@@ -127,8 +174,8 @@ function withCuts(s: ScenarioConfig, raw: Legacy): ScenarioConfig {
       workCut: t.workCut ?? ids(use.work),
       transitCut,
       transitFade: { ...fadeFor(transitCut, fade), ...t.transitFade },
-      edgeRange: { ...Object.fromEntries(s.orbit.cut.map((id) => [id, [edgeStart, 1] as [number, number]])), ...oldEdge, ...t.edgeRange },
     },
+    transitions,
     blend: { ...s.blend, cutFade: { ...fadeFor(s.blend.cut, fade), ...b.cutFade } },
     passages,
   };
@@ -180,6 +227,7 @@ function fromV2(v: V2): ScenarioConfig {
     tour: { ...defaultScenario().tour, startWork: (tour?.startWork as number | undefined) ?? 0 },
     motion: d.motion,
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
+    transitions: defaultTransitions(),
     blend: { durationMs: v.blendMs ?? 2500, cut: control?.arriveCut ?? [], cutFade: {} },
   };
 }
@@ -214,6 +262,7 @@ function fromV1(v1: V1, use: Use): ScenarioConfig {
     tour: defaultScenario().tour,
     motion: d.motion,
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
+    transitions: defaultTransitions(),
     blend: { durationMs: v1.blendMs ?? 2500, cut: ids(use.transit), cutFade: {} },
   };
 }
@@ -233,14 +282,20 @@ function normalizeBase(raw: Legacy): ScenarioConfig {
       loop: loopOf(c.loop as LoopRaw),
       firstMode: c.firstMode ?? 'orbit',
       orbit: { ...d.orbit, ...c.orbit, start: { ...d.orbit.start, ...c.orbit.start }, idle: { ...d.orbit.idle, ...c.orbit.idle } },
-      tour: { ...d.tour, ...c.tour },
+      tour: {
+        startWork: c.tour?.startWork ?? d.tour.startWork,
+        workCut: c.tour?.workCut ?? d.tour.workCut,
+        transitCut: c.tour?.transitCut ?? d.tour.transitCut,
+        transitFade: c.tour?.transitFade ?? d.tour.transitFade,
+      },
       motion: {
         ...d.motion,
         ...c.motion,
         shots: (c.motion?.shots ?? []).map(normalizeShot),
-        transition: { ...d.motion.transition, ...c.motion?.transition },
+        transition: { durationMs: c.motion?.transition?.durationMs ?? d.motion.transition.durationMs },
       },
       passages: { 'orbit>tour': { ...newPassage(), ...c.passages['orbit>tour'] }, 'tour>orbit': { ...newPassage(), ...c.passages['tour>orbit'] } },
+      transitions: d.transitions,
       blend: { ...d.blend, ...c.blend },
     };
   }

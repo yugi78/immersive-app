@@ -1,9 +1,8 @@
-import type { CustomField } from '@puckeditor/core';
+import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   cleanSvg,
   componentOf,
-  UI_ELEMENTS,
   type ComponentKind,
   type DesignComponent,
   type DesignConfig,
@@ -11,9 +10,16 @@ import {
   type Offset,
   type ScreenId,
   BAR_ACTIONS,
-  type BarAction,
+  BUTTON_TARGETS,
+  buttonElementId,
+  safeLink,
+  uiElements,
   type BarConfig,
+  type BarItem,
   type BarScreen,
+  type ButtonTarget,
+  type ButtonTargetKind,
+  type CustomButton,
 } from '../viewer/config/design';
 import { uploadImage } from './backend';
 import { bridge, useDevice, useUiScreen, useUiSelected, useUiSelectMode } from './bridge';
@@ -28,6 +34,7 @@ import { Button } from './tourFields';
  */
 
 type D = DesignConfig;
+const usePuck = createUsePuck();
 const KIND_LABEL: Record<ComponentKind, string> = { button: 'Bouton', panel: 'Panneau', thumb: 'Vignette', text: 'Texte', point: 'Point' };
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 7)}`;
 const radiusLabel = (v: number) => (v >= 999 ? 'pilule' : `${v} px`);
@@ -68,7 +75,7 @@ function ComponentEditor({ id, design, onChange, readOnly }: { id: string; desig
   const c = design.components[id];
   if (!c) return null;
   const set = (patch: Partial<DesignComponent>) => onChange({ ...design, components: { ...design.components, [id]: { ...c, ...patch } } });
-  const users = UI_ELEMENTS.filter((e) => componentOf(design, e.id) === id).map((e) => e.name);
+  const users = uiElements(design).filter((e) => componentOf(design, e.id) === id).map((e) => e.name);
   const boxed = c.kind === 'button' || c.kind === 'panel' || c.kind === 'thumb';
   return (
     <div className="bo-ds__comp">
@@ -363,13 +370,81 @@ function ProjectIconsSection({ design, onChange, readOnly }: { design: D; onChan
   );
 }
 
-/** Boutons d'un écran : groupe centré (ordre, ajout, retrait) et bouton d'angle. */
+/** Bouton créé dans le back-office : texte, forme, destination. */
+function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const b = design.buttons.find((x) => x.id === id);
+  const tourWorks = usePuck((st) => (st.appState.data.root?.props as { tourWorks?: { infos?: { title?: string } }[] } | undefined)?.tourWorks);
+  const works = useMemo(() => (tourWorks ?? []).map((w, i) => w.infos?.title || `Œuvre ${i + 1}`), [tourWorks]);
+  if (!b) return null;
+  const set = (patch: Partial<CustomButton>) => onChange({ ...design, buttons: design.buttons.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const setTarget = (patch: Partial<ButtonTarget>) => set({ target: { ...b.target, ...patch } });
+  const t = b.target;
+  const badUrl = t.kind === 'url' && !safeLink(t.url);
+  return (
+    <div className="bo-ds__el bo-btnedit">
+      <label className="bo-cut__row">
+        <span>Texte</span>
+        <input className="bo-input" value={b.label} disabled={readOnly} onChange={(e) => set({ label: e.currentTarget.value })} />
+      </label>
+      <label className="bo-cut__row">
+        <span>Forme</span>
+        <select className="bo-input" value={b.shape} disabled={readOnly} onChange={(e) => set({ shape: e.currentTarget.value as CustomButton['shape'] })}>
+          <option value="pill">Pilule : texte et icône</option>
+          <option value="round">Rond : icône seule (texte au survol)</option>
+        </select>
+      </label>
+      <label className="bo-cut__row">
+        <span>Mène vers</span>
+        <select className="bo-input" value={t.kind} disabled={readOnly} onChange={(e) => setTarget({ kind: e.currentTarget.value as ButtonTargetKind })}>
+          {BUTTON_TARGETS.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {(t.kind === 'work' || t.kind === 'sheet') && (
+        <label className="bo-cut__row">
+          <span>Œuvre</span>
+          <select className="bo-input" value={t.work ?? 0} disabled={readOnly} onChange={(e) => setTarget({ work: Number(e.currentTarget.value) })}>
+            {works.map((w, i) => (
+              <option key={i} value={i}>
+                {i + 1}. {w}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {t.kind === 'url' && (
+        <>
+          <label className="bo-cut__row">
+            <span>Adresse</span>
+            <input className="bo-input" value={t.url ?? ''} placeholder="https://…" disabled={readOnly} onChange={(e) => setTarget({ url: e.currentTarget.value.trim() })} />
+          </label>
+          {badUrl && <small className="bo-scn__hint bo-error">Adresse attendue : https://…, mailto:… ou tel:…</small>}
+          <label className="bo-cut__row">
+            <span>Nouvel onglet</span>
+            <input type="checkbox" checked={!!t.newTab} disabled={readOnly} onChange={(e) => setTarget({ newTab: e.currentTarget.checked })} />
+          </label>
+          <small className="bo-scn__hint">Dans l’aperçu, le lien n’est pas suivi : son adresse s’affiche.</small>
+        </>
+      )}
+      <small className="bo-scn__hint">Composant, icône et position : élément « {b.label || 'Bouton'} » dans la liste ci-dessous.</small>
+    </div>
+  );
+}
+
+/** Boutons d'un écran : groupe centré (ordre, ajout, retrait), bouton d'angle, boutons créés ici. */
 function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const bar = design.bars[screen];
-  const allowed = BAR_ACTIONS.filter((a) => !(screen === 'exterior' && a.id === 'exit') && !(screen === 'motion' && a.id === 'motion'));
   const set = (patch: Partial<BarConfig>) => onChange({ ...design, bars: { ...design.bars, [screen]: { ...bar, ...patch } } });
-  const name = (id: BarAction) => BAR_ACTIONS.find((a) => a.id === id)?.name ?? id;
-  const free = allowed.filter((a) => !bar.center.includes(a.id) && bar.corner !== a.id);
+  const options: { id: BarItem; name: string }[] = [
+    ...BAR_ACTIONS.filter((a) => !a.screens || a.screens.includes(screen)).map((a) => ({ id: a.id as BarItem, name: a.name })),
+    ...design.buttons.map((b) => ({ id: `btn:${b.id}` as BarItem, name: `Bouton « ${b.label || 'sans texte'} »` })),
+  ];
+  const name = (id: BarItem) => options.find((a) => a.id === id)?.name ?? id;
+  const free = options.filter((a) => !bar.center.includes(a.id) && bar.corner !== a.id);
   const move = (i: number, to: number) => {
     if (to < 0 || to >= bar.center.length) return;
     const next = [...bar.center];
@@ -377,52 +452,139 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     next.splice(to, 0, x);
     set({ center: next });
   };
+  const create = (where: 'center' | 'corner') => {
+    const id = newId('b');
+    const item = `btn:${id}` as BarItem;
+    const nextBar = where === 'center' ? { ...bar, center: [...bar.center, item] } : { ...bar, corner: item };
+    onChange({
+      ...design,
+      buttons: [...design.buttons, { id, label: 'Nouveau bouton', shape: 'pill', target: { kind: 'tour' } }],
+      bars: { ...design.bars, [screen]: nextBar },
+    });
+    setEditing(id);
+  };
+  const remove = (id: string) => {
+    const item = `btn:${id}`;
+    const bars = Object.fromEntries(
+      Object.entries(design.bars).map(([k, v]) => [k, { center: v.center.filter((x) => x !== item), corner: v.corner === item ? null : v.corner }]),
+    ) as D['bars'];
+    const elements = { ...design.elements };
+    delete elements[buttonElementId(id)];
+    onChange({ ...design, buttons: design.buttons.filter((x) => x.id !== id), bars, elements });
+    setEditing(null);
+  };
+  const row = (a: BarItem, i: number | null) => {
+    const custom = a.startsWith('btn:') ? a.slice(4) : null;
+    const open = !!custom && editing === custom;
+    return (
+      <div key={a} className="bo-bar__item">
+        <div className="bo-ds__row bo-bar__row">
+          <span className="bo-num">{i === null ? '↘' : i + 1}</span>
+          <span className="bo-bar__name">{name(a)}</span>
+          {custom && (
+            <Button variant="ghost" on={open} icon={<Icon.text size={15} />} title="Texte, forme et destination" disabled={readOnly} onClick={() => setEditing(open ? null : custom)} />
+          )}
+          {i !== null && (
+            <span className="bo-shot__order">
+              <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(i, i - 1)}>
+                <Icon.chevronUp size={14} />
+              </button>
+              <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === bar.center.length - 1} onClick={() => move(i, i + 1)}>
+                <Icon.chevronDown size={14} />
+              </button>
+            </span>
+          )}
+          <Button
+            variant="ghost"
+            icon={<Icon.trash size={15} />}
+            title="Retirer de cet écran"
+            disabled={readOnly}
+            onClick={() => (i === null ? set({ corner: null }) : set({ center: bar.center.filter((x) => x !== a) }))}
+          />
+        </div>
+        {open && custom && <CustomButtonEditor id={custom} design={design} onChange={onChange} readOnly={readOnly} />}
+      </div>
+    );
+  };
+  const unused = design.buttons.filter((b) => !Object.values(design.bars).some((v) => v.center.includes(`btn:${b.id}`) || v.corner === `btn:${b.id}`));
   return (
     <div className="bo-scn__section" data-flash-key={`bar:${screen}`}>
       <div className="bo-scn__sechead">
         <b>Boutons de l’écran</b>
         <small>Barre centrée en bas (de gauche à droite), et bouton d’angle en bas à droite</small>
       </div>
-      {bar.center.map((a, i) => (
-        <div key={a} className="bo-ds__row bo-bar__row">
-          <span className="bo-num">{i + 1}</span>
-          <span className="bo-bar__name">{name(a)}</span>
-          <span className="bo-shot__order">
-            <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(i, i - 1)}>
-              <Icon.chevronUp size={14} />
-            </button>
-            <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === bar.center.length - 1} onClick={() => move(i, i + 1)}>
-              <Icon.chevronDown size={14} />
-            </button>
-          </span>
-          <Button variant="ghost" icon={<Icon.trash size={15} />} title="Retirer ce bouton" disabled={readOnly} onClick={() => set({ center: bar.center.filter((x) => x !== a) })} />
-        </div>
-      ))}
-      {free.length > 0 && (
-        <label className="bo-cut__row">
-          <span>Ajouter à la barre</span>
-          <select className="bo-input" value="" disabled={readOnly} onChange={(e) => e.currentTarget.value && set({ center: [...bar.center, e.currentTarget.value as BarAction] })}>
-            <option value="">Choisir…</option>
-            {free.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {bar.center.map((a, i) => row(a, i))}
       <label className="bo-cut__row">
-        <span>Bouton d’angle (bas droite)</span>
-        <select className="bo-input" value={bar.corner ?? ''} disabled={readOnly} onChange={(e) => set({ corner: (e.currentTarget.value || null) as BarAction | null, center: bar.center.filter((x) => x !== e.currentTarget.value) })}>
-          <option value="">Aucun</option>
-          {allowed.map((a) => (
+        <span>Ajouter à la barre</span>
+        <select
+          className="bo-input"
+          value=""
+          disabled={readOnly}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            if (v === '__new') create('center');
+            else if (v) set({ center: [...bar.center, v as BarItem] });
+          }}
+        >
+          <option value="">Choisir…</option>
+          {free.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
             </option>
           ))}
+          <option value="__new">＋ Nouveau bouton (destination au choix)…</option>
         </select>
       </label>
-      <small className="bo-scn__hint">L’apparence de chaque bouton (composant, texte, icône, position) se règle dans la liste ci-dessous.</small>
+      <div className="bo-scn__sub">
+        <b>Bouton d’angle (bas droite)</b>
+      </div>
+      {bar.corner ? (
+        row(bar.corner, null)
+      ) : (
+        <label className="bo-cut__row">
+          <span>Aucun</span>
+          <select
+            className="bo-input"
+            value=""
+            disabled={readOnly}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              if (v === '__new') create('corner');
+              else if (v) set({ corner: v as BarItem, center: bar.center.filter((x) => x !== v) });
+            }}
+          >
+            <option value="">Choisir…</option>
+            {options.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+            <option value="__new">＋ Nouveau bouton…</option>
+          </select>
+        </label>
+      )}
+      {unused.length > 0 && (
+        <>
+          <div className="bo-scn__sub">
+            <b>Boutons créés, sur aucun écran</b>
+            <small>Ajoutez-les à une barre, ou supprimez-les</small>
+          </div>
+          {unused.map((b) => (
+            <div key={b.id} className="bo-ds__row bo-bar__row">
+              <span className="bo-bar__name">Bouton « {b.label || 'sans texte'} »</span>
+              <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce bouton" disabled={readOnly} onClick={() => remove(b.id)} />
+            </div>
+          ))}
+        </>
+      )}
+      {editing && design.buttons.some((b) => b.id === editing) && (
+        <div className="bo-scn__bar">
+          <Button variant="ghost" icon={<Icon.trash size={15} />} disabled={readOnly} onClick={() => remove(editing)}>
+            Supprimer ce bouton (tous les écrans)
+          </Button>
+        </div>
+      )}
+      <small className="bo-scn__hint">L’apparence de chaque bouton (composant, icône, position) se règle dans la liste ci-dessous.</small>
     </div>
   );
 }
@@ -711,7 +873,7 @@ function OffsetEditor({ value, onChange, readOnly }: { value: DesignElement['off
 }
 
 function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: string; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
-  const def = UI_ELEMENTS.find((e) => e.id === elementId);
+  const def = uiElements(design).find((e) => e.id === elementId);
   const [cmpOpen, setCmpOpen] = useState(false);
   if (!def) return null;
   const el = design.elements[elementId] ?? {};
@@ -803,7 +965,7 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
 function ScreenElements({ screen, design, onChange, readOnly }: { screen: ScreenId; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const selected = useUiSelected();
   const selectMode = useUiSelectMode();
-  const list = UI_ELEMENTS.filter((e) => e.screens.includes(screen));
+  const list = uiElements(design).filter((e) => e.screens.includes(screen));
   return (
     <div className="bo-scn__wrap">
       <div className="bo-ds__select-bar">

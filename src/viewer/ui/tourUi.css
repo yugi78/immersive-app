@@ -1568,9 +1568,20 @@
   height: 24px;
   stroke-width: 2;
 }
-/* Parcours animé : les points d'œuvre en vue portent leur nom (mobile compris). */
-.pv-ui.is-motion .pv-ext-dot span {
-  display: block;
-  opacity: 1;
-  translate: 0 0;
+/* Parcours animé : bouton pause à gauche de la timeline. */
+.pv-tl__pause {
+  position: absolute;
+  left: 0;
+  bottom: -9px;
+  width: 40px;
+  height: 40px;
+  pointer-events: auto;
+}
+.pv-tl__pause svg {
+  width: 18px;
+  height: 18px;
+}
+.pv-tl__track,
+.pv-tl__markers {
+  left: 54px;
 }

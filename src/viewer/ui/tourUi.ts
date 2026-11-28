@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { tagUi, type BarAction, type BarScreen, type DesignConfig, type ScreenId } from '../config/design';
+import { safeLink, tagUi, type BarItem, type BarScreen, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -52,6 +52,9 @@ export interface TourUiOptions {
     release(): void;
     looking(): boolean;
     resume(): void;
+    /** Pause du parcours (bouton pause, fiche d'une œuvre). */
+    paused(): boolean;
+    setPaused(v: boolean): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
   lineOfSight?: (from: Vector3, to: Vector3) => boolean;
@@ -169,6 +172,7 @@ export function createTourUi(o: TourUiOptions) {
     <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__center"></div><div class="pv-bar__corner"></div></div>
     <div class="pv-bar pv-mbar" data-bar="motion">
       <div class="pv-tl" aria-label="Timeline du parcours">
+        <button type="button" class="pv-round pv-tl__pause" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>
         <div class="pv-tl__markers"></div>
         <div class="pv-tl__track"><i class="pv-tl__fill"></i><button type="button" class="pv-tl__handle" aria-label="Position dans le parcours"></button></div>
       </div>
@@ -317,14 +321,19 @@ export function createTourUi(o: TourUiOptions) {
     const looking = inMotion && !!o.motion?.looking();
     motionShown = inMotion;
     lookShown = looking;
+    // Fiche d'une œuvre hors visite (point d'œuvre du parcours, bouton « fiche ») : par-dessus l'écran.
+    if (sheet !== null && (status.state !== 'idle' || collectionOpen || mapOpen)) sheet = null;
+    const sheetOn = sheet !== null;
     root.classList.toggle('is-motion', inMotion);
+    root.classList.toggle('is-msheet', sheetOn);
     root.querySelectorAll<HTMLElement>('[data-act="motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
-    fade(el.start, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
-    fade(el.mbar, status.state === 'idle' && inMotion && !looking && !collectionOpen && !mapOpen);
-    fade(el.lookResume, status.state === 'idle' && looking && !collectionOpen && !mapOpen);
+    const free = status.state === 'idle' && !collectionOpen && !mapOpen && !sheetOn;
+    fade(el.start, free && !inMotion);
+    fade(el.mbar, free && inMotion && !looking);
+    fade(el.lookResume, free && looking);
     const mobile = MOBILE.matches;
-    const info = show && screen === 'info';
-    fade([el.head, el.veil], show);
+    const info = (show && screen === 'info') || sheetOn;
+    fade([el.head, el.veil], show || sheetOn);
     // Fiche sur mobile : plus aucune commande autour, une croix en bas au centre.
     const bottom = show && !(mobile && screen === 'info');
     fade(el.bottom, bottom, { y: bottom ? 0 : 16 });
@@ -334,20 +343,45 @@ export function createTourUi(o: TourUiOptions) {
     if (info && mobile) placeInfo();
     else el.info.style.top = '';
     fade(el.info, info, { x: info ? 0 : -24 });
-    fade(el.veilInfo, show && screen === 'info');
+    fade(el.veilInfo, info);
     // Flèches du carrousel : écran de visite seulement (la fiche occupe le bord gauche).
     fade(el.arrows, show && screen === 'auto');
     // « À propos » : vue extérieure seulement.
-    fade(el.aboutBtn, status.state === 'idle' && !collectionOpen && !mapOpen && !inMotion);
+    fade(el.aboutBtn, free && !inMotion);
     // Vue extérieure et parcours animé : points d'œuvre.
-    const ext = status.state === 'idle' && !collectionOpen && !mapOpen;
+    const ext = free;
     extShown = ext;
     fade(el.extDots, ext);
     fade(el.hotspots, show && screen === 'auto' && status.state === 'loop');
-    if (screen === 'info') {
+    if (screen === 'info' && show) {
       revealInfo();
       requestAnimationFrame(() => updateScrollThumb(el.infoScroll, el.infoThumb));
     }
+  }
+
+  // ---- Fiche d'une œuvre hors visite (parcours animé, bouton) -------------------------
+  /** Œuvre dont la fiche est ouverte hors visite, ou null. */
+  let sheet: number | null = null;
+  /** Le parcours était déjà en pause à l'ouverture de la fiche (il le reste à la fermeture). */
+  let sheetWasPaused = false;
+  function openSheet(i: number) {
+    if (!o.works()[i] || tour.active) return;
+    if (sheet === null) {
+      sheetWasPaused = !!o.motion?.paused();
+      if (o.motion?.active()) o.motion.setPaused(true);
+    }
+    sheet = i;
+    setWork(i);
+    applyScreen();
+    animateTitle();
+    revealInfo();
+    requestAnimationFrame(() => updateScrollThumb(el.infoScroll, el.infoThumb));
+  }
+  function closeSheet() {
+    if (sheet === null) return;
+    sheet = null;
+    if (o.motion?.active() && !sheetWasPaused) o.motion.setPaused(false);
+    applyScreen();
   }
 
   // ---- Titre, auteur, fiche ------------------------------------------------------
@@ -391,7 +425,9 @@ export function createTourUi(o: TourUiOptions) {
   }
   el.extDots.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-work]');
-    if (b) tour.start(Number(b.dataset.work));
+    if (!b) return;
+    if (o.motion?.active()) openSheet(Number(b.dataset.work));
+    else tour.start(Number(b.dataset.work));
   });
   const cutAxis = new Vector3();
   const cutRel = new Vector3();
@@ -921,8 +957,23 @@ export function createTourUi(o: TourUiOptions) {
 
   // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
   let barsKey = '';
-  function barButton(a: BarAction, screen: BarScreen) {
+  /** Bouton créé dans le back-office : pilule (texte, icône) ou rond (icône). */
+  function customButton(id: string) {
+    const b = o.design?.().buttons.find((x) => x.id === id);
+    if (!b) return '';
+    const label = esc(b.label);
+    const key = esc(b.id);
+    return b.shape === 'round'
+      ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="custom" data-btn="${key}" aria-label="${label}" title="${label}">${ICONS.link}</button>`
+      : `<button type="button" class="pv-pill pv-pill--dark pv-start__go pv-start__custom" data-act="custom" data-btn="${key}"><span>${label}</span><i>${ICONS.arrowRight}</i></button>`;
+  }
+  function barButton(a: BarItem, screen: BarScreen) {
+    if (a.startsWith('btn:')) return customButton(a.slice(4));
     switch (a) {
+      case 'pause':
+        return screen === 'motion' ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>` : '';
+      case 'about':
+        return `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="about">À propos</button>`;
       case 'tour':
         return `<button type="button" class="pv-pill pv-pill--dark pv-start__go" data-act="start">Visite guidée</button>`;
       case 'motion':
@@ -936,11 +987,12 @@ export function createTourUi(o: TourUiOptions) {
           ? ''
           : `<button type="button" class="pv-round pv-round--dark pv-home pv-start__icon" data-act="motion-stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
     }
+    return '';
   }
   function buildBars() {
     const bars = o.design?.().bars;
     if (!bars) return;
-    const key = JSON.stringify(bars);
+    const key = JSON.stringify([bars, o.design?.().buttons]);
     if (key === barsKey) return;
     barsKey = key;
     for (const screen of ['exterior', 'motion'] as BarScreen[]) {
@@ -948,6 +1000,52 @@ export function createTourUi(o: TourUiOptions) {
       const b = bars[screen];
       host.querySelector('.pv-bar__center')!.innerHTML = b.center.map((a) => barButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? barButton(b.corner, screen) : '';
+    }
+    pausedShown = null;
+  }
+  /** Icône des boutons pause / lecture du parcours (état affiché). */
+  let pausedShown: boolean | null = null;
+  function syncPause() {
+    const p = !!o.motion?.paused();
+    if (p === pausedShown) return;
+    pausedShown = p;
+    root.querySelectorAll<HTMLElement>('[data-act="motion-pause"]').forEach((b) => {
+      b.innerHTML = p ? ICONS.play : ICONS.pause;
+      b.setAttribute('aria-label', p ? 'Reprendre le parcours' : 'Mettre le parcours en pause');
+    });
+  }
+  /** Destination d'un bouton créé dans le back-office. */
+  function runTarget(t: ButtonTarget) {
+    const inMotion = !!o.motion?.active();
+    switch (t.kind) {
+      case 'tour':
+        return tour.start(0);
+      case 'work':
+        return tour.start(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
+      case 'sheet':
+        return openSheet(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
+      case 'motion':
+        return inMotion ? undefined : o.motion?.start();
+      case 'pause':
+        return actions['motion-pause']();
+      case 'map':
+        return actions.map();
+      case 'collection':
+        return openCollection(true);
+      case 'about':
+        return openAbout(true);
+      case 'exit':
+        if (inMotion) o.motion?.stop();
+        else if (tour.active) tour.stop();
+        return;
+      case 'url': {
+        const url = safeLink(t.url);
+        if (!url) return;
+        // Back-office (pas d'adresse d'œuvre) : l'aperçu ne quitte pas la page.
+        if (!o.hash) return toast(`Lien : ${url}`);
+        if (t.newTab) window.open(url, '_blank', 'noopener');
+        else window.location.assign(url);
+      }
     }
   }
 
@@ -1132,7 +1230,12 @@ export function createTourUi(o: TourUiOptions) {
     about: () => openAbout(true),
     'about-close': () => openAbout(false),
     'info-open': () => setScreen('info'),
-    'info-close': () => setScreen('auto'),
+    'info-close': () => (sheet !== null ? closeSheet() : setScreen('auto')),
+    'motion-pause': () => {
+      if (!o.motion?.active()) return;
+      o.motion.setPaused(!o.motion.paused());
+      syncPause();
+    },
     'spot-close': () => closeSpotCard(),
     motion: () => o.motion?.start(),
     'motion-stop': () => o.motion?.stop(),
@@ -1173,8 +1276,12 @@ export function createTourUi(o: TourUiOptions) {
   }
 
   root.addEventListener('click', (e) => {
-    const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-    if (act) actions[act]?.();
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+    const act = btn?.dataset.act;
+    if (act === 'custom') {
+      const b = o.design?.().buttons.find((x) => x.id === btn!.dataset.btn);
+      if (b) runTarget(b.target);
+    } else if (act) actions[act]?.();
   });
 
   const onKey = (e: KeyboardEvent) => {
@@ -1184,7 +1291,8 @@ export function createTourUi(o: TourUiOptions) {
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Escape') {
-      if (aboutOpen) openAbout(false);
+      if (sheet !== null) closeSheet();
+      else if (aboutOpen) openAbout(false);
       else if (status.userControl) actions.resume();
       else if (collectionOpen) openCollection(false);
       else if (screen === 'info') setScreen('auto');
@@ -1280,7 +1388,10 @@ export function createTourUi(o: TourUiOptions) {
     update(dt: number) {
       const inMotion = !!o.motion?.active();
       if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();
-      if (inMotion) updateTimeline(dt);
+      if (inMotion) {
+        updateTimeline(dt);
+        syncPause();
+      }
       measureT += dt;
       if (measureT > 0.5) {
         measureT = 0;

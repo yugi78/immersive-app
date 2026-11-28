@@ -29,6 +29,8 @@ interface Phase {
   /** Extrémité de la découpe au départ (entrée : cible d'orbite ; sortie : focus de l'œuvre). */
   cutFrom: Vector3;
   cutTo: Vector3;
+  /** Entrée, sortie : orientation de la caméra au départ. */
+  q0?: Quaternion;
   /** Boucle : distance parcourue sur la courbe (m) et montée en vitesse (0–1). */
   s: number;
   ramp: number;
@@ -49,6 +51,8 @@ export interface TourOptions {
   home: () => { position: Vector3; target: Vector3 };
   /** Cible d'orbite actuelle (point de départ de la découpe à l'entrée). */
   orbitTarget: () => Vector3;
+  /** Entrée, sortie : plage du trajet (0–1) où l'orientation passe du départ à l'arrivée. */
+  turnRange?: (kind: 'enter' | 'exit') => [number, number] | null | undefined;
 }
 
 const v3 = (a: [number, number, number]) => new Vector3(a[0], a[1], a[2]);
@@ -204,7 +208,7 @@ export function createTour(opts: TourOptions) {
   }
 
   /** Va à l'œuvre `i` depuis la position courante. */
-  function goTo(i: number) {
+  function goTo(i: number, fromLook?: Vector3) {
     const list = works();
     if (!list.length) return;
     const target = ((i % list.length) + list.length) % list.length;
@@ -212,13 +216,14 @@ export function createTour(opts: TourOptions) {
     const cfg = opts.config();
     const pos = camera.position.clone();
     const focus = v3(w.focus);
-    const from = phase ? lookTarget.clone() : opts.orbitTarget().clone();
+    const from = phase ? lookTarget.clone() : (fromLook?.clone() ?? opts.orbitTarget().clone());
 
     if (!phase || phase.kind === 'enter') {
-      // Depuis l'orbite (ou une entrée en cours) : découpe active, son extrémité
-      // glisse vers le focus de l'œuvre pendant que la caméra entre.
-      const cutFrom = phase ? cutTarget.clone() : opts.orbitTarget().clone();
+      // Depuis l'orbite, le parcours animé (ou une entrée en cours) : découpe active, son
+      // extrémité glisse vers le focus de l'œuvre pendant que la caméra entre.
+      const cutFrom = phase ? cutTarget.clone() : from.clone();
       phase = makePhase('enter', new Path([pos, workStart(w)]), ms(cfg.durations.enterMs), [from, focus], [cutFrom, focus]);
+      phase.q0 = camera.quaternion.clone();
     } else if (phase.kind === 'exit') {
       return;
     } else {
@@ -254,12 +259,14 @@ export function createTour(opts: TourOptions) {
     const h = opts.home();
     const focus = lookTarget.clone();
     phase = makePhase('exit', new Path([camera.position.clone(), h.position]), ms(opts.config().durations.exitMs), [focus, h.target], [focus, h.target]);
+    phase.q0 = camera.quaternion.clone();
     manualPause = false;
     setUserOrbit(false);
     emit();
   }
 
   const qDesired = new Quaternion();
+  const qTmp = new Quaternion();
   const mLook = new Matrix4();
   const onPath = new Vector3();
   const local = new Vector3();
@@ -354,8 +361,16 @@ export function createTour(opts: TourOptions) {
 
     // Orientation : vise lookTarget, rattrapée en douceur (pas de saut aux points).
     // Transition entre œuvres : pivot direct de l'orientation de départ à celle d'arrivée.
+    // Entrée, sortie : de l'orientation de départ vers la cible, sur la plage réglée.
     if (phase?.turn) qDesired.slerpQuaternions(phase.turn.from, phase.turn.to, easeInOut(Math.min(phase.elapsed / phase.duration, 1)));
-    else {
+    else if (phase?.q0 && (phase.kind === 'enter' || phase.kind === 'exit')) {
+      const e = easeInOut(Math.min(phase.elapsed / phase.duration, 1));
+      const [a, b] = opts.turnRange?.(phase.kind) ?? [0, 1];
+      const r = MathUtils.smoothstep(e, a, Math.max(b, a + 1e-3));
+      mLook.lookAt(camera.position, phase.lookTo, UP);
+      qDesired.copy(phase.q0).slerp(qTmp.setFromRotationMatrix(mLook), r);
+      lookTarget.lerpVectors(phase.lookFrom, phase.lookTo, r);
+    } else {
       mLook.lookAt(camera.position, lookTarget, UP);
       qDesired.setFromRotationMatrix(mLook);
     }
@@ -393,9 +408,10 @@ export function createTour(opts: TourOptions) {
       const p = phase.kind === 'loop' && pts.length > 1 ? v3(pts[Math.floor(pts.length / 2)]) : workStart(w);
       return { position: p, target: v3(w.focus) };
     },
-    start(i = 0) {
+    /** Démarre sur l'œuvre `i` ; `fromLook` : point regardé au départ (sinon la cible d'orbite). */
+    start(i = 0, fromLook?: Vector3) {
       manualPause = false;
-      goTo(i);
+      goTo(i, fromLook);
     },
     goTo,
     jumpTo,

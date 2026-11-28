@@ -233,6 +233,21 @@ const passage = (v: unknown, n: string) => {
     cutFade: fades(q.cutFade, `${n}.cutFade`),
   };
 };
+/** Plage [début, fin] (0–1), remise dans l'ordre. */
+const range = (r: unknown, m: string): [number, number] => {
+  if (!Array.isArray(r) || r.length !== 2) throw new Error(`${m} doit être [début, fin]`);
+  const a = Math.min(Math.max(num(r[0], `${m}[0]`), 0), 1);
+  const b = Math.min(Math.max(num(r[1], `${m}[1]`), 0), 1);
+  return [Math.min(a, b), Math.max(a, b)];
+};
+/** Plages par forme de découpe (id → [début, fin]). */
+const ranges = (v: unknown, m: string) => {
+  if (v == null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${m} doit être un objet`);
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > 32) throw new Error(`${m} : 32 formes au plus`);
+  return Object.fromEntries(entries.map(([k, r]) => [str(k, `${m} (clé)`, /^[\w-]{1,40}$/), range(r, `${m}.${k}`)]));
+};
 OBJECT_KEYS.scenario = {
   intro: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
@@ -278,26 +293,7 @@ OBJECT_KEYS.scenario = {
       })(),
       transition: (() => {
         const t = (q.transition ?? {}) as Record<string, unknown>;
-        const ranges = (v: unknown, m: string) => {
-          if (v == null) return {};
-          if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${m} doit être un objet`);
-          const entries = Object.entries(v as Record<string, unknown>);
-          if (entries.length > 32) throw new Error(`${m} : 32 formes au plus`);
-          return Object.fromEntries(
-            entries.map(([k, r]) => {
-              str(k, `${m} (clé)`, /^[\w-]{1,40}$/);
-              if (!Array.isArray(r) || r.length !== 2) throw new Error(`${m}.${k} doit être [début, fin]`);
-              const a = Math.min(Math.max(num(r[0], `${m}.${k}[0]`), 0), 1);
-              const b = Math.min(Math.max(num(r[1], `${m}.${k}[1]`), 0), 1);
-              return [k, [Math.min(a, b), Math.max(a, b)]];
-            }),
-          );
-        };
-        return {
-          durationMs: positive(t.durationMs ?? 3000, `${n}.transition.durationMs`),
-          outRange: ranges(t.outRange, `${n}.transition.outRange`),
-          inRange: ranges(t.inRange, `${n}.transition.inRange`),
-        };
+        return { durationMs: positive(t.durationMs ?? 3000, `${n}.transition.durationMs`) };
       })(),
     };
   },
@@ -331,23 +327,20 @@ OBJECT_KEYS.scenario = {
       workCut: cutIds(q.workCut, `${n}.workCut`),
       transitCut: cutIds(q.transitCut, `${n}.transitCut`),
       transitFade: fades(q.transitFade, `${n}.transitFade`),
-      edgeRange: (() => {
-        const v = q.edgeRange;
-        if (v == null) return {};
-        if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${n}.edgeRange doit être un objet`);
-        const entries = Object.entries(v as Record<string, unknown>);
-        if (entries.length > 16) throw new Error(`${n}.edgeRange : 16 formes au plus`);
-        return Object.fromEntries(
-          entries.map(([k, r]) => {
-            str(k, `${n}.edgeRange (clé)`, /^[\w-]{1,40}$/);
-            if (!Array.isArray(r) || r.length !== 2) throw new Error(`${n}.edgeRange.${k} doit être [début, fin]`);
-            const a = Math.min(Math.max(num(r[0], `${n}.edgeRange.${k}[0]`), 0), 1);
-            const b = Math.min(Math.max(num(r[1], `${n}.edgeRange.${k}[1]`), 0), 1);
-            return [k, [Math.min(a, b), Math.max(a, b)]];
-          }),
-        );
-      })(),
     };
+  },
+  transitions: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const IDS = ['orbit>tour', 'tour>orbit', 'orbit>motion', 'motion>orbit', 'motion>tour'];
+    for (const k of Object.keys(q)) if (!IDS.includes(k)) throw new Error(`${n} : transition inconnue ${k}`);
+    return Object.fromEntries(
+      IDS.map((id) => {
+        const t = (q[id] ?? {}) as Record<string, unknown>;
+        const m = `${n}.${id}`;
+        const turn = t.turn == null ? [0, 1] : range(t.turn, `${m}.turn`);
+        return [id, { outRange: ranges(t.outRange, `${m}.outRange`), inRange: ranges(t.inRange, `${m}.inRange`), turn }];
+      }),
+    );
   },
   passages: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
@@ -447,7 +440,7 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit)$/;
+    const ACT = /^(tour|motion|map|collection|exit|pause|about|btn:[\w-]{1,40})$/;
     const bar = (x: unknown, m: string) => {
       const b = (x ?? {}) as Record<string, unknown>;
       if (!Array.isArray(b.center) || b.center.length > 8) throw new Error(`${m}.center : 8 boutons au plus`);
@@ -458,6 +451,22 @@ OBJECT_KEYS.design = {
     };
     return { exterior: bar(q.exterior, `${n}.exterior`), motion: bar(q.motion, `${n}.motion`) };
   },
+  buttons: (v, n) =>
+    idList(v, n, 32, (q, p) => {
+      const t = (q.target ?? {}) as Record<string, unknown>;
+      const kind = str(t.kind, `${p}.target.kind`, /^(tour|motion|map|collection|exit|about|pause|work|sheet|url)$/);
+      const url = t.url == null || t.url === '' ? '' : str(t.url, `${p}.target.url`, /^(https?:\/\/|mailto:|tel:|\/)[^\s"'<>]{0,500}$/i);
+      return {
+        label: str(q.label ?? '', `${p}.label`),
+        shape: str(q.shape ?? 'pill', `${p}.shape`, /^(pill|round)$/),
+        target: {
+          kind,
+          ...(t.work != null ? { work: Math.max(0, Math.floor(num(t.work, `${p}.target.work`))) } : {}),
+          ...(url ? { url } : {}),
+          ...(t.newTab != null ? { newTab: bool(t.newTab, `${p}.target.newTab`) } : {}),
+        },
+      };
+    }),
   elements: (v, n) =>
     idMap(v, n, 64, (q, p) => {
       const off = (x: unknown, m: string): [number, number] | undefined => {

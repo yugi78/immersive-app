@@ -180,13 +180,8 @@ export interface MotionMode {
   repeat: boolean;
   /** Un geste du visiteur permet de regarder autour (le parcours s'arrête puis reprend). */
   interruptible: boolean;
-  /**
-   * Transition depuis la vue extérieure jusqu'au premier plan (et retour, à la sortie) :
-   * durée ; plage du trajet [début, fin] (0–1) sur laquelle chaque découpe de la vue
-   * extérieure s'efface (`outRange`) et chaque découpe des plans apparaît (`inRange`).
-   * À la sortie, les mêmes plages sont parcourues dans l'autre sens.
-   */
-  transition: { durationMs: number; outRange: Record<string, [number, number]>; inRange: Record<string, [number, number]> };
+  /** Transitions vers le parcours et depuis lui (vue extérieure) : durée. Découpes et regard : `ScenarioConfig.transitions`. */
+  transition: { durationMs: number };
   /** Regard libre (geste) : reprise automatique du parcours après ce délai sans geste (ms). */
   resumeMs: number;
   /** Timeline du parcours (barre au-dessus des boutons), avec ses pastilles. */
@@ -275,12 +270,22 @@ export interface TourMode {
   /** Découpe entre deux œuvres, et fondu de chaque forme (part du trajet). */
   transitCut: string[];
   transitFade: Record<string, number>;
-  /**
-   * Entrée et sortie de la visite : chaque découpe de la caméra de départ s'efface entre
-   * deux points du trajet d'entrée [début, fin] (0–1) ; à la sortie, elle réapparaît
-   * entre les mêmes points, dans l'autre sens.
-   */
-  edgeRange: Record<string, [number, number]>;
+}
+
+/** Transition d'un mode à un autre (origine>arrivée). */
+export type TransitionId = 'orbit>tour' | 'tour>orbit' | 'orbit>motion' | 'motion>orbit' | 'motion>tour';
+/**
+ * Réglage d'une transition, en part du trajet (0 : départ, 1 : arrivée) :
+ * - chaque découpe du mode d'origine s'efface sur sa plage (`outRange`) ;
+ * - chaque découpe du mode d'arrivée apparaît sur la sienne (`inRange`) ;
+ * - l'orientation de la caméra passe de celle du départ à celle de l'arrivée sur `turn`
+ *   (avant : elle garde son orientation de départ ; après : elle vise l'arrivée).
+ * Les découpes possibles dépendent des deux modes (celles de l'origine et de l'arrivée).
+ */
+export interface ModeTransition {
+  outRange: Record<string, [number, number]>;
+  inRange: Record<string, [number, number]>;
+  turn: [number, number];
 }
 
 export interface ScenarioConfig {
@@ -293,6 +298,8 @@ export interface ScenarioConfig {
   tour: TourMode;
   motion: MotionMode;
   passages: Record<PassageId, Passage>;
+  /** Transitions entre modes : découpes (selon l'origine et l'arrivée) et orientation. */
+  transitions: Record<TransitionId, ModeTransition>;
   /** Raccords de l'accueil (intro → boucle → premier mode), et fondu de chaque forme. */
   blend: { durationMs: number; cut: string[]; cutFade: Record<string, number> };
 }

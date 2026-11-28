@@ -6,7 +6,7 @@ import { isFull, LOCAL } from './backend';
 import { bridge, useDevice, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 import { UiGizmo } from './UiGizmo';
-import { UI_ELEMENTS } from '../viewer/config/design';
+import { uiElements, type DesignConfig } from '../viewer/config/design';
 import { Icon } from './icons';
 import { StructurePanel } from './StructurePanel';
 import { AddressesDialog } from './Addresses';
@@ -316,8 +316,9 @@ function UiSelectLayer() {
   const dispatch = usePuck((s) => s.dispatch);
   const ui = usePuck((s) => s.appState.ui);
   const works = usePuck((s) => (s.appState.data.root?.props as { tourWorks?: unknown[] } | undefined)?.tourWorks);
-  const latest = useRef({ ui, works });
-  latest.current = { ui, works };
+  const design = usePuck((s) => (s.appState.data.root?.props as { design?: DesignConfig } | undefined)?.design);
+  const latest = useRef({ ui, works, design });
+  latest.current = { ui, works, design };
   const on = useUiSelectMode();
   const selected = useUiSelected();
   useEffect(() => {
@@ -341,7 +342,7 @@ function UiSelectLayer() {
       e.stopPropagation();
       if (e.type !== 'click') return;
       const id = t.dataset.ui ?? '';
-      const def = UI_ELEMENTS.find((x) => x.id === id);
+      const def = uiElements(latest.current.design).find((x) => x.id === id);
       const viewer = bridge.viewer;
       if (!def || !viewer) return;
       // Écran : celui qu'affiche l'aperçu s'il contient l'élément (rien n'est relancé).
