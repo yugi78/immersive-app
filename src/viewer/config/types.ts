@@ -180,6 +180,13 @@ export interface MotionMode {
   repeat: boolean;
   /** Un geste du visiteur rend la main (vue extérieure, sur place). */
   interruptible: boolean;
+  /**
+   * Transition depuis la vue extérieure jusqu'au premier plan (et retour, à la sortie) :
+   * durée ; plage du trajet [début, fin] (0–1) sur laquelle chaque découpe de la vue
+   * extérieure s'efface (`outRange`) et chaque découpe des plans apparaît (`inRange`).
+   * À la sortie, les mêmes plages sont parcourues dans l'autre sens.
+   */
+  transition: { durationMs: number; outRange: Record<string, [number, number]>; inRange: Record<string, [number, number]> };
 }
 
 /**

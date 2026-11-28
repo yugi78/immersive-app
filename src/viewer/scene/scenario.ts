@@ -22,7 +22,15 @@ import type { SceneReference } from './reference';
 
 export type ScenarioState = 'intro' | 'blend' | 'loop' | 'motion' | 'passage' | 'control' | 'paused';
 /** Partie de l'expérience en cours (découpe, back-office). */
-export type ScenarioPart = 'intro' | 'loop' | 'motion' | 'orbit' | 'tour' | PassageId | 'blend';
+export type ScenarioPart = 'intro' | 'loop' | 'motion' | 'motion>in' | 'motion>out' | 'orbit' | 'tour' | PassageId | 'blend';
+/** Transition du parcours animé : découpes sortantes et entrantes, avancement (0 : extérieur, 1 : plan). */
+export interface CutMix {
+  out: string[];
+  in: string[];
+  along: number;
+  outRange: Record<string, [number, number]>;
+  inRange: Record<string, [number, number]>;
+}
 /** Suite de plans : boucle d'attente ou parcours animé. */
 export type SequenceKind = 'loop' | 'motion';
 
@@ -169,11 +177,11 @@ export function createScenario(o: Options) {
   // ---- Raccords et trajets ------------------------------------------------------------
 
   /** Raccord doux de la pose courante vers une pose (position + point regardé). */
-  function blendTo(to: { position: Vector3; target: Vector3 }, then: () => void) {
+  function blendTo(to: { position: Vector3; target: Vector3 }, then: () => void, opts: { durationMs?: number; part?: ScenarioPart } = {}) {
     const fromQ = camera.quaternion.clone();
     const toQ = lookQuat(to.position, to.target, camera.up);
     const near = camera.position.distanceTo(to.position) < 0.05 && fromQ.angleTo(toQ) < 0.01;
-    const duration = near ? 0 : Math.max(cfg().blend.durationMs, 0) / 1000;
+    const duration = near ? 0 : Math.max(opts.durationMs ?? cfg().blend.durationMs, 0) / 1000;
     controls.enabled = false;
     controls.autoRotate = false;
     if (duration === 0) {
@@ -186,7 +194,7 @@ export function createScenario(o: Options) {
     const fromTgt = camera.position.clone().add(camera.getWorldDirection(new Vector3()).multiplyScalar(camera.position.distanceTo(to.target)));
     blend = { fromPos: camera.position.clone(), toPos: to.position.clone(), fromQ, toQ, fromTgt, toTgt: to.target.clone(), time: 0, duration, then };
     state = 'blend';
-    part = 'blend';
+    part = opts.part ?? 'blend';
   }
 
   /**
@@ -254,7 +262,7 @@ export function createScenario(o: Options) {
    * (la caméra saute à son premier point) ou raccord doux, selon le plan ; `blendIn` :
    * raccord doux pour le premier plan joué quoi qu'il arrive (arrivée depuis l'accueil).
    */
-  function playSequence(kind: SequenceKind, shots: Shot[], from: number, repeat: boolean, onEnd: () => void, blendIn = false) {
+  function playSequence(kind: SequenceKind, shots: Shot[], from: number, repeat: boolean, onEnd: () => void, blendIn: boolean | { durationMs: number; part: ScenarioPart } = false) {
     stopMotion();
     clearIdle();
     seqKind = kind;
@@ -274,13 +282,26 @@ export function createScenario(o: Options) {
         camera.lookAt(lookTarget);
       };
       const pose = shotPose(shot)!;
-      if ((first && blendIn) || shot.enter === 'blend') blendTo(pose, begin);
+      if (first && typeof blendIn === 'object') {
+        enteringShot = shot;
+        blendTo(pose, begin, blendIn);
+      } else if ((first && blendIn) || shot.enter === 'blend') blendTo(pose, begin);
       else begin();
     };
     nextShot = (index) => run(index, false);
     run(Math.min(Math.max(from, 0), shots.length - 1), true);
   }
   let nextShot: (index: number) => void = () => {};
+  /** Plan visé par la transition d'entrée, ou quitté par celle de sortie (découpes entrantes). */
+  let enteringShot: Shot | null = null;
+
+  /** Transition de sortie du parcours : vers la vue de départ, découpes en sens inverse. */
+  function motionOut() {
+    const shot = seq?.shots[seq.index] ?? enteringShot;
+    stopMotion();
+    enteringShot = shot;
+    blendTo(orbitPose(), () => enterOrbit(reference.focus), { durationMs: cfg().motion.transition.durationMs, part: 'motion>out' });
+  }
 
   /** Parcours animé : depuis la vue extérieure (bouton) ou comme premier mode. */
   function enterMotion(from = 0) {
@@ -288,12 +309,11 @@ export function createScenario(o: Options) {
     if (o.tour.active) o.tour.cancel();
     loopFromIdle = false;
     const m = cfg().motion;
-    playSequence('motion', motionShots(), from, m.repeat, () => blendTo(orbitPose(), () => enterOrbit(reference.focus)));
+    playSequence('motion', motionShots(), from, m.repeat, motionOut, { durationMs: m.transition.durationMs, part: 'motion>in' });
   }
-  /** Fin du parcours animé (bouton « Quitter ») : retour à la vue de départ. */
+  /** Fin du parcours animé (bouton « Quitter ») : transition de sortie vers la vue de départ. */
   function leaveMotion() {
-    stopMotion();
-    blendTo(orbitPose(), () => enterOrbit(reference.focus));
+    motionOut();
   }
 
   /** Premier mode après l'accueil. `onSpot` : la vue extérieure démarre là où est la caméra. */
@@ -456,6 +476,7 @@ export function createScenario(o: Options) {
         if (index + 1 < shots.length) nextShot(index + 1);
         else if (repeat) nextShot(0);
         else {
+          enteringShot = shots[index];
           seq = null;
           onEnd();
         }
@@ -480,9 +501,20 @@ export function createScenario(o: Options) {
   }
 
   /** Découpe de la partie en cours (formes) et, pour un raccord ou un trajet de passage, son avancement (fondu). */
-  function cutNow(): { ids: string[]; progress: number | null; fades?: Record<string, number> } {
+  function cutNow(): { ids: string[]; progress: number | null; fades?: Record<string, number>; mix?: CutMix } {
     const c = cfg();
     switch (part) {
+      case 'motion>in':
+      case 'motion>out': {
+        const k = blend && blend.duration > 0 ? Math.min(blend.time / blend.duration, 1) : 1;
+        const e = easeInOut(k);
+        const t = c.motion.transition;
+        return {
+          ids: [],
+          progress: null,
+          mix: { out: c.orbit.cut, in: enteringShot?.cut ?? [], along: part === 'motion>in' ? e : 1 - e, outRange: t.outRange, inRange: t.inRange },
+        };
+      }
       case 'intro':
         return { ids: c.intro.cut, progress: null };
       case 'loop':
@@ -518,7 +550,7 @@ export function createScenario(o: Options) {
     },
     /** Parcours animé en cours (plans ou raccord entre deux plans). */
     get inMotion() {
-      return seqKind === 'motion';
+      return seqKind === 'motion' || part === 'motion>in';
     },
     enterMotion,
     leaveMotion,
@@ -567,9 +599,10 @@ export function createScenario(o: Options) {
     playMotion(from = 0) {
       previewing = true;
       if (o.tour.active) o.tour.cancel();
-      const shots = motionShots();
-      if (!shots.length) return;
-      playSequence('motion', shots, from, cfg().motion.repeat, () => blendTo(orbitPose(), () => enterOrbit(reference.focus)));
+      if (!motionShots().length) return;
+      // Depuis le premier plan : comme le visiteur (transition depuis la vue actuelle).
+      if (from === 0) return enterMotion(0);
+      playSequence('motion', motionShots(), from, cfg().motion.repeat, motionOut);
     },
     /** Joue un passage (aperçu) : depuis la vue de départ, ou depuis la première œuvre. */
     playPassage(id: PassageId) {

@@ -1,6 +1,6 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, MODES, modeLabel, PASSAGES } from '../viewer/config/scenario';
+import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_IN_RANGE, DEFAULT_OUT_RANGE, MODES, modeLabel, PASSAGES } from '../viewer/config/scenario';
 import type { CutPreset, ModeId, Passage, PassageId, ScenarioConfig, Vec3 } from '../viewer/config/types';
 import { playableShots } from '../viewer/config/motion';
 import { ShotList } from './shotFields';
@@ -143,14 +143,30 @@ function FadeRows({ ids, fades, presets, onFades, readOnly }: { ids: string[]; f
  * trajet d'entrée (début → fin, en %) sur laquelle elle s'efface. À la sortie, elle
  * réapparaît sur la même plage, dans l'autre sens. Curseur à deux poignées.
  */
-function RangeRows({ ids, ranges, presets, onRanges, readOnly }: { ids: string[]; ranges: Record<string, [number, number]>; presets: CutPreset[]; onRanges: (r: Record<string, [number, number]>) => void; readOnly?: boolean }) {
+function RangeRows({
+  ids,
+  ranges,
+  presets,
+  onRanges,
+  readOnly,
+  verb = 's’efface de',
+  fallback = DEFAULT_EDGE_RANGE,
+}: {
+  ids: string[];
+  ranges: Record<string, [number, number]>;
+  presets: CutPreset[];
+  onRanges: (r: Record<string, [number, number]>) => void;
+  readOnly?: boolean;
+  verb?: string;
+  fallback?: [number, number];
+}) {
   const shown = ids.map((id) => presets.find((p) => p.id === id)).filter((p): p is CutPreset => !!p);
   if (!shown.length) return null;
   const pct = (x: number) => Math.round(x * 100);
   return (
     <div className="bo-fades">
       {shown.map((p) => {
-        const [a, b] = ranges[p.id] ?? DEFAULT_EDGE_RANGE;
+        const [a, b] = ranges[p.id] ?? fallback;
         const set = (na: number, nb: number) => {
           const lo = Math.min(Math.max(na, 0), 100);
           const hi = Math.min(Math.max(nb, 0), 100);
@@ -176,7 +192,7 @@ function RangeRows({ ids, ranges, presets, onRanges, readOnly }: { ids: string[]
             <div className="bo-fades__row">
               <span className={`bo-cutdot bo-cutdot--${p.kind}`} aria-hidden="true" />
               <span className="bo-fades__name">{p.name}</span>
-              <span className="bo-fades__hint">s’efface de</span>
+              <span className="bo-fades__hint">{verb}</span>
               {num(a, (n) => set(n, pct(b)), `${p.name} : début de l’effacement (% du trajet)`)}
               <span className="bo-fades__unit">à</span>
               {num(b, (n) => set(pct(a), n), `${p.name} : fin de l’effacement (% du trajet)`)}
@@ -335,6 +351,8 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
   const m = s.motion;
   const motionShots = playableShots(m.shots);
+  /** Découpes utilisées par les plans du parcours (apparition pendant la transition). */
+  const shotCuts = [...new Set(m.shots.flatMap((x) => x.cut))];
   const cutOfShot = (label: string) => (shot: { cut: string[] }, set: (cut: string[]) => void) => (
     <CutPicker label={label} value={shot.cut} presets={presets} readOnly={readOnly} onChange={set} />
   );
@@ -515,6 +533,26 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             l’autre, la caméra coupe (cut) ou fait un raccord doux. Le visiteur le lance avec le bouton « Parcours animé » de la vue extérieure.
           </p>
           <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
+          <div className="bo-cutpick">
+            <span>Transition d’entrée et de sortie</span>
+            <small className="bo-scn__hint">
+              Depuis la vue extérieure jusqu’au premier plan (0 % : vue extérieure, 100 % : premier plan). À la sortie (bouton « Quitter », fin du parcours), la
+              caméra revient sur la vue de départ et les mêmes plages sont parcourues dans l’autre sens.
+            </small>
+            <Slider label="Durée" min={0.5} max={15} step={0.1} unit="s" value={sec(m.transition.durationMs)} readOnly={readOnly} onChange={(v) => patch('motion', { transition: { ...m.transition, durationMs: ms(v) } })} />
+            <b className="bo-fades__from">Découpes de la vue extérieure</b>
+            {o.cut.length ? (
+              <RangeRows ids={o.cut} ranges={m.transition.outRange} fallback={DEFAULT_OUT_RANGE} presets={presets} readOnly={readOnly} onRanges={(outRange) => patch('motion', { transition: { ...m.transition, outRange } })} />
+            ) : (
+              <small className="bo-scn__hint">La vue extérieure n’a pas de découpe.</small>
+            )}
+            <b className="bo-fades__from">Découpes des plans</b>
+            {shotCuts.length ? (
+              <RangeRows ids={shotCuts} ranges={m.transition.inRange} fallback={DEFAULT_IN_RANGE} verb="apparaît de" presets={presets} readOnly={readOnly} onRanges={(inRange) => patch('motion', { transition: { ...m.transition, inRange } })} />
+            ) : (
+              <small className="bo-scn__hint">Aucun plan n’a de découpe.</small>
+            )}
+          </div>
           <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
           <Switch label="Un geste rend la main" hint="Le visiteur passe en vue extérieure, sur place" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
         </Card>

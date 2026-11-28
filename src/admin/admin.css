@@ -2264,3 +2264,41 @@ select.bo-input {
   color: var(--bo-accent-ink);
   font-weight: 600;
 }
+
+/* ---- Ordre des plans ---- */
+.bo-shot__grip {
+  flex: none;
+  margin-left: 4px;
+}
+.bo-shot__order {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  margin-right: 2px;
+}
+.bo-shot__order button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--bo-muted);
+  cursor: pointer;
+}
+.bo-shot__order button:hover:not(:disabled) {
+  background: var(--bo-soft);
+  color: var(--bo-accent-ink);
+}
+.bo-shot__order button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.bo-shot.is-drag {
+  opacity: 0.45;
+}
+.bo-shot.is-drop {
+  box-shadow: 0 -3px 0 var(--bo-accent);
+}

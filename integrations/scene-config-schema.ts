@@ -261,6 +261,29 @@ OBJECT_KEYS.scenario = {
       shots: shots(q.shots ?? [], `${n}.shots`),
       repeat: bool(q.repeat ?? true, `${n}.repeat`),
       interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
+      transition: (() => {
+        const t = (q.transition ?? {}) as Record<string, unknown>;
+        const ranges = (v: unknown, m: string) => {
+          if (v == null) return {};
+          if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${m} doit être un objet`);
+          const entries = Object.entries(v as Record<string, unknown>);
+          if (entries.length > 32) throw new Error(`${m} : 32 formes au plus`);
+          return Object.fromEntries(
+            entries.map(([k, r]) => {
+              str(k, `${m} (clé)`, /^[\w-]{1,40}$/);
+              if (!Array.isArray(r) || r.length !== 2) throw new Error(`${m}.${k} doit être [début, fin]`);
+              const a = Math.min(Math.max(num(r[0], `${m}.${k}[0]`), 0), 1);
+              const b = Math.min(Math.max(num(r[1], `${m}.${k}[1]`), 0), 1);
+              return [k, [Math.min(a, b), Math.max(a, b)]];
+            }),
+          );
+        };
+        return {
+          durationMs: positive(t.durationMs ?? 3000, `${n}.transition.durationMs`),
+          outRange: ranges(t.outRange, `${n}.transition.outRange`),
+          inRange: ranges(t.inRange, `${n}.transition.inRange`),
+        };
+      })(),
     };
   },
   firstMode: (v, n) => str(v, n, /^(orbit|tour|motion)$/),

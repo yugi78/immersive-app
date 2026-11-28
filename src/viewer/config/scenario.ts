@@ -22,6 +22,9 @@ export const newPassage = (): Passage => ({ kind: 'direct', durationMs: 4000, wa
 export const DEFAULT_FADE = 0.2;
 /** Entrée / sortie de la visite : la découpe s'efface entre ces points du trajet d'entrée. */
 export const DEFAULT_EDGE_RANGE: [number, number] = [0.96, 1];
+/** Transition vers le parcours animé : la découpe sortante s'efface sur la 1re moitié, l'entrante apparaît sur la 2de. */
+export const DEFAULT_OUT_RANGE: [number, number] = [0, 0.5];
+export const DEFAULT_IN_RANGE: [number, number] = [0.5, 1];
 
 export function defaultScenario(): ScenarioConfig {
   return {
@@ -51,7 +54,7 @@ export function defaultScenario(): ScenarioConfig {
       cut: [],
     },
     tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {}, edgeRange: {} },
-    motion: { enabled: false, shots: [], repeat: true, interruptible: true },
+    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000, outRange: {}, inRange: {} } },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     blend: { durationMs: 2500, cut: [], cutFade: {} },
   };
@@ -231,7 +234,12 @@ function normalizeBase(raw: Legacy): ScenarioConfig {
       firstMode: c.firstMode ?? 'orbit',
       orbit: { ...d.orbit, ...c.orbit, start: { ...d.orbit.start, ...c.orbit.start }, idle: { ...d.orbit.idle, ...c.orbit.idle } },
       tour: { ...d.tour, ...c.tour },
-      motion: { ...d.motion, ...c.motion, shots: (c.motion?.shots ?? []).map(normalizeShot) },
+      motion: {
+        ...d.motion,
+        ...c.motion,
+        shots: (c.motion?.shots ?? []).map(normalizeShot),
+        transition: { ...d.motion.transition, ...c.motion?.transition },
+      },
       passages: { 'orbit>tour': { ...newPassage(), ...c.passages['orbit>tour'] }, 'tour>orbit': { ...newPassage(), ...c.passages['tour>orbit'] } },
       blend: { ...d.blend, ...c.blend },
     };

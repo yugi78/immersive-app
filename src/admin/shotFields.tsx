@@ -230,6 +230,13 @@ function ShotCard(p: {
   onPlay: () => void;
   renderCut: (shot: Shot, set: (cut: string[]) => void) => ReactNode;
   readOnly?: boolean;
+  /** Glisser-déposer : plan déplacé, survol. */
+  dragging: boolean;
+  dropTarget: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDragOver: () => void;
+  onDrop: () => void;
 }) {
   const { shot } = p;
   const [open, setOpen] = useState(false);
@@ -239,8 +246,30 @@ function ShotCard(p: {
   const speed = length > 0 ? length / (shot.durationMs / 1000) : 0;
   const isPlaying = p.playing?.id === shot.id;
   return (
-    <section className={`bo-scn bo-step bo-shot${open ? ' is-open' : ''}${isPlaying ? ' is-playing' : ''}`}>
+    <section
+      className={`bo-scn bo-step bo-shot${open ? ' is-open' : ''}${isPlaying ? ' is-playing' : ''}${p.dragging ? ' is-drag' : ''}${p.dropTarget ? ' is-drop' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        p.onDragOver();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        p.onDrop();
+      }}
+    >
       <header className="bo-scn__head bo-step__head">
+        <span
+          className="bo-grip bo-shot__grip"
+          draggable={!p.readOnly}
+          title="Glisser pour changer l’ordre des plans"
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move';
+            p.onDragStart();
+          }}
+          onDragEnd={p.onDragEnd}
+        >
+          <Icon.grip size={16} />
+        </span>
         <button type="button" className="bo-step__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="bo-num bo-num--loop">{p.index + 1}</span>
           <span className="bo-step__title">
@@ -251,8 +280,13 @@ function ShotCard(p: {
             </small>
           </span>
         </button>
-        <span className="bo-step__chev" aria-hidden="true">
-          {open ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
+        <span className="bo-shot__order">
+          <button type="button" title="Monter (plan précédent)" aria-label="Monter" disabled={p.readOnly || p.index === 0} onClick={() => p.onMove(p.index - 1)}>
+            <Icon.chevronUp size={14} />
+          </button>
+          <button type="button" title="Descendre (plan suivant)" aria-label="Descendre" disabled={p.readOnly || p.index === p.count - 1} onClick={() => p.onMove(p.index + 1)}>
+            <Icon.chevronDown size={14} />
+          </button>
         </span>
         {isPlaying && <i className="bo-shot__progress" style={{ width: `${p.playing!.progress * 100}%` }} aria-hidden="true" />}
       </header>
@@ -309,8 +343,6 @@ function ShotCard(p: {
             <Button icon={<Icon.play size={15} />} disabled={shot.points.length < 2} onClick={p.onPlay}>
               Jouer depuis ce plan
             </Button>
-            <Button variant="ghost" icon={<Icon.chevronUp size={15} />} title="Monter" disabled={p.readOnly || p.index === 0} onClick={() => p.onMove(p.index - 1)} />
-            <Button variant="ghost" icon={<Icon.chevronDown size={15} />} title="Descendre" disabled={p.readOnly || p.index === p.count - 1} onClick={() => p.onMove(p.index + 1)} />
             <Button variant="ghost" icon={<Icon.copy size={15} />} title="Dupliquer ce plan" disabled={p.readOnly} onClick={p.onDuplicate} />
             <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce plan" disabled={p.readOnly} onClick={p.onDelete} />
           </div>
@@ -331,6 +363,15 @@ export function ShotList(p: {
   const viewer = useViewer();
   const playing = usePlaying(p.kind);
   const { shots } = p;
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const moveShot = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= shots.length) return;
+    const next = [...shots];
+    const [x] = next.splice(from, 1);
+    next.splice(to, 0, x);
+    p.onChange(next);
+  };
   const total = shots.reduce((a, s) => a + (s.points.length >= 2 ? s.durationMs : 0), 0);
   const play = (from: number) => (p.kind === 'loop' ? viewer?.scenario.playLoop(from) : viewer?.scenario.playMotion(from));
   return (
@@ -354,11 +395,19 @@ export function ShotList(p: {
           readOnly={p.readOnly}
           renderCut={p.renderCut}
           onChange={(next) => p.onChange(shots.map((x, j) => (j === i ? next : x)))}
-          onMove={(to) => {
-            const next = [...shots];
-            const [x] = next.splice(i, 1);
-            next.splice(to, 0, x);
-            p.onChange(next);
+          onMove={(to) => moveShot(i, to)}
+          dragging={drag === i}
+          dropTarget={drag !== null && over === i && drag !== i}
+          onDragStart={() => setDrag(i)}
+          onDragEnd={() => {
+            setDrag(null);
+            setOver(null);
+          }}
+          onDragOver={() => setOver(i)}
+          onDrop={() => {
+            if (drag !== null) moveShot(drag, i);
+            setDrag(null);
+            setOver(null);
           }}
           onDuplicate={() => p.onChange([...shots.slice(0, i + 1), { ...structuredClone(s), id: newShotId(), name: `${s.name} (copie)` }, ...shots.slice(i + 1)])}
           onDelete={() => p.onChange(shots.filter((_, j) => j !== i))}

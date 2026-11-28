@@ -12,7 +12,7 @@ import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
 import { createScenario, homePose } from './scene/scenario';
 import { playableShots } from './config/motion';
-import { DEFAULT_EDGE_RANGE, DEFAULT_FADE } from './config/scenario';
+import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_IN_RANGE, DEFAULT_OUT_RANGE } from './config/scenario';
 import { easeInOut } from './tour/path';
 import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
 import { createCamera, createOrbit } from './scene/orbit';
@@ -594,9 +594,36 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     } else {
       // Partie du scénario en cours ; raccords et passages : fondu propre à chaque forme.
       const c = scenario.cutNow();
-      moment = pick(c.ids, scenario.driving ? scenario.lookTarget : orbit.controls.target, (x) =>
-        c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE),
-      );
+      const target = scenario.driving ? scenario.lookTarget : orbit.controls.target;
+      if (c.mix) {
+        // Transition du parcours animé : les découpes de la vue extérieure s'effacent, celles
+        // du plan apparaissent, chacune sur sa plage du trajet. Par type de forme, la sortante
+        // garde la place tant qu'elle est visible ; une forme présente des deux côtés reste.
+        const m = c.mix;
+        const both = (id: string) => m.out.includes(id) && m.in.includes(id);
+        const ss = (a: number, b: number) => MathUtils.smoothstep(m.along, a, Math.max(b, a + 1e-3));
+        const outs = pick(m.out, target, (x) => {
+          if (both(x.id)) return 1;
+          const [a, b] = m.outRange[x.id] ?? DEFAULT_OUT_RANGE;
+          return 1 - ss(a, b);
+        });
+        const ins = pick(m.in, target, (x) => {
+          if (both(x.id)) return 1;
+          const [a, b] = m.inRange[x.id] ?? DEFAULT_IN_RANGE;
+          return ss(a, b);
+        });
+        const cylOut = !!outs.cyl && outs.cylScale > 0.001;
+        const sphOut = !!outs.sph && outs.sphScale > 0.001;
+        moment = {
+          target,
+          cyl: cylOut ? outs.cyl : ins.cyl,
+          cylScale: cylOut ? outs.cylScale : ins.cylScale,
+          sph: sphOut ? outs.sph : ins.sph,
+          sphScale: sphOut ? outs.sphScale : ins.sphScale,
+        };
+      } else {
+        moment = pick(c.ids, target, (x) => (c.progress === null ? 1 : transitCurve(c.progress, c.fades?.[x.id] ?? DEFAULT_FADE)));
+      }
     }
     cutaway.update(camera.position, moment.target, moment.cyl, moment.cylScale);
     // Sphère : une seule à la fois dans le shader. Quand une autre sphère prend le relais
