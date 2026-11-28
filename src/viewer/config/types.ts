@@ -168,8 +168,9 @@ export interface Shot {
   enter: 'cut' | 'blend';
   /** Chemin fermé : revient au premier point sans à-coup (boucle d'un seul plan). */
   closed: boolean;
-  /** Découpe pendant ce plan. */
+  /** Découpe propre à ce plan (`ownCut`), sinon celle de son mode (boucle, parcours). */
   cut: string[];
+  ownCut: boolean;
 }
 
 /** Parcours animé (mode) : suite de plans, rejouée ou non. */
@@ -178,6 +179,8 @@ export interface MotionMode {
   shots: Shot[];
   /** Rejoue la suite à la fin ; sinon retour à la vue extérieure. */
   repeat: boolean;
+  /** Découpe du parcours : celle de chaque plan qui n'a pas la sienne. */
+  cut: string[];
   /** Un geste du visiteur permet de regarder autour (le parcours s'arrête puis reprend). */
   interruptible: boolean;
   /** Transitions vers le parcours et depuis lui (vue extérieure) : durée. Découpes et regard : `ScenarioConfig.transitions`. */
@@ -291,7 +294,7 @@ export interface ModeTransition {
 export interface ScenarioConfig {
   intro: IntroConfig;
   /** Boucle d'attente : à l'accueil (avant le premier geste) et sur inactivité en vue extérieure. */
-  loop: { enabled: boolean; shots: Shot[] };
+  loop: { enabled: boolean; shots: Shot[]; cut: string[] };
   /** Mode où arrive le visiteur après l'accueil. */
   firstMode: ModeId;
   orbit: OrbitMode;

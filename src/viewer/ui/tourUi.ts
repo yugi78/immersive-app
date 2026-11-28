@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { safeLink, tagUi, type BarItem, type BarScreen, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, safeLink, tagUi, type BarItem, type BarScreen, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -143,17 +143,10 @@ export function createTourUi(o: TourUiOptions) {
         <div class="pv-minimap__head"><span>Plans</span><button type="button" class="pv-minimap__expand" data-act="map" aria-label="Ouvrir la carte">${ICONS.expand}</button></div>
         <div class="pv-minimap__area"><div class="pv-minimap__plan" aria-label="Plan du Panthéon"><canvas></canvas><div class="pv-minimap__dots"></div></div></div>
       </div>
-      <div class="pv-row">
-        <div class="pv-row__group">
-          <button type="button" class="pv-pill pv-pill--dark pv-share" data-act="share" aria-label="Partager le lien de l'œuvre"><span>Partager</span><i>${ICONS.share}</i></button>
-          <button type="button" class="pv-round pv-round--dark pv-mobile" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>
-          <button type="button" class="pv-round pv-pause" data-act="pause" aria-label="Pause">${ICONS.pause}</button>
-        </div>
-        <div class="pv-row__group">
-          <button type="button" class="pv-round pv-round--dark pv-orbit" data-act="orbit" aria-label="Tourner librement autour de l'œuvre">${ICONS.cube}</button>
-          <button type="button" class="pv-pill pv-pill--dark pv-coll" data-act="collection" aria-label="Ouvrir la collection"><span>Collection</span><i>${ICONS.grid}</i></button>
-          <button type="button" class="pv-round pv-round--dark pv-home pv-mobile" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
-        </div>
+      <div class="pv-row" data-bar="tour">
+        <div class="pv-row__group" data-group="left"></div>
+        <div class="pv-row__group" data-group="center"></div>
+        <div class="pv-row__group" data-group="right"></div>
       </div>
       <div class="pv-strip">
         <div class="pv-strip__scroll"></div>
@@ -163,20 +156,20 @@ export function createTourUi(o: TourUiOptions) {
           <button type="button" class="pv-spotcard__close" data-act="spot-close" aria-label="Fermer">${ICONS.close}</button>
         </div>
       </div>
-      <button type="button" class="pv-round pv-round--dark pv-home pv-home--corner" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
+      <div class="pv-tour-corner"></div>
     </div>
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__center"></div><div class="pv-bar__corner"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div></div>
     <div class="pv-bar pv-mbar" data-bar="motion">
       <div class="pv-tl" aria-label="Timeline du parcours">
         <button type="button" class="pv-round pv-tl__pause" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>
         <div class="pv-tl__markers"></div>
         <div class="pv-tl__track"><i class="pv-tl__fill"></i><button type="button" class="pv-tl__handle" aria-label="Position dans le parcours"></button></div>
       </div>
-      <div class="pv-bar__center"></div><div class="pv-bar__corner"></div>
+      <div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div>
     </div>
     <button type="button" class="pv-round pv-look-resume" data-act="look-resume" aria-label="Reprendre le parcours">${ICONS.back}</button>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
@@ -217,7 +210,7 @@ export function createTourUi(o: TourUiOptions) {
     infoThumb: $('.pv-info .pv-info__thumb'),
     hotspots: $('.pv-hotspots'),
     bottom: $('.pv-bottom'),
-    pause: $('[data-act="pause"]'),
+    tourCorner: $('.pv-tour-corner'),
     row: $('.pv-row'),
     arrows: root.querySelectorAll<HTMLElement>('.pv-arrow'),
     strip: $('.pv-strip__scroll'),
@@ -331,6 +324,10 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.start, free && !inMotion);
     fade(el.mbar, free && inMotion && !looking);
     fade(el.lookResume, free && looking);
+    // Barres des fenêtres (carte, collection, « À propos ») : la plus haute ouverte.
+    const top: BarScreen | null = aboutOpen ? 'about' : collectionOpen ? 'collection' : mapOpen ? 'map' : null;
+    for (const sc of ['map', 'collection', 'about'] as BarScreen[]) if (xbars[sc]) fade(xbars[sc]!, top === sc);
+    if (top && xbars[top] && root.lastElementChild !== xbars[top]) root.appendChild(xbars[top]!);
     const mobile = MOBILE.matches;
     const info = (show && screen === 'info') || sheetOn;
     fade([el.head, el.veil], show || sheetOn);
@@ -953,6 +950,7 @@ export function createTourUi(o: TourUiOptions) {
       gsap.fromTo(el.aboutText.children, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: D(0.5), stagger: D(0.06), delay: D(0.1) });
     }
     fade(el.about, on);
+    applyScreen();
   }
 
   // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
@@ -967,9 +965,38 @@ export function createTourUi(o: TourUiOptions) {
       ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="custom" data-btn="${key}" aria-label="${label}" title="${label}">${ICONS.link}</button>`
       : `<button type="button" class="pv-pill pv-pill--dark pv-start__go pv-start__custom" data-act="custom" data-btn="${key}"><span>${label}</span><i>${ICONS.arrowRight}</i></button>`;
   }
+  /** Visite guidée : rangée au-dessus du bandeau (boutons d'origine de la visite). */
+  function tourButton(a: BarItem, mobileOnly = false) {
+    const m = mobileOnly ? ' pv-mobile' : '';
+    if (a.startsWith('btn:')) return customButton(a.slice(4)).replace('class="', `class="${m.trim()} `);
+    switch (a) {
+      case 'share':
+        return `<button type="button" class="pv-pill pv-pill--dark pv-share${m}" data-act="share" aria-label="Partager le lien de l'œuvre"><span>Partager</span><i>${ICONS.share}</i></button>`;
+      case 'map':
+        // Écran large : la mini-carte (et son bouton) ; mobile : ce bouton.
+        return `<button type="button" class="pv-round pv-round--dark pv-mobile" data-act="map" aria-label="Ouvrir la carte">${ICONS.map}</button>`;
+      case 'tourpause':
+        return `<button type="button" class="pv-round pv-pause${m}" data-act="pause" aria-label="Pause">${ICONS.pause}</button>`;
+      case 'orbit':
+        return `<button type="button" class="pv-round pv-round--dark pv-orbit${m}" data-act="orbit" aria-label="Tourner librement autour de l'œuvre">${ICONS.cube}</button>`;
+      case 'collection':
+        return `<button type="button" class="pv-pill pv-pill--dark pv-coll${m}" data-act="collection" aria-label="Ouvrir la collection"><span>Collection</span><i>${ICONS.grid}</i></button>`;
+      case 'exit':
+        return `<button type="button" class="pv-round pv-round--dark pv-home${m}" data-act="stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
+      case 'about':
+        return `<button type="button" class="pv-pill pv-pill--dark${m}" data-act="about"><span>À propos</span><i>${ICONS.arrowRight}</i></button>`;
+      case 'motion':
+        return `<button type="button" class="pv-pill pv-pill--dark${m}" data-act="motion"><span>Parcours animé</span><i>${ICONS.play}</i></button>`;
+    }
+    return '';
+  }
   function barButton(a: BarItem, screen: BarScreen) {
     if (a.startsWith('btn:')) return customButton(a.slice(4));
     switch (a) {
+      case 'share':
+      case 'tourpause':
+      case 'orbit':
+        return '';
       case 'pause':
         return screen === 'motion' ? `<button type="button" class="pv-round pv-round--dark pv-start__icon" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>` : '';
       case 'about':
@@ -985,9 +1012,24 @@ export function createTourUi(o: TourUiOptions) {
       case 'exit':
         return screen === 'exterior'
           ? ''
-          : `<button type="button" class="pv-round pv-round--dark pv-home pv-start__icon" data-act="motion-stop" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
+          : `<button type="button" class="pv-round pv-round--dark pv-home pv-start__icon" data-act="${screen === 'motion' ? 'motion-stop' : 'exit-any'}" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
     }
     return '';
+  }
+  /** Barres de la carte, de la collection, d'« À propos » : par-dessus leur fenêtre. */
+  const xbars: Partial<Record<BarScreen, HTMLElement>> = {};
+  function xbar(screen: BarScreen) {
+    if (!xbars[screen]) {
+      const h = document.createElement('div');
+      h.className = 'pv-bar pv-xbar';
+      h.dataset.bar = screen;
+      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div>';
+      gsap.set(h, { autoAlpha: 0 });
+      xbars[screen] = h;
+    }
+    // Toujours en dernier : au-dessus des fenêtres et de la carte.
+    if (root.lastElementChild !== xbars[screen]) root.appendChild(xbars[screen]!);
+    return xbars[screen]!;
   }
   function buildBars() {
     const bars = o.design?.().bars;
@@ -995,13 +1037,31 @@ export function createTourUi(o: TourUiOptions) {
     const key = JSON.stringify([bars, o.design?.().buttons]);
     if (key === barsKey) return;
     barsKey = key;
-    for (const screen of ['exterior', 'motion'] as BarScreen[]) {
-      const host = root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)!;
+    for (const screen of BAR_SCREENS) {
       const b = bars[screen];
-      host.querySelector('.pv-bar__center')!.innerHTML = b.center.map((a) => barButton(a, screen)).join('');
+      if (!b) continue;
+      if (screen === 'tour') {
+        const row = el.row;
+        row.querySelector('[data-group="left"]')!.innerHTML = b.left.map((a) => tourButton(a)).join('');
+        row.querySelector('[data-group="center"]')!.innerHTML = b.center.map((a) => tourButton(a)).join('');
+        // Mobile : le bouton d'angle rejoint la fin de la rangée.
+        row.querySelector('[data-group="right"]')!.innerHTML = b.right.map((a) => tourButton(a)).join('') + (b.corner ? tourButton(b.corner, true) : '');
+        el.tourCorner.innerHTML = b.corner ? tourButton(b.corner).replace('class="', 'class="pv-home--corner ') : '';
+        continue;
+      }
+      const host = screen === 'exterior' || screen === 'motion' ? root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)! : xbar(screen);
+      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => barButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? barButton(b.corner, screen) : '';
     }
     pausedShown = null;
+    syncTourPause();
+  }
+  /** Icône des boutons pause de la visite guidée. */
+  function syncTourPause() {
+    root.querySelectorAll<HTMLElement>('[data-act="pause"]').forEach((b) => {
+      b.innerHTML = tour.manualPaused ? ICONS.play : ICONS.pause;
+      b.setAttribute('aria-label', tour.manualPaused ? 'Reprendre' : 'Pause');
+    });
   }
   /** Icône des boutons pause / lecture du parcours (état affiché). */
   let pausedShown: boolean | null = null;
@@ -1014,30 +1074,46 @@ export function createTourUi(o: TourUiOptions) {
       b.setAttribute('aria-label', p ? 'Reprendre le parcours' : 'Mettre le parcours en pause');
     });
   }
+  /** Ferme carte, collection, « À propos » et fiche libre. */
+  function closeOverlays() {
+    if (aboutOpen) openAbout(false);
+    if (collectionOpen) openCollection(false);
+    if (mapOpen) mapUi?.close();
+    closeSheet();
+  }
   /** Destination d'un bouton créé dans le back-office. */
   function runTarget(t: ButtonTarget) {
     const inMotion = !!o.motion?.active();
     switch (t.kind) {
       case 'tour':
-        return tour.start(0);
+        closeOverlays();
+        return tour.active ? undefined : tour.start(0);
       case 'work':
-        return tour.start(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
+        closeOverlays();
+        return goToWork(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
       case 'sheet':
         return openSheet(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
       case 'motion':
-        return inMotion ? undefined : o.motion?.start();
+        if (inMotion) return;
+        closeOverlays();
+        if (tour.active) tour.cancel();
+        return o.motion?.start();
       case 'pause':
         return actions['motion-pause']();
       case 'map':
+        if (aboutOpen) openAbout(false);
+        if (collectionOpen) openCollection(false);
         return actions.map();
       case 'collection':
+        if (aboutOpen) openAbout(false);
+        if (mapOpen) mapUi?.close();
         return openCollection(true);
       case 'about':
+        if (collectionOpen) openCollection(false);
+        if (mapOpen) mapUi?.close();
         return openAbout(true);
       case 'exit':
-        if (inMotion) o.motion?.stop();
-        else if (tour.active) tour.stop();
-        return;
+        return actions['exit-any']();
       case 'url': {
         const url = safeLink(t.url);
         if (!url) return;
@@ -1231,13 +1307,23 @@ export function createTourUi(o: TourUiOptions) {
     'about-close': () => openAbout(false),
     'info-open': () => setScreen('info'),
     'info-close': () => (sheet !== null ? closeSheet() : setScreen('auto')),
+    // Sortie depuis n'importe quel écran : fenêtres fermées, puis retour à la vue extérieure.
+    'exit-any': () => {
+      closeOverlays();
+      if (o.motion?.active()) o.motion.stop();
+      else if (tour.active) tour.stop();
+    },
     'motion-pause': () => {
       if (!o.motion?.active()) return;
       o.motion.setPaused(!o.motion.paused());
       syncPause();
     },
     'spot-close': () => closeSpotCard(),
-    motion: () => o.motion?.start(),
+    motion: () => {
+      closeOverlays();
+      if (tour.active) tour.cancel();
+      o.motion?.start();
+    },
     'motion-stop': () => o.motion?.stop(),
     'look-resume': () => o.motion?.resume(),
     // Provisoire : carte interactive (étape « Carte ») et orbite libre (étape « Cube »).
@@ -1344,8 +1430,7 @@ export function createTourUi(o: TourUiOptions) {
     if (s.orbitMode === 'drag') hideHand();
     // Fin de l'orbite : plus de main.
     if (!s.userControl && prev.userControl) hideHand();
-    el.pause.innerHTML = tour.manualPaused ? ICONS.play : ICONS.pause;
-    el.pause.setAttribute('aria-label', tour.manualPaused ? 'Reprendre' : 'Pause');
+    syncTourPause();
     if (inTour && s.work) setHash(s.work.slug);
     else if (!inTour && prev.state !== 'idle') setHash(null);
     if (!inTour) workIndex = -1;

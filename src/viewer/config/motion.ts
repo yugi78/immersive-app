@@ -61,7 +61,7 @@ export function cubicBezier([x1, y1, x2, y2]: Ease): (t: number) => number {
 export const newShotId = () => `p-${Math.random().toString(36).slice(2, 8)}`;
 
 export function newShot(name: string): Shot {
-  return { id: newShotId(), name, points: [], durationMs: 8000, ease: [...DEFAULT_EASE], enter: 'cut', closed: false, cut: [] };
+  return { id: newShotId(), name, points: [], durationMs: 8000, ease: [...DEFAULT_EASE], enter: 'cut', closed: false, cut: [], ownCut: false };
 }
 
 /** Plan complet (valeurs manquantes complétées). */
@@ -76,6 +76,8 @@ export function normalizeShot(raw: Partial<Shot>, i: number): Shot {
     enter: raw.enter === 'blend' ? 'blend' : 'cut',
     closed: !!raw.closed,
     cut: raw.cut ?? [],
+    // Ancien format : un plan avec une découpe la gardait pour lui.
+    ownCut: raw.ownCut ?? (raw.cut?.length ?? 0) > 0,
   };
 }
 
@@ -91,5 +93,6 @@ export function shotFromLoopPoints(points: ScenarioPoint[], cut: string[]): Shot
     ease: [0, 0, 1, 1],
     closed: true,
     cut,
+    ownCut: cut.length > 0,
   };
 }

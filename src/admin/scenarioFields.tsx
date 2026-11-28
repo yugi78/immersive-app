@@ -408,12 +408,22 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
   const m = s.motion;
   const motionShots = playableShots(m.shots);
-  /** Découpes utilisées par les plans du parcours (apparition pendant la transition). */
-  const shotCuts = [...new Set(m.shots.flatMap((x) => x.cut))];
+  /** Découpes possibles pendant le parcours : la sienne et celles des plans qui ont la leur. */
+  const shotCuts = [...new Set([...(m.cut ?? []), ...m.shots.filter((x) => x.ownCut).flatMap((x) => x.cut)])];
   /** Découpes d'un mode : celles qui peuvent s'effacer (départ) ou apparaître (arrivée) pendant une transition. */
   const modeCuts = (mode: ModeId) => (mode === 'orbit' ? s.orbit.cut : mode === 'tour' ? s.tour.workCut : shotCuts);
-  const cutOfShot = (label: string) => (shot: { cut: string[] }, set: (cut: string[]) => void) => (
-    <CutPicker label={label} value={shot.cut} presets={presets} readOnly={readOnly} onChange={set} />
+  /** Découpe d'un plan : celle de son mode, ou la sienne. */
+  const cutOfShot = (modeName: string) => (shot: { cut: string[]; ownCut: boolean }, set: (patch: { cut?: string[]; ownCut?: boolean }) => void) => (
+    <>
+      <Switch
+        label="Découpe propre à ce plan"
+        hint={shot.ownCut ? 'Remplace celle du mode pendant ce plan' : `Sinon : la découpe ${modeName}`}
+        value={shot.ownCut}
+        readOnly={readOnly}
+        onChange={(ownCut) => set({ ownCut })}
+      />
+      {shot.ownCut && <CutPicker label="Découpe pendant ce plan" value={shot.cut} presets={presets} readOnly={readOnly} onChange={(cut) => set({ cut })} />}
+    </>
   );
   const i = s.intro;
   const o = s.orbit;
@@ -481,7 +491,8 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           onToggle={(enabled) => patch('loop', { enabled })}
           readOnly={readOnly}
         >
-          <ShotList kind="loop" shots={s.loop.shots} readOnly={readOnly} onChange={(shots) => patch('loop', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
+          <CutPicker label="Découpe de la boucle (tous ses plans)" value={s.loop.cut ?? []} presets={presets} readOnly={readOnly} onChange={(cut) => patch('loop', { cut })} />
+          <ShotList kind="loop" shots={s.loop.shots} readOnly={readOnly} onChange={(shots) => patch('loop', { shots })} renderCut={cutOfShot('de la boucle')} />
           <p className="bo-scn__help">Les plans s’enchaînent puis reprennent au premier, jusqu’au premier geste. Revient aussi en vue extérieure après une inactivité, si vous le choisissez.</p>
         </Card>
         <Link text={`raccord ${fmtS(s.blend.durationMs)}`} />
@@ -578,7 +589,8 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             Une suite de plans de caméra : chaque plan est un chemin parcouru du premier au dernier point, à la vitesse et selon la courbe choisies ; d’un plan à
             l’autre, la caméra coupe (cut) ou fait un raccord doux. Le visiteur le lance avec le bouton « Parcours animé » de la vue extérieure.
           </p>
-          <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('Découpe pendant ce plan')} />
+          <CutPicker label="Découpe du parcours (tous ses plans)" value={m.cut ?? []} presets={presets} readOnly={readOnly} onChange={(cut) => patch('motion', { cut })} />
+          <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('du parcours')} />
           <p className="bo-scn__help">Entrée et sortie du parcours (durée, découpes, orientation) : section Transitions, plus bas.</p>
           <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
           <Switch label="Regard libre au toucher" hint="Glisser fait regarder autour ; le parcours reprend avec le bouton ou après le délai" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />

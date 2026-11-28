@@ -173,6 +173,8 @@ export function createScenario(o: Options) {
   const motionShots = () => playableShots(cfg().motion.shots);
   const loopOk = () => cfg().loop.enabled && loopShots().length > 0;
   const motionOk = () => cfg().motion.enabled && motionShots().length > 0;
+  /** Découpe d'un plan : la sienne, sinon celle de son mode (boucle d'attente, parcours). */
+  const shotCut = (shot: Shot | undefined, kind: SequenceKind) => (!shot ? [] : shot.ownCut ? shot.cut : (cfg()[kind].cut ?? []));
   const orbitPose = () => homePose(cfg().orbit, reference.focus);
 
   function markReady() {
@@ -389,7 +391,7 @@ export function createScenario(o: Options) {
   /** Plan quitté en dernier (fin du parcours sans boucle) : découpes sortantes. */
   let lastShot: Shot | null = null;
   /** Découpe du plan en cours du parcours (ou du dernier joué). */
-  const motionCut = () => (seq?.kind === 'motion' ? seq.shots[seq.index]?.cut : null) ?? lastShot?.cut ?? motionShots()[0]?.cut ?? [];
+  const motionCut = () => shotCut(seq?.kind === 'motion' ? seq.shots[seq.index] : (lastShot ?? motionShots()[0]), 'motion');
   const turnOf = (id: TransitionId) => cfg().transitions[id]?.turn ?? null;
 
   /** Transition de sortie du parcours : vers la vue de départ (réglages « parcours → extérieur »). */
@@ -410,7 +412,7 @@ export function createScenario(o: Options) {
     const first = shots[Math.min(Math.max(from, 0), shots.length - 1)];
     const out = state === 'control' ? cfg().orbit.cut : [];
     playSequence('motion', shots, from, m.repeat, motionOut, { durationMs: m.transition.durationMs, part: 'motion>in', turn: turnOf('orbit>motion') });
-    tx = { id: 'orbit>motion', out, in: first?.cut ?? [] };
+    tx = { id: 'orbit>motion', out, in: shotCut(first, 'motion') };
   }
   /** Fin du parcours animé (bouton « Quitter ») : transition de sortie vers la vue de départ. */
   function leaveMotion() {
@@ -669,7 +671,7 @@ export function createScenario(o: Options) {
         return { ids: c.intro.cut, progress: null };
       case 'loop':
       case 'motion':
-        return { ids: seq?.shots[seq.index]?.cut ?? [], progress: null };
+        return { ids: seq ? shotCut(seq.shots[seq.index], seq.kind) : [], progress: null };
       case 'orbit':
         return { ids: c.orbit.cut, progress: null };
       case 'blend':

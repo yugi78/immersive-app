@@ -70,7 +70,7 @@ export function defaultScenario(): ScenarioConfig {
       interruptible: true,
       endAtNext: true,
     },
-    loop: { enabled: false, shots: [] },
+    loop: { enabled: false, shots: [], cut: [] },
     firstMode: 'orbit',
     orbit: {
       start: { distance: 120, azimuthDeg: 200, elevationDeg: 25 },
@@ -83,7 +83,7 @@ export function defaultScenario(): ScenarioConfig {
       cut: [],
     },
     tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {} },
-    motion: { enabled: false, shots: [], repeat: true, interruptible: true, transition: { durationMs: 3000 }, resumeMs: 4000, timeline: true, markers: [] },
+    motion: { enabled: false, shots: [], repeat: true, cut: [], interruptible: true, transition: { durationMs: 3000 }, resumeMs: 4000, timeline: true, markers: [] },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     transitions: defaultTransitions(),
     blend: { durationMs: 2500, cut: [], cutFade: {} },
@@ -93,9 +93,9 @@ export function defaultScenario(): ScenarioConfig {
 /** Boucle d'attente : ancienne forme (points avec durées) → plans. */
 type LoopRaw = { enabled?: boolean; shots?: Partial<Shot>[]; points?: ScenarioPoint[]; cut?: string[] };
 function loopOf(raw: LoopRaw | undefined): ScenarioConfig['loop'] {
-  if (raw?.shots) return { enabled: !!raw.enabled, shots: raw.shots.map(normalizeShot) };
+  if (raw?.shots) return { enabled: !!raw.enabled, shots: raw.shots.map(normalizeShot), cut: raw.cut ?? [] };
   const pts = raw?.points ?? [];
-  return { enabled: !!raw?.enabled && pts.length >= 3, shots: pts.length ? [shotFromLoopPoints(pts, raw?.cut ?? [])] : [] };
+  return { enabled: !!raw?.enabled && pts.length >= 3, shots: pts.length ? [shotFromLoopPoints(pts, raw?.cut ?? [])] : [], cut: [] };
 }
 
 // ---- Conversion des anciens formats --------------------------------------------------

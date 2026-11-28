@@ -10,6 +10,10 @@ import {
   type Offset,
   type ScreenId,
   BAR_ACTIONS,
+  BAR_GROUPS,
+  barItems,
+  isBarScreen,
+  type BarGroup,
   BUTTON_TARGETS,
   buttonElementId,
   safeLink,
@@ -434,7 +438,13 @@ function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; de
   );
 }
 
-/** Boutons d'un écran : groupe centré (ordre, ajout, retrait), bouton d'angle, boutons créés ici. */
+/** Libellés des groupes d'une barre, selon l'écran. */
+const groupLabel = (screen: BarScreen, g: BarGroup) =>
+  screen === 'tour'
+    ? { left: 'Rangée de la visite : à gauche', center: 'Rangée de la visite : au milieu', right: 'Rangée de la visite : à droite' }[g]
+    : { left: 'En bas à gauche', center: 'En bas au centre', right: 'En bas à droite (avant l’angle)' }[g];
+
+/** Boutons d'un écran : trois groupes (ordre, ajout, retrait), bouton d'angle, boutons créés ici. */
 function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const [editing, setEditing] = useState<string | null>(null);
   const bar = design.bars[screen];
@@ -444,18 +454,20 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     ...design.buttons.map((b) => ({ id: `btn:${b.id}` as BarItem, name: `Bouton « ${b.label || 'sans texte'} »` })),
   ];
   const name = (id: BarItem) => options.find((a) => a.id === id)?.name ?? id;
-  const free = options.filter((a) => !bar.center.includes(a.id) && bar.corner !== a.id);
-  const move = (i: number, to: number) => {
-    if (to < 0 || to >= bar.center.length) return;
-    const next = [...bar.center];
+  const used = barItems(bar);
+  const free = options.filter((a) => !used.includes(a.id));
+  const move = (g: BarGroup, i: number, to: number) => {
+    const list = bar[g];
+    if (to < 0 || to >= list.length) return;
+    const next = [...list];
     const [x] = next.splice(i, 1);
     next.splice(to, 0, x);
-    set({ center: next });
+    set({ [g]: next });
   };
-  const create = (where: 'center' | 'corner') => {
+  const create = (where: BarGroup | 'corner') => {
     const id = newId('b');
     const item = `btn:${id}` as BarItem;
-    const nextBar = where === 'center' ? { ...bar, center: [...bar.center, item] } : { ...bar, corner: item };
+    const nextBar: BarConfig = where === 'corner' ? { ...bar, corner: item } : { ...bar, [where]: [...bar[where], item] };
     onChange({
       ...design,
       buttons: [...design.buttons, { id, label: 'Nouveau bouton', shape: 'pill', target: { kind: 'tour' } }],
@@ -466,30 +478,32 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
   const remove = (id: string) => {
     const item = `btn:${id}`;
     const bars = Object.fromEntries(
-      Object.entries(design.bars).map(([k, v]) => [k, { center: v.center.filter((x) => x !== item), corner: v.corner === item ? null : v.corner }]),
+      Object.entries(design.bars).map(([k, v]) => [
+        k,
+        { left: v.left.filter((x) => x !== item), center: v.center.filter((x) => x !== item), right: v.right.filter((x) => x !== item), corner: v.corner === item ? null : v.corner },
+      ]),
     ) as D['bars'];
     const elements = { ...design.elements };
     delete elements[buttonElementId(id)];
     onChange({ ...design, buttons: design.buttons.filter((x) => x.id !== id), bars, elements });
     setEditing(null);
   };
-  const row = (a: BarItem, i: number | null) => {
+  const row = (a: BarItem, g: BarGroup | null, i: number) => {
     const custom = a.startsWith('btn:') ? a.slice(4) : null;
     const open = !!custom && editing === custom;
+    const list = g ? bar[g] : [];
     return (
       <div key={a} className="bo-bar__item">
         <div className="bo-ds__row bo-bar__row">
-          <span className="bo-num">{i === null ? '↘' : i + 1}</span>
+          <span className="bo-num">{g ? i + 1 : '↘'}</span>
           <span className="bo-bar__name">{name(a)}</span>
-          {custom && (
-            <Button variant="ghost" on={open} icon={<Icon.text size={15} />} title="Texte, forme et destination" disabled={readOnly} onClick={() => setEditing(open ? null : custom)} />
-          )}
-          {i !== null && (
+          {custom && <Button variant="ghost" on={open} icon={<Icon.text size={15} />} title="Texte, forme et destination" disabled={readOnly} onClick={() => setEditing(open ? null : custom)} />}
+          {g && (
             <span className="bo-shot__order">
-              <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(i, i - 1)}>
+              <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(g, i, i - 1)}>
                 <Icon.chevronUp size={14} />
               </button>
-              <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === bar.center.length - 1} onClick={() => move(i, i + 1)}>
+              <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === list.length - 1} onClick={() => move(g, i, i + 1)}>
                 <Icon.chevronDown size={14} />
               </button>
             </span>
@@ -499,70 +513,63 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
             icon={<Icon.trash size={15} />}
             title="Retirer de cet écran"
             disabled={readOnly}
-            onClick={() => (i === null ? set({ corner: null }) : set({ center: bar.center.filter((x) => x !== a) }))}
+            onClick={() => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ corner: null }))}
           />
         </div>
         {open && custom && <CustomButtonEditor id={custom} design={design} onChange={onChange} readOnly={readOnly} />}
       </div>
     );
   };
-  const unused = design.buttons.filter((b) => !Object.values(design.bars).some((v) => v.center.includes(`btn:${b.id}`) || v.corner === `btn:${b.id}`));
+  const adder = (where: BarGroup | 'corner', label: string) => (
+    <label className="bo-cut__row">
+      <span>{label}</span>
+      <select
+        className="bo-input"
+        value=""
+        disabled={readOnly}
+        onChange={(e) => {
+          const v = e.currentTarget.value;
+          if (v === '__new') create(where);
+          else if (v && where === 'corner') set({ corner: v as BarItem });
+          else if (v && where !== 'corner') set({ [where]: [...bar[where], v as BarItem] });
+        }}
+      >
+        <option value="">Ajouter…</option>
+        {free.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+        <option value="__new">＋ Nouveau bouton (destination au choix)…</option>
+      </select>
+    </label>
+  );
+  const unused = design.buttons.filter((b) => !Object.values(design.bars).some((v) => barItems(v).includes(`btn:${b.id}`)));
   return (
     <div className="bo-scn__section" data-flash-key={`bar:${screen}`}>
       <div className="bo-scn__sechead">
         <b>Boutons de l’écran</b>
-        <small>Barre centrée en bas (de gauche à droite), et bouton d’angle en bas à droite</small>
+        <small>
+          {screen === 'tour' ? 'Rangée au-dessus du bandeau (à gauche, au milieu, à droite) et bouton d’angle' : 'Trois groupes en bas de l’écran et un bouton d’angle'} ; chaque
+          bouton une seule fois par écran
+        </small>
       </div>
-      {bar.center.map((a, i) => row(a, i))}
-      <label className="bo-cut__row">
-        <span>Ajouter à la barre</span>
-        <select
-          className="bo-input"
-          value=""
-          disabled={readOnly}
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            if (v === '__new') create('center');
-            else if (v) set({ center: [...bar.center, v as BarItem] });
-          }}
-        >
-          <option value="">Choisir…</option>
-          {free.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-          <option value="__new">＋ Nouveau bouton (destination au choix)…</option>
-        </select>
-      </label>
-      <div className="bo-scn__sub">
-        <b>Bouton d’angle (bas droite)</b>
+      {BAR_GROUPS.map((g) => (
+        <div key={g} className="bo-bar__group">
+          <div className="bo-scn__sub">
+            <b>{groupLabel(screen, g)}</b>
+          </div>
+          {bar[g].map((a, i) => row(a, g, i))}
+          {adder(g, bar[g].length ? 'Ajouter ici' : 'Vide')}
+        </div>
+      ))}
+      <div className="bo-bar__group">
+        <div className="bo-scn__sub">
+          <b>Bouton d’angle (bas droite)</b>
+          {screen === 'tour' && <small>Sur mobile, il rejoint la fin de la rangée</small>}
+        </div>
+        {bar.corner ? row(bar.corner, null, 0) : adder('corner', 'Aucun')}
       </div>
-      {bar.corner ? (
-        row(bar.corner, null)
-      ) : (
-        <label className="bo-cut__row">
-          <span>Aucun</span>
-          <select
-            className="bo-input"
-            value=""
-            disabled={readOnly}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              if (v === '__new') create('corner');
-              else if (v) set({ corner: v as BarItem, center: bar.center.filter((x) => x !== v) });
-            }}
-          >
-            <option value="">Choisir…</option>
-            {options.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-            <option value="__new">＋ Nouveau bouton…</option>
-          </select>
-        </label>
-      )}
       {unused.length > 0 && (
         <>
           <div className="bo-scn__sub">
@@ -584,7 +591,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           </Button>
         </div>
       )}
-      <small className="bo-scn__hint">L’apparence de chaque bouton (composant, icône, position) se règle dans la liste ci-dessous.</small>
+      <small className="bo-scn__hint">Un bouton créé peut être placé sur plusieurs écrans. Son apparence (composant, icône, position) se règle dans la liste ci-dessous.</small>
     </div>
   );
 }
@@ -973,7 +980,7 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
           {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner dans l’aperçu'}
         </Button>
       </div>
-      {(screen === 'exterior' || screen === 'motion') && <BarEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
+      {isBarScreen(screen) && <BarEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
       {list.map((def) => {
         const on = selected === def.id;
         const c = design.components[componentOf(design, def.id)];

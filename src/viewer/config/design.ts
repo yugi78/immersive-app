@@ -64,21 +64,29 @@ export interface DesignIcon {
   svg: string;
 }
 /** Boutons d'une barre d'écran : actions disponibles. */
-export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about';
+export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit';
 export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?: BarScreen[] }[] = [
-  { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée' },
-  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior'] },
-  { id: 'map', name: 'Carte', hint: 'Ouvre la carte interactive' },
-  { id: 'collection', name: 'Collection', hint: 'Ouvre la collection' },
-  { id: 'exit', name: 'Sortie', hint: 'Revient à la vue extérieure (bouton du monument)', screens: ['motion'] },
-  { id: 'pause', name: 'Pause / lecture', hint: 'Met en pause le parcours animé, ou le relance', screens: ['motion'] },
-  { id: 'about', name: 'À propos', hint: 'Ouvre les crédits' },
+  { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée', screens: ['exterior', 'motion', 'map', 'collection', 'about'] },
+  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior', 'tour', 'map', 'collection', 'about'] },
+  { id: 'map', name: 'Carte', hint: 'Ouvre la carte interactive (visite guidée : sur mobile, l’écran large a la mini-carte)', screens: ['exterior', 'motion', 'tour', 'collection', 'about'] },
+  { id: 'collection', name: 'Collection', hint: 'Ouvre la collection', screens: ['exterior', 'motion', 'tour', 'map', 'about'] },
+  { id: 'about', name: 'À propos', hint: 'Ouvre les crédits', screens: ['exterior', 'motion', 'tour', 'map', 'collection'] },
+  { id: 'exit', name: 'Sortie (monument)', hint: 'Revient à la vue extérieure', screens: ['motion', 'tour', 'map', 'collection', 'about'] },
+  { id: 'pause', name: 'Pause / lecture du parcours', hint: 'Met en pause le parcours animé, ou le relance', screens: ['motion'] },
+  { id: 'tourpause', name: 'Pause / lecture de la visite', hint: 'Met en pause la visite guidée', screens: ['tour'] },
+  { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
+  { id: 'orbit', name: 'Orbite libre (cube)', hint: 'Tourner librement autour de l’œuvre', screens: ['tour'] },
 ];
+/** Groupes d'une barre (de gauche à droite). */
+export type BarGroup = 'left' | 'center' | 'right';
+export const BAR_GROUPS: BarGroup[] = ['left', 'center', 'right'];
 /** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
 export type BarItem = BarAction | `btn:${string}`;
 /** Barre du bas d'un écran : groupe centré, et bouton d'angle (en bas à droite). */
 export interface BarConfig {
+  left: BarItem[];
   center: BarItem[];
+  right: BarItem[];
   corner: BarItem | null;
 }
 /** Destination d'un bouton créé dans le back-office. */
@@ -114,8 +122,12 @@ export interface CustomButton {
 }
 /** Adresse autorisée pour un bouton (pas de javascript:). */
 export const safeLink = (u: string | undefined) => (u && /^(https?:\/\/|mailto:|tel:|\/)[^\s"'<>]{0,500}$/i.test(u) ? u : '');
-/** Écrans dont la barre se compose dans le back-office. */
-export type BarScreen = 'exterior' | 'motion';
+/** Écrans dont la barre se compose dans le back-office (tous ceux de l'expérience). */
+export type BarScreen = 'exterior' | 'motion' | 'tour' | 'map' | 'collection' | 'about';
+export const BAR_SCREENS: BarScreen[] = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
+export const isBarScreen = (s: string): s is BarScreen => (BAR_SCREENS as string[]).includes(s);
+/** Boutons d'une barre, tous groupes confondus (angle compris). */
+export const barItems = (b: BarConfig) => [...b.left, ...b.center, ...b.right, ...(b.corner ? [b.corner] : [])];
 export interface DesignConfig {
   colors: DesignColor[];
   radii: DesignRadius[];
@@ -185,7 +197,8 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'tlmarker', name: 'Pastilles de la timeline', kind: 'point', component: 'point', screens: ['motion'], fixed: true, hint: 'Leur place se règle dans la liste « Pastilles de la timeline », ou en les glissant dans l’aperçu' },
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
   { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
-  { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'tlpause', name: 'Bouton pause / lecture du parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], hint: 'À gauche de la timeline' },
   { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; pendant le parcours, son nom au survol (écran large) et sa fiche au clic' },
   // Visite guidée
@@ -249,8 +262,13 @@ export const DEFAULT_DESIGN: DesignConfig = {
   elements: {},
   icons: [],
   bars: {
-    exterior: { center: ['map', 'tour', 'motion', 'collection'], corner: null },
-    motion: { center: ['map', 'tour', 'collection'], corner: 'exit' },
+    exterior: { left: [], center: ['map', 'tour', 'motion', 'collection'], right: [], corner: null },
+    motion: { left: [], center: ['map', 'tour', 'collection'], right: [], corner: 'exit' },
+    // Visite guidée : rangée au-dessus du bandeau (à gauche, à droite), monument en bas à droite.
+    tour: { left: ['share', 'map', 'tourpause'], center: [], right: ['orbit', 'collection'], corner: 'exit' },
+    map: { left: [], center: [], right: [], corner: null },
+    collection: { left: [], center: [], right: [], corner: null },
+    about: { left: [], center: [], right: [], corner: null },
   },
   buttons: [],
 };
@@ -261,13 +279,13 @@ export const buttonElementId = (id: string) => `btn-${id}`;
 export function uiElements(d: Pick<DesignConfig, 'buttons' | 'bars'> | undefined): UiElementDef[] {
   const extra = (d?.buttons ?? []).map((b): UiElementDef => {
     const item: BarItem = `btn:${b.id}`;
-    const screens = (['exterior', 'motion'] as const).filter((sc) => d!.bars[sc].center.includes(item) || d!.bars[sc].corner === item);
+    const screens = BAR_SCREENS.filter((sc) => d!.bars[sc] && barItems(d!.bars[sc]).includes(item));
     return {
       id: buttonElementId(b.id),
       name: `Bouton « ${b.label || 'sans texte'} »`,
       kind: 'button',
       component: 'bouton-sombre',
-      screens: screens.length ? [...screens] : ['exterior', 'motion'],
+      screens: screens.length ? screens : ['exterior'],
       icon: true,
       selector: `[data-btn="${b.id.replace(/[^\w-]/g, '')}"]`,
       hint: 'Bouton créé ici : son texte, sa forme et sa destination se règlent dans « Boutons de l’écran »',
@@ -292,10 +310,7 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
     components: { ...structuredClone(d.components), ...raw?.components },
     elements: { ...raw?.elements },
     icons: (raw?.icons ?? []).filter((x) => x && x.id && x.svg),
-    bars: {
-      exterior: { ...d.bars.exterior, ...raw?.bars?.exterior },
-      motion: { ...d.bars.motion, ...raw?.bars?.motion },
-    },
+    bars: Object.fromEntries(BAR_SCREENS.map((sc) => [sc, { ...d.bars[sc], ...raw?.bars?.[sc] }])) as Record<BarScreen, BarConfig>,
     buttons: (raw?.buttons ?? []).filter((x) => x && x.id).map((x) => ({ id: x.id, label: x.label ?? '', shape: x.shape === 'round' ? 'round' : 'pill', target: { ...x.target, kind: x.target?.kind ?? 'tour' } })),
   };
 }
@@ -372,7 +387,8 @@ export const UI_SELECTORS: Record<string, string> = {
   lookresume: '.pv-look-resume',
   tlpause: '.pv-tl__pause',
   mpause: '.pv-bar [data-act="motion-pause"]',
-  aboutgo: '.pv-bar [data-act="about"]',
+  aboutgo: '.pv-bar [data-act="about"], .pv-row [data-act="about"]',
+  motiongo2: '.pv-row [data-act="motion"]',
   about: '.pv-about-btn',
   extdot: '.pv-ext-dot',
   title: '.pv-head .pv-title',
@@ -385,7 +401,7 @@ export const UI_SELECTORS: Record<string, string> = {
   share: '.pv-share',
   pause: '.pv-pause',
   orbit: '.pv-orbit',
-  home: '[data-act="stop"], [data-map="home"], [data-act="motion-stop"]',
+  home: '[data-act="stop"], [data-map="home"], [data-act="motion-stop"], [data-act="exit-any"]',
   resume: '.pv-resume',
   strip: '.pv-strip',
   thumb: '.pv-thumb',

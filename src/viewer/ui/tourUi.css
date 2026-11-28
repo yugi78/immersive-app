@@ -599,6 +599,38 @@
   right: 44px;
   bottom: 38px;
 }
+.pv-bar__left,
+.pv-bar__right {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pv-bar__left {
+  left: 44px;
+}
+.pv-bar__right {
+  right: 124px;
+}
+.pv-bar__left:empty,
+.pv-bar__right:empty,
+.pv-bar__center:empty {
+  display: none;
+}
+/* Barres des fenêtres (carte, collection, à propos) : au-dessus de leur contenu. */
+.pv-xbar {
+  z-index: 8;
+}
+.pv-xbar[data-bar='map'] .pv-bar__center {
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 64px);
+}
+.pv-xbar[data-bar='map'] .pv-bar__corner {
+  right: 124px;
+}
+.pv-row__group:empty {
+  display: none;
+}
 .pv-bar__corner .pv-start__icon {
   width: 60px;
   height: 60px;
@@ -615,6 +647,14 @@
   .pv-mbar .pv-bar__center {
     left: 14px;
     translate: none;
+  }
+  .pv-bar__left {
+    left: 14px;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 58px);
+  }
+  .pv-bar__right {
+    right: 14px;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 58px);
   }
 }
 .pv-start__go {

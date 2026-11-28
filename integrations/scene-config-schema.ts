@@ -206,6 +206,7 @@ const shots = (v: unknown, n: string) => {
       enter: str(q.enter ?? 'cut', `${p}.enter`, /^(cut|blend)$/),
       closed: bool(q.closed ?? false, `${p}.closed`),
       cut: cutIds(q.cut, `${p}.cut`),
+      ownCut: bool(q.ownCut ?? false, `${p}.ownCut`),
     };
   });
 };
@@ -267,7 +268,7 @@ OBJECT_KEYS.scenario = {
   },
   loop: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    return { enabled: bool(q.enabled, `${n}.enabled`), shots: shots(q.shots ?? [], `${n}.shots`) };
+    return { enabled: bool(q.enabled, `${n}.enabled`), shots: shots(q.shots ?? [], `${n}.shots`), cut: cutIds(q.cut ?? [], `${n}.cut`) };
   },
   motion: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
@@ -275,6 +276,7 @@ OBJECT_KEYS.scenario = {
       enabled: bool(q.enabled ?? false, `${n}.enabled`),
       shots: shots(q.shots ?? [], `${n}.shots`),
       repeat: bool(q.repeat ?? true, `${n}.repeat`),
+      cut: cutIds(q.cut ?? [], `${n}.cut`),
       interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
       resumeMs: Math.min(positive(q.resumeMs ?? 4000, `${n}.resumeMs`), 120000),
       timeline: bool(q.timeline ?? true, `${n}.timeline`),
@@ -440,16 +442,24 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit|pause|about|btn:[\w-]{1,40})$/;
+    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|btn:[\w-]{1,40})$/;
+    const list = (v: unknown, m: string) => {
+      if (v == null) return [];
+      if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);
+      return v.map((a, i) => str(a, `${m}[${i}]`, ACT));
+    };
     const bar = (x: unknown, m: string) => {
       const b = (x ?? {}) as Record<string, unknown>;
-      if (!Array.isArray(b.center) || b.center.length > 8) throw new Error(`${m}.center : 8 boutons au plus`);
       return {
-        center: b.center.map((a, i) => str(a, `${m}.center[${i}]`, ACT)),
+        left: list(b.left, `${m}.left`),
+        center: list(b.center, `${m}.center`),
+        right: list(b.right, `${m}.right`),
         corner: b.corner == null ? null : str(b.corner, `${m}.corner`, ACT),
       };
     };
-    return { exterior: bar(q.exterior, `${n}.exterior`), motion: bar(q.motion, `${n}.motion`) };
+    const SCREENS = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
+    for (const k of Object.keys(q)) if (!SCREENS.includes(k)) throw new Error(`${n} : écran inconnu ${k}`);
+    return Object.fromEntries(SCREENS.filter((k) => q[k] != null).map((k) => [k, bar(q[k], `${n}.${k}`)]));
   },
   buttons: (v, n) =>
     idList(v, n, 32, (q, p) => {

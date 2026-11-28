@@ -228,7 +228,7 @@ function ShotCard(p: {
   onDuplicate: () => void;
   onDelete: () => void;
   onPlay: () => void;
-  renderCut: (shot: Shot, set: (cut: string[]) => void) => ReactNode;
+  renderCut: (shot: Shot, set: (patch: { cut?: string[]; ownCut?: boolean }) => void) => ReactNode;
   readOnly?: boolean;
   /** Glisser-déposer : plan déplacé, survol. */
   dragging: boolean;
@@ -338,7 +338,7 @@ function ShotCard(p: {
             </label>
           )}
           <EaseEditor value={shot.ease} readOnly={p.readOnly} onChange={(ease) => set({ ease })} />
-          {p.renderCut(shot, (cut) => set({ cut }))}
+          {p.renderCut(shot, (x) => set(x))}
           <div className="bo-scn__bar">
             <Button icon={<Icon.play size={15} />} disabled={shot.points.length < 2} onClick={p.onPlay}>
               Jouer depuis ce plan
@@ -357,7 +357,7 @@ export function ShotList(p: {
   kind: 'loop' | 'motion';
   shots: Shot[];
   onChange: (shots: Shot[]) => void;
-  renderCut: (shot: Shot, set: (cut: string[]) => void) => ReactNode;
+  renderCut: (shot: Shot, set: (patch: { cut?: string[]; ownCut?: boolean }) => void) => ReactNode;
   readOnly?: boolean;
 }) {
   const viewer = useViewer();
