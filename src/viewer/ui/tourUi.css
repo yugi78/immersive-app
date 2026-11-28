@@ -635,6 +635,20 @@
 .pv-row__group:empty {
   display: none;
 }
+/* Placement libre : chaque bouton centré sur sa position (% de l'écran), plus son décalage. */
+.pv-bar__free {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pv-bar__free > button {
+  position: absolute;
+  pointer-events: auto;
+}
+.pv-ui .pv-bar__free > button,
+.pv-ui .pv-bar__free > button[data-ui] {
+  translate: calc(-50% + var(--ox, 0px)) calc(-50% + var(--oy, 0px));
+}
 .pv-bar__corner .pv-start__icon {
   width: 60px;
   height: 60px;

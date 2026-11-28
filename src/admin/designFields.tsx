@@ -15,6 +15,8 @@ import {
   isBarScreen,
   type BarGroup,
   BUTTON_SHAPES,
+  DEFAULT_FREE_POS,
+  elementBarItem,
   BUTTON_TARGETS,
   type ButtonShape,
   buttonElementId,
@@ -443,8 +445,9 @@ function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; de
 /** Libellés des groupes d'une barre, selon l'écran. */
 const groupLabel = (screen: BarScreen, g: BarGroup) =>
   screen === 'tour'
-    ? { left: 'Rangée de la visite : à gauche', center: 'Rangée de la visite : au milieu', right: 'Rangée de la visite : à droite' }[g]
-    : { left: 'En bas à gauche', center: 'En bas au centre', right: 'En bas à droite (avant l’angle)' }[g];
+    ? { left: 'Rangée de la visite : à gauche', center: 'Rangée de la visite : au milieu', right: 'Rangée de la visite : à droite', free: FREE_LABEL }[g]
+    : { left: 'En bas à gauche', center: 'En bas au centre', right: 'En bas à droite (avant l’angle)', free: FREE_LABEL }[g];
+const FREE_LABEL = 'Placement libre (n’importe où : glisser dans l’aperçu)';
 
 /** Boutons d'un écran : trois groupes (ordre, ajout, retrait), bouton d'angle, boutons créés ici. */
 function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
@@ -482,7 +485,13 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     const bars = Object.fromEntries(
       Object.entries(design.bars).map(([k, v]) => [
         k,
-        { left: v.left.filter((x) => x !== item), center: v.center.filter((x) => x !== item), right: v.right.filter((x) => x !== item), corner: v.corner === item ? null : v.corner },
+        {
+          left: v.left.filter((x) => x !== item),
+          center: v.center.filter((x) => x !== item),
+          right: v.right.filter((x) => x !== item),
+          free: (v.free ?? []).filter((x) => x !== item),
+          corner: v.corner === item ? null : v.corner,
+        },
       ]),
     ) as D['bars'];
     const elements = { ...design.elements };
@@ -561,8 +570,11 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           <div className="bo-scn__sub">
             <b>{groupLabel(screen, g)}</b>
           </div>
-          {bar[g].map((a, i) => row(a, g, i))}
-          {adder(g, bar[g].length ? 'Ajouter ici' : 'Vide')}
+          {(bar[g] ?? []).map((a, i) => row(a, g, i))}
+          {adder(g, (bar[g] ?? []).length ? 'Ajouter ici' : 'Vide')}
+          {g === 'free' && (bar.free ?? []).length > 0 && (
+            <small className="bo-scn__hint">Position de chacun : sélectionnez-le dans l’aperçu et glissez-le, ou réglez-la (en % de l’écran) dans sa fiche ci-dessous ; une position par appareil.</small>
+          )}
         </div>
       ))}
       <div className="bo-bar__group">
@@ -881,6 +893,53 @@ function OffsetEditor({ value, onChange, readOnly }: { value: DesignElement['off
   );
 }
 
+/** Placement libre : centre du bouton en % de l'écran, pour l'écran large et pour le mobile. */
+function FreePosEditor({ value, onChange, readOnly }: { value: DesignElement['pos']; onChange: (v: DesignElement['pos']) => void; readOnly?: boolean }) {
+  const device = useDevice();
+  const row = (k: 'desktop' | 'mobile', label: string) => {
+    const cur = value?.[k] ?? DEFAULT_FREE_POS;
+    const set = (i: 0 | 1, n: number) => {
+      const next: [number, number] = [...cur] as [number, number];
+      next[i] = Math.min(Math.max(Math.round(n * 10) / 10, 0), 100);
+      onChange({ ...value, [k]: next });
+    };
+    const num = (i: 0 | 1, axis: string) => (
+      <input
+        type="number"
+        min={0}
+        max={100}
+        step={0.5}
+        value={cur[i]}
+        disabled={readOnly}
+        aria-label={`${label} : ${axis} (%)`}
+        onChange={(e) => {
+          const n = Number(e.currentTarget.value);
+          if (Number.isFinite(n)) set(i, n);
+        }}
+      />
+    );
+    return (
+      <div className={`bo-ds__row bo-fades__row${device === k ? ' is-current' : ''}`}>
+        <span className="bo-ds__offlabel">{label}</span>
+        {num(0, 'X')}
+        <span className="bo-fades__unit">%</span>
+        {num(1, 'Y')}
+        <span className="bo-fades__unit">%</span>
+      </div>
+    );
+  };
+  return (
+    <div className="bo-cut__row bo-cut__row--top bo-ds__shape">
+      <span>Position libre</span>
+      <div>
+        {row('desktop', 'Écran large')}
+        {row('mobile', 'Mobile')}
+        <small className="bo-scn__hint">Centre du bouton, en % de la largeur (X) et de la hauteur (Y) de l’écran. Glissez-le aussi dans l’aperçu.</small>
+      </div>
+    </div>
+  );
+}
+
 /** Forme d'un bouton de barre, pour l'écran large et pour le mobile (« par défaut » : celle d'origine). */
 function ShapeEditor({ value, onChange, readOnly }: { value: DesignElement['shape']; onChange: (v: DesignElement['shape']) => void; readOnly?: boolean }) {
   const device = useDevice();
@@ -927,6 +986,8 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
     onChange({ ...design, elements });
   };
   const comps = Object.entries(design.components).filter(([, c]) => c.kind === def.kind);
+  const item = elementBarItem(elementId);
+  const isFree = !!item && Object.values(design.bars).some((b) => (b.free ?? []).includes(item));
   return (
     <div className="bo-ds__el">
       {def.hint && <small className="bo-scn__hint">{def.hint}</small>}
@@ -994,9 +1055,10 @@ function ElementEditor({ elementId, design, onChange, readOnly }: { elementId: s
           />
         </div>
       )}
+      {isFree && <FreePosEditor value={el.pos} readOnly={readOnly} onChange={(pos) => setEl({ pos })} />}
       {!def.fixed ? (
         <div className="bo-cut__row bo-cut__row--top">
-          <span>Position</span>
+          <span>{isFree ? 'Décalage (px)' : 'Position'}</span>
           <OffsetEditor value={el.offset} readOnly={readOnly} onChange={(offset) => setEl({ offset })} />
         </div>
       ) : (

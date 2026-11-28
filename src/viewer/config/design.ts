@@ -57,6 +57,8 @@ export interface DesignElement {
   offset?: { desktop?: Offset; mobile?: Offset };
   /** Forme d'un bouton de barre, en écran large et en mobile ; absente : celle d'origine. */
   shape?: { desktop?: ButtonShape; mobile?: ButtonShape };
+  /** Bouton en placement libre : centre du bouton en % de l'écran [x, y], par appareil. */
+  pos?: { desktop?: [number, number]; mobile?: [number, number] };
 }
 /** Forme d'un bouton : pilule (texte et icône), texte seul, ou rond (icône seule). */
 export type ButtonShape = 'pill' | 'text' | 'round';
@@ -86,9 +88,27 @@ export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?:
   { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
   { id: 'orbit', name: 'Orbite libre (cube)', hint: 'Tourner librement autour de l’œuvre', screens: ['tour'] },
 ];
-/** Groupes d'une barre (de gauche à droite). */
-export type BarGroup = 'left' | 'center' | 'right';
-export const BAR_GROUPS: BarGroup[] = ['left', 'center', 'right'];
+/** Groupes d'une barre (de gauche à droite), et placement libre (n'importe où à l'écran). */
+export type BarGroup = 'left' | 'center' | 'right' | 'free';
+export const BAR_GROUPS: BarGroup[] = ['left', 'center', 'right', 'free'];
+/** Placement libre par défaut : centre de l'écran, un peu au-dessus. */
+export const DEFAULT_FREE_POS: [number, number] = [50, 45];
+/** Élément du design → bouton de barre correspondant (placement libre, réglages). */
+const ELEMENT_ITEM: Record<string, BarAction> = {
+  go: 'tour',
+  motiongo: 'motion',
+  motiongo2: 'motion',
+  map: 'map',
+  collection: 'collection',
+  aboutgo: 'about',
+  home: 'exit',
+  mpause: 'pause',
+  pause: 'tourpause',
+  share: 'share',
+  orbit: 'orbit',
+};
+export const elementBarItem = (elementId: string): BarItem | null =>
+  elementId.startsWith('btn-') ? (`btn:${elementId.slice(4)}` as BarItem) : (ELEMENT_ITEM[elementId] ?? null);
 /** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
 export type BarItem = BarAction | `btn:${string}`;
 /** Barre du bas d'un écran : groupe centré, et bouton d'angle (en bas à droite). */
@@ -96,6 +116,8 @@ export interface BarConfig {
   left: BarItem[];
   center: BarItem[];
   right: BarItem[];
+  /** Placés librement (position de chacun : élément du design, `pos`). */
+  free: BarItem[];
   corner: BarItem | null;
 }
 /** Destination d'un bouton créé dans le back-office. */
@@ -136,7 +158,7 @@ export type BarScreen = 'exterior' | 'motion' | 'tour' | 'map' | 'collection' | 
 export const BAR_SCREENS: BarScreen[] = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
 export const isBarScreen = (s: string): s is BarScreen => (BAR_SCREENS as string[]).includes(s);
 /** Boutons d'une barre, tous groupes confondus (angle compris). */
-export const barItems = (b: BarConfig) => [...b.left, ...b.center, ...b.right, ...(b.corner ? [b.corner] : [])];
+export const barItems = (b: BarConfig) => [...b.left, ...b.center, ...b.right, ...(b.free ?? []), ...(b.corner ? [b.corner] : [])];
 export interface DesignConfig {
   colors: DesignColor[];
   radii: DesignRadius[];
@@ -273,13 +295,13 @@ export const DEFAULT_DESIGN: DesignConfig = {
   elements: {},
   icons: [],
   bars: {
-    exterior: { left: [], center: ['map', 'tour', 'motion', 'collection'], right: [], corner: null },
-    motion: { left: [], center: ['map', 'tour', 'collection'], right: [], corner: 'exit' },
+    exterior: { left: [], center: ['map', 'tour', 'motion', 'collection'], right: [], free: [], corner: null },
+    motion: { left: [], center: ['map', 'tour', 'collection'], right: [], free: [], corner: 'exit' },
     // Visite guidée : rangée au-dessus du bandeau (à gauche, à droite), monument en bas à droite.
-    tour: { left: ['share', 'map', 'tourpause'], center: [], right: ['orbit', 'collection'], corner: 'exit' },
-    map: { left: [], center: [], right: [], corner: null },
-    collection: { left: [], center: [], right: [], corner: null },
-    about: { left: [], center: [], right: [], corner: null },
+    tour: { left: ['share', 'map', 'tourpause'], center: [], right: ['orbit', 'collection'], free: [], corner: 'exit' },
+    map: { left: [], center: [], right: [], free: [], corner: null },
+    collection: { left: [], center: [], right: [], free: [], corner: null },
+    about: { left: [], center: [], right: [], free: [], corner: null },
   },
   buttons: [],
 };

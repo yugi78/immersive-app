@@ -454,6 +454,7 @@ OBJECT_KEYS.design = {
         left: list(b.left, `${m}.left`),
         center: list(b.center, `${m}.center`),
         right: list(b.right, `${m}.right`),
+        free: list(b.free, `${m}.free`),
         corner: b.corner == null ? null : str(b.corner, `${m}.corner`, ACT),
       };
     };
@@ -505,6 +506,18 @@ OBJECT_KEYS.design = {
           const d = one(sh.desktop, `${p}.shape.desktop`);
           const mo = one(sh.mobile, `${p}.shape.mobile`);
           return d || mo ? { shape: { ...(d ? { desktop: d } : {}), ...(mo ? { mobile: mo } : {}) } } : {};
+        })(),
+        ...(() => {
+          const ps = (q.pos ?? null) as Record<string, unknown> | null;
+          if (!ps) return {};
+          const pt = (x: unknown, m: string): [number, number] | undefined => {
+            if (x == null) return undefined;
+            if (!Array.isArray(x) || x.length !== 2) throw new Error(`${m} doit être [x, y] (%)`);
+            return [Math.min(Math.max(num(x[0], `${m}[0]`), 0), 100), Math.min(Math.max(num(x[1], `${m}[1]`), 0), 100)];
+          };
+          const d = pt(ps.desktop, `${p}.pos.desktop`);
+          const mo = pt(ps.mobile, `${p}.pos.mobile`);
+          return d || mo ? { pos: { ...(d ? { desktop: d } : {}), ...(mo ? { mobile: mo } : {}) } } : {};
         })(),
       };
     }),

@@ -1,6 +1,6 @@
 import { createUsePuck } from '@puckeditor/core';
 import { useEffect, useRef, useState } from 'react';
-import { uiElements, type DesignConfig, type Offset } from '../viewer/config/design';
+import { DEFAULT_FREE_POS, uiElements, type DesignConfig, type Offset } from '../viewer/config/design';
 import { bridge, useDevice, useUiSelected, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 
@@ -93,7 +93,28 @@ export function UiGizmo() {
     drag.current = null;
     if (!d) return;
     const o = d.now;
-    if (o[0] !== d.start[0] || o[1] !== d.start[1]) {
+    // Placement libre : le déplacement devient une position en % de l'écran.
+    const freeEl = instances().find((x) => x.closest('.pv-bar__free'));
+    const ui = freeEl?.closest<HTMLElement>('.pv-ui');
+    if (freeEl && ui && (o[0] !== d.start[0] || o[1] !== d.start[1])) {
+      const W = ui.offsetWidth || 1;
+      const H = ui.offsetHeight || 1;
+      const cur = design.elements[id]?.pos?.[device] ?? DEFAULT_FREE_POS;
+      const r = (v: number) => Math.min(Math.max(Math.round(v * 10) / 10, 0), 100);
+      const next: [number, number] = [r(cur[0] + ((o[0] - d.start[0]) / W) * 100), r(cur[1] + ((o[1] - d.start[1]) / H) * 100)];
+      dispatch({
+        type: 'setData',
+        data: (prev) => {
+          const props = (prev.root?.props ?? {}) as Record<string, unknown> & { design: DesignConfig };
+          const des = props.design;
+          const el = des.elements[id] ?? {};
+          return {
+            ...prev,
+            root: { ...prev.root, props: { ...props, design: { ...des, elements: { ...des.elements, [id]: { ...el, pos: { ...el.pos, [device]: next } } } } } as typeof prev.root.props },
+          };
+        },
+      });
+    } else if (o[0] !== d.start[0] || o[1] !== d.start[1]) {
       dispatch({
         type: 'setData',
         data: (prev) => {

@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapUi } from './mapUi';
-import { BAR_SCREENS, buttonElementId, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, DEFAULT_FREE_POS, buttonElementId, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -162,15 +162,16 @@ export function createTourUi(o: TourUiOptions) {
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div></div>
     <div class="pv-bar pv-mbar" data-bar="motion">
       <div class="pv-tl" aria-label="Timeline du parcours">
         <button type="button" class="pv-round pv-tl__pause" data-act="motion-pause" aria-label="Pause">${ICONS.pause}</button>
         <div class="pv-tl__markers"></div>
         <div class="pv-tl__track"><i class="pv-tl__fill"></i><button type="button" class="pv-tl__handle" aria-label="Position dans le parcours"></button></div>
       </div>
-      <div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div>
+      <div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div>
     </div>
+    <div class="pv-bar__free pv-tour-free"></div>
     <button type="button" class="pv-round pv-look-resume" data-act="look-resume" aria-label="Reprendre le parcours">${ICONS.back}</button>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
       <div class="pv-collection__panel">
@@ -211,6 +212,7 @@ export function createTourUi(o: TourUiOptions) {
     hotspots: $('.pv-hotspots'),
     bottom: $('.pv-bottom'),
     tourCorner: $('.pv-tour-corner'),
+    tourFree: $('.pv-tour-free'),
     row: $('.pv-row'),
     arrows: root.querySelectorAll<HTMLElement>('.pv-arrow'),
     strip: $('.pv-strip__scroll'),
@@ -334,6 +336,7 @@ export function createTourUi(o: TourUiOptions) {
     // Fiche sur mobile : plus aucune commande autour, une croix en bas au centre.
     const bottom = show && !(mobile && screen === 'info');
     fade(el.bottom, bottom, { y: bottom ? 0 : 16 });
+    fade(el.tourFree, bottom);
     fade(el.more, show && screen === 'auto');
     fade(el.infoClose, info && !mobile);
     fade(el.infoCloseBottom, info && mobile);
@@ -1012,16 +1015,18 @@ export function createTourUi(o: TourUiOptions) {
     const chosen = o.design?.().elements[s.el]?.shape?.[MOBILE.matches ? 'mobile' : 'desktop'];
     return { shape: chosen ?? (inRow ? s.row : s.bar), chosen: !!chosen };
   }
-  function makeButton(a: BarItem, screen: BarScreen, extra = '') {
+  function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false) {
     const s = spec(a, screen);
     if (!s) return '';
-    const inRow = screen === 'tour';
+    const inRow = screen === 'tour' && !free;
     const { shape, chosen } = shapeOf(s, inRow);
     const def = o.design?.().elements[s.el]?.label;
     const label = esc(s.act === 'custom' ? s.label : (def ?? s.label));
     const tone = s.light ? '' : shape === 'round' ? ' pv-round--dark' : ' pv-pill--dark';
     const cls = [s.cls, extra, chosen ? 'pv-shape' : '', inRow ? '' : shape === 'round' ? 'pv-start__icon' : 'pv-start__go'].filter(Boolean).join(' ');
-    const attrs = `data-act="${s.act}" ${s.attrs ?? ''}`;
+    // Placement libre : centre du bouton en % de l'écran (selon l'appareil).
+    const at = free ? o.design?.().elements[s.el]?.pos?.[MOBILE.matches ? 'mobile' : 'desktop'] ?? DEFAULT_FREE_POS : null;
+    const attrs = `data-act="${s.act}" ${s.attrs ?? ''}${at ? ` style="left:${at[0]}%;top:${at[1]}%"` : ''}`;
     if (shape === 'round') return `<button type="button" class="pv-round${tone} ${cls}" ${attrs} aria-label="${label}" title="${label}">${s.icon}</button>`;
     return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs}><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
   }
@@ -1032,7 +1037,7 @@ export function createTourUi(o: TourUiOptions) {
       const h = document.createElement('div');
       h.className = 'pv-bar pv-xbar';
       h.dataset.bar = screen;
-      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div>';
+      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div>';
       gsap.set(h, { autoAlpha: 0 });
       xbars[screen] = h;
     }
@@ -1056,6 +1061,7 @@ export function createTourUi(o: TourUiOptions) {
         row.querySelector('[data-group="center"]')!.innerHTML = b.center.map((a) => makeButton(a, 'tour')).join('');
         // Mobile : le bouton d'angle rejoint la fin de la rangée.
         row.querySelector('[data-group="right"]')!.innerHTML = b.right.map((a) => makeButton(a, 'tour')).join('') + (b.corner ? makeButton(b.corner, 'tour', 'pv-mobile') : '');
+        el.tourFree.innerHTML = (b.free ?? []).map((a) => makeButton(a, 'tour', '', true)).join('');
         const cs = b.corner ? spec(b.corner, 'tour') : null;
         const round = cs ? shapeOf(cs, true).shape === 'round' : true;
         el.tourCorner.innerHTML = b.corner ? makeButton(b.corner, 'tour', round ? 'pv-home--corner' : 'pv-home--corner pv-corner-pill') : '';
@@ -1064,6 +1070,7 @@ export function createTourUi(o: TourUiOptions) {
       const host = screen === 'exterior' || screen === 'motion' ? root.querySelector<HTMLElement>(`[data-bar="${screen}"]`)! : xbar(screen);
       for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
+      host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
     }
     pausedShown = null;
     syncTourPause();
