@@ -2323,3 +2323,234 @@
     font-size: 14px !important;
   }
 }
+
+/* Pilules noires (Partager, Observer, Collection…) : texte droit, comme les maquettes. */
+.pv-dock .pv-pill--dark,
+.pv-head__actions .pv-pill--dark {
+  font-style: normal !important;
+}
+
+/* =====================================================================================
+   Maquette « visite auto v3 » MOBILE (406 px de large) : frise, boutons, encart, en-tête.
+   ===================================================================================== */
+@container pv (max-width: 719px) {
+  /* Ligne du bas : frise de 42 px à 14 px du bas, boutons 9 px au-dessus. */
+  .pv-dock {
+    left: 11px;
+    right: 12px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    row-gap: 9px;
+    column-gap: 12px;
+  }
+  .pv-dock .pv-bar__left,
+  .pv-dock .pv-bar__right {
+    gap: 12px;
+  }
+  .pv-tl,
+  .pv-dock .pv-tl {
+    height: 42px;
+    gap: 0;
+    padding: 0 12px 0 4px;
+    border-radius: var(--cmp-r, 10px);
+  }
+  .pv-tl__pause {
+    width: 30px;
+    height: 30px;
+  }
+  .pv-tl__pause svg {
+    width: 15px;
+    height: 15px;
+  }
+  .pv-tl__fill {
+    left: 3px;
+    top: 3px;
+    bottom: 3px;
+    border-radius: calc(var(--cmp-r, 10px) - 3px);
+  }
+  .pv-tl .pv-tl__marker {
+    width: 13px;
+    height: 13px;
+    margin: -6.5px 0 0 -6.5px;
+    border-width: 1px;
+  }
+  .pv-tl.is-frieze .pv-tl__handle {
+    width: 33px;
+    height: 33px;
+    margin: -16.5px 0 0 -16.5px;
+  }
+  .pv-tl__line::before,
+  .pv-tl__line::after {
+    top: -6px;
+    height: 13px;
+  }
+  /* Boutons : Retour (blanc, italique, deux lignes), Observer puis Collection (noirs, droits). */
+  .pv-dock .pv-start__go {
+    height: 44px !important;
+    font-size: 13.5px !important;
+    padding: 0 13px 0 17px !important;
+    gap: 11px !important;
+  }
+  .pv-dock .pv-start__go > i {
+    width: auto;
+    height: auto;
+  }
+  .pv-dock .pv-start__go > i svg {
+    width: 18px;
+    height: 18px;
+  }
+  .pv-dock [data-el='back'] {
+    font-size: 15px !important;
+    padding: 0 5px 0 13px !important;
+    gap: 10px !important;
+  }
+  .pv-dock [data-el='back'] > i {
+    width: 27px;
+    height: 27px;
+  }
+  .pv-dock [data-el='back'] > i svg {
+    width: 15px;
+    height: 15px;
+  }
+  .pv-dock [data-el='back'] span {
+    max-width: 70px;
+  }
+  .pv-dock .pv-bar__right > [data-el='orbit'] {
+    order: -1;
+  }
+  /* En-tête : Découvrir (31 px), Partager en rond de 34 px ; monument de 58 px. */
+  .pv-head__actions {
+    margin-top: 12px;
+    gap: 19px;
+  }
+  .pv-head__actions .pv-more {
+    height: 31px;
+    font-size: 15px !important;
+    padding: 0 4px 0 11px;
+    gap: 10px;
+  }
+  .pv-head__actions .pv-more i {
+    width: 24px;
+    height: 24px;
+  }
+  .pv-head__actions .pv-headshare {
+    width: 34px;
+    height: 34px;
+  }
+  .pv-head__actions .pv-headshare i svg {
+    width: 17px;
+    height: 17px;
+  }
+  .pv-bar__top {
+    top: max(21px, env(safe-area-inset-top));
+    right: 18px;
+  }
+  .pv-bar__top > .pv-round {
+    width: 58px;
+    height: 58px;
+  }
+  .pv-arrow--prev {
+    left: 36px;
+  }
+  .pv-arrow--next {
+    right: 36px;
+  }
+  /* Texte d'un point d'intérêt : encart 20 px au-dessus des boutons. */
+  .pv-ui > .pv-spotcard {
+    left: 8px;
+    right: 8px;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 116px);
+    min-height: 88px;
+    padding: 16px 40px 16px 13px;
+    border-radius: 11px;
+    background: rgb(0 0 0 / 0.6);
+  }
+  .pv-ui > .pv-spotcard .pv-spotcard__text {
+    font-size: 12.5px;
+    line-height: 1.22;
+  }
+  .pv-ui > .pv-spotcard .pv-spotcard__close {
+    top: 6px;
+    right: 6px;
+  }
+}
+@container pv (max-width: 719px) {
+  /* Largeurs de la maquette : Retour ≈ 110, Observer ≈ 120, Collection ≈ 129 px. */
+  .pv-dock .pv-start__go {
+    font-size: 13px !important;
+    padding: 0 12px 0 16px !important;
+    gap: 10px !important;
+  }
+  .pv-dock [data-el='back'] {
+    font-size: 14px !important;
+    padding: 0 5px 0 12px !important;
+    gap: 8px !important;
+  }
+  .pv-dock [data-el='back'] span {
+    max-width: 62px;
+  }
+  /* Découvrir : 12 px sous l'auteur. */
+  .pv-head__actions {
+    margin-top: -4px;
+  }
+}
+/* Mobile : tailles proportionnelles à la largeur d'écran (1cqw = 4,06 px sur la maquette de
+   406 px) et boutons sur une seule rangée, frise en dessous (grille : jamais de retour à la ligne). */
+@container pv (max-width: 719px) {
+  .pv-dock {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    left: 2.7cqw;
+    right: 2.96cqw;
+    row-gap: 9px;
+    column-gap: 2.96cqw;
+  }
+  .pv-dock__side--l {
+    grid-area: 1 / 1;
+  }
+  .pv-dock__side--r {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .pv-dock__tl {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .pv-dock .pv-bar__left,
+  .pv-dock .pv-bar__right {
+    gap: 2.96cqw;
+  }
+  .pv-dock .pv-start__go {
+    font-size: 3.2cqw !important;
+    padding: 0 2.96cqw 0 3.94cqw !important;
+    gap: 2.46cqw !important;
+  }
+  .pv-dock .pv-start__go > i svg {
+    width: 4.43cqw;
+    height: 4.43cqw;
+  }
+  .pv-dock [data-el='back'] {
+    font-size: 3.45cqw !important;
+    padding: 0 1.23cqw 0 2.96cqw !important;
+    gap: 1.97cqw !important;
+  }
+  .pv-dock [data-el='back'] span {
+    max-width: 15.3cqw;
+  }
+  .pv-dock [data-el='back'] > i {
+    width: 6.65cqw;
+    height: 6.65cqw;
+  }
+  .pv-arrow--prev {
+    left: 18px;
+  }
+  .pv-arrow--next {
+    right: 18px;
+  }
+}
+@container pv (max-width: 719px) {
+  /* Boutons ronds de la ligne du bas (Carte…) : même hauteur que les pilules. */
+  .pv-dock .pv-start__icon {
+    width: 44px;
+    height: 44px;
+  }
+}
