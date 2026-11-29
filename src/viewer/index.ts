@@ -478,7 +478,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         timeline: () => {
           const m = scenarioCfg.motion;
           const t = scenario.motionTimeline();
-          return { show: m.timeline, total: t.total, time: t.time, markers: m.markers };
+          return { show: m.timeline, total: t.total, time: t.time, markers: m.markers, captionMs: m.captionMs ?? 3000 };
         },
         seek: (time, hold) => scenario.seekMotion(time, hold),
         release: () => scenario.release(),
@@ -496,6 +496,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
 
   // Flou de profondeur de champ (désactivable) ; moins d'échantillons sur mobile.
+  /** Intensité du flou de profondeur (0–1), lissée. */
+  let dofAmount = 1;
   const dof = createDof(renderer, cfg.dof, isMobile() ? 16 : 32);
 
   function resize() {
@@ -730,7 +732,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
     if (observing) renderer.render(scene, viewCam);
     // Mise au point automatique : sur le point regardé.
-    else dof.render(scene, viewCam, viewCam.position.distanceTo(lookPoint));
+    else {
+      // Parcours animé : flou de profondeur selon son réglage, qui s'éteint / revient en douceur.
+      const wantDof = scenario.inMotion && !scenarioCfg.motion.dof ? 0 : 1;
+      dofAmount += (wantDof - dofAmount) * (1 - Math.exp(-4 * delta));
+      if (Math.abs(dofAmount - wantDof) < 0.002) dofAmount = wantDof;
+      dof.render(scene, viewCam, viewCam.position.distanceTo(lookPoint), dofAmount);
+    }
   }
 
   renderer.domElement.style.visibility = '';

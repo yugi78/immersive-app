@@ -191,6 +191,10 @@ export interface MotionMode {
   timeline: boolean;
   /** Pastilles de la timeline : œuvre, et place sur le parcours (0–1 de la durée totale). */
   markers: MotionMarker[];
+  /** Titre et auteur d'une œuvre affichés autour de sa pastille : ce temps avant et après (ms ; 0 : jamais). */
+  captionMs: number;
+  /** Flou de profondeur pendant le parcours (sinon image nette). */
+  dof: boolean;
 }
 
 export interface MotionMarker {

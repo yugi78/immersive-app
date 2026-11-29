@@ -590,6 +590,13 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           <CutPicker label="Découpe du parcours (tous ses plans)" value={m.cut ?? []} presets={presets} readOnly={readOnly} onChange={(cut) => patch('motion', { cut })} />
           <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('du parcours')} />
           <p className="bo-scn__help">Entrée et sortie du parcours (durée, découpes, orientation) : section Transitions, plus bas.</p>
+          <Switch
+            label="Flou de profondeur pendant le parcours"
+            hint="Désactivé : image nette pendant le parcours (le flou revient en douceur en le quittant)"
+            value={!!m.dof}
+            readOnly={readOnly}
+            onChange={(dof) => patch('motion', { dof })}
+          />
           <Switch label="Rejouer en boucle" hint="Sinon, retour à la vue extérieure après le dernier plan" value={m.repeat} readOnly={readOnly} onChange={(repeat) => patch('motion', { repeat })} />
           <Switch label="Regard libre au toucher" hint="Glisser fait regarder autour ; le parcours reprend avec le bouton ou après le délai" value={m.interruptible} readOnly={readOnly} onChange={(interruptible) => patch('motion', { interruptible })} />
           {m.interruptible && (

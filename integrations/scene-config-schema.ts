@@ -280,6 +280,8 @@ OBJECT_KEYS.scenario = {
       interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
       resumeMs: Math.min(positive(q.resumeMs ?? 4000, `${n}.resumeMs`), 120000),
       timeline: bool(q.timeline ?? true, `${n}.timeline`),
+      captionMs: Math.min(Math.max(num(q.captionMs ?? 3000, `${n}.captionMs`), 0), 30000),
+      dof: bool(q.dof ?? false, `${n}.dof`),
       markers: (() => {
         const v = q.markers ?? [];
         if (!Array.isArray(v) || v.length > 64) throw new Error(`${n}.markers : 64 pastilles au plus`);

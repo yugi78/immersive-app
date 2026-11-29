@@ -138,6 +138,16 @@ export function MotionTimelineEditor() {
           Toutes les œuvres, au plus près
         </Button>
       </div>
+      <Slider
+        label="Titre de l’œuvre autour de sa pastille : avant et après"
+        min={0}
+        max={15}
+        step={0.5}
+        unit="s"
+        value={(m.captionMs ?? 3000) / 1000}
+        onChange={(v) => setMotion({ captionMs: Math.round(v * 1000) })}
+      />
+      <small className="bo-scn__hint">Pendant le parcours, le titre et l’auteur s’affichent comme dans la visite guidée, sans les boutons (0 : jamais).</small>
       <Slider label="Regard libre : reprise du parcours après" min={1} max={30} step={0.5} unit="s" value={m.resumeMs / 1000} onChange={(v) => setMotion({ resumeMs: Math.round(v * 1000) })} />
     </div>
   );

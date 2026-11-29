@@ -2696,3 +2696,9 @@
     bottom: calc(max(var(--pvb-edge), env(safe-area-inset-bottom)) + var(--pvb-panel-h) + var(--pvb-btn-h) + 2 * var(--pvb-gap));
   }
 }
+
+/* Parcours : titre et auteur seuls (pas de Découvrir, Partager, fermeture). */
+.pv-ui.is-caption .pv-head__actions,
+.pv-ui.is-caption .pv-info-close {
+  display: none;
+}

@@ -46,7 +46,7 @@ export interface TourUiOptions {
     start(): void;
     stop(): void;
     /** Timeline : affichée ?, durée totale et instant courant (s), pastilles (place 0–1). */
-    timeline(): { show: boolean; total: number; time: number; markers: { id: string; t: number; work: number }[] };
+    timeline(): { show: boolean; total: number; time: number; markers: { id: string; t: number; work: number }[]; captionMs?: number };
     /** Aller à l'instant `time` (s) ; `hold` : la tirette reste tenue. */
     seek(time: number, hold: boolean): void;
     release(): void;
@@ -338,7 +338,10 @@ export function createTourUi(o: TourUiOptions) {
     if (top && xbars[top] && root.lastElementChild !== xbars[top]) root.appendChild(xbars[top]!);
     const mobile = MOBILE.matches;
     const info = (show && screen === 'info') || sheetOn;
-    fade([el.head, el.veil], show || sheetOn);
+    // Parcours : titre et auteur de l'œuvre dont on approche la pastille (sans boutons).
+    const captionOn = motionUi && caption !== null;
+    root.classList.toggle('is-caption', captionOn && !show && !sheetOn);
+    fade([el.head, el.veil], show || sheetOn || captionOn);
     // Fiche sur mobile : plus aucune commande autour, une croix en bas au centre.
     const bottom = show && !(mobile && screen === 'info');
     // Panneaux réglables (design) : mini-carte (visite, parcours), bandeau des œuvres (visite).
@@ -407,6 +410,36 @@ export function createTourUi(o: TourUiOptions) {
     sheet = null;
     if (o.motion?.active() && !sheetWasPaused) o.motion.setPaused(false);
     applyScreen();
+  }
+
+  // ---- Parcours : titre de l'œuvre autour de sa pastille ---------------------------------
+  /** Œuvre dont le titre est affiché pendant le parcours (près de sa pastille), ou null. */
+  let caption: number | null = null;
+  function updateCaption() {
+    const tl = o.motion?.timeline();
+    let near: number | null = null;
+    if (tl && tl.total > 0 && (tl.captionMs ?? 3000) > 0) {
+      const win = (tl.captionMs ?? 3000) / 1000;
+      let best = Infinity;
+      for (const m of tl.markers) {
+        const d = Math.abs(m.t * tl.total - tl.time);
+        if (d <= win && d < best && o.works()[m.work]) {
+          best = d;
+          near = m.work;
+        }
+      }
+    }
+    if (near === caption) return;
+    caption = near;
+    if (near !== null) {
+      const w = o.works()[near];
+      titleSplit?.revert();
+      titleSplit = null;
+      el.title.textContent = w.title;
+      el.author.textContent = w.author;
+    }
+    applyScreen();
+    if (near !== null) animateTitle();
   }
 
   // ---- Titre, auteur, fiche ------------------------------------------------------
@@ -1577,7 +1610,8 @@ export function createTourUi(o: TourUiOptions) {
     const inTour = s.state !== 'idle' && s.state !== 'exit';
     if (inTour && screen === 'exterior') screen = 'auto';
     if (!inTour) screen = 'exterior';
-    if (s.index >= 0 && s.index !== workIndex) setWork(s.index);
+    // Entrée dans la visite : l'en-tête reprend l'œuvre (le parcours a pu y afficher une autre).
+    if (s.index >= 0 && (s.index !== workIndex || prev.state === 'idle')) setWork(s.index);
     hidden = s.userControl;
     // Nouvelle entrée depuis l'extérieur : la main d'arrivée pourra s'afficher.
     if (s.state === 'enter' && prev.state !== 'enter') arrivalHand = false;
@@ -1629,6 +1663,8 @@ export function createTourUi(o: TourUiOptions) {
       const inMotion = !!o.motion?.active();
       if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();
       if (inMotion || tour.active) updateTimeline(dt);
+      if (inMotion) updateCaption();
+      else if (caption !== null) caption = null;
       if (inMotion) syncPause();
       updateMinimapMe();
       measureT += dt;

@@ -117,9 +117,14 @@ export function createDof(renderer: WebGLRenderer, initial: DofConfig, samples: 
    * Rend la scène, avec ou sans flou. `autoFocusDistance` : distance caméra–cible
    * utilisée quand la mise au point automatique est active.
    */
-  function render(scene: Scene, camera: PerspectiveCamera, autoFocusDistance: number) {
+  function render(scene: Scene, camera: PerspectiveCamera, autoFocusDistance: number, amount = 1) {
     if (!cfg.enabled) {
       if (target) release();
+      renderer.render(scene, camera);
+      return;
+    }
+    // Flou coupé (ex. parcours animé) : rendu direct, la cible reste prête pour la suite.
+    if (amount <= 0.001) {
       renderer.render(scene, camera);
       return;
     }
@@ -135,7 +140,7 @@ export function createDof(renderer: WebGLRenderer, initial: DofConfig, samples: 
     u.uFar.value = camera.far;
     u.uFocus.value = cfg.autoFocus ? autoFocusDistance : cfg.focusDistance;
     // Flou exprimé en pixels CSS : identique quelle que soit la densité d'écran.
-    u.uMaxBlur.value = cfg.maxBlur * renderer.getPixelRatio();
+    u.uMaxBlur.value = cfg.maxBlur * renderer.getPixelRatio() * Math.min(Math.max(amount, 0), 1);
     quad.render(renderer);
   }
 
