@@ -24,6 +24,8 @@ const STRUCTURE = '/__admin/scene-structure';
 const NEW_PROJECT = '/__admin/new-project';
 /** Import d'un modèle 3D (GLB) : optimisation et ajout à la scène, en local uniquement. */
 const IMPORT_MODEL = '/__admin/import-model';
+/** Tuilage du scan (calcul local en processus séparé). */
+const SCAN_TILER = '/__admin/scan-tiler';
 const MODEL_MAX = 1024 * 1024 * 1024;
 /** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
 const HOST_FILE_MAX = 25 * 1024 * 1024;
@@ -187,6 +189,127 @@ export default function sceneConfigApi(): AstroIntegration {
               warnings.push(`Le fichier optimisé fait ${(glb.byteLength / 1048576).toFixed(1)} Mo : au-delà de 25 Mo, l’espace client (Cloudflare Pages) le refusera. Réduisez les textures ou passez en KTX2.`);
             logger.info(`import ${slug}/${base}.glb : ${(report.before / 1e6).toFixed(2)} → ${(report.after / 1e6).toFixed(2)} Mo en ${report.seconds} s (objet ${id})`);
             send(200, { ok: true, id, file, report, warnings });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Tuilage du scan : calcul dans un processus Node séparé (tous les cœurs), suivi
+        // par interrogation. Un seul calcul à la fois.
+        //   GET  ?project&since=n     → { job, events (depuis n), sources, outputs }
+        //   POST ?project&action=start  corps : TilerOptions
+        //   POST ?project&action=cancel
+        //   POST ?project&action=use    corps : { output, object? } → manifeste de l'objet tuilé
+        type TilerJob = { slug: string; events: unknown[]; running: boolean; started: number; kill: () => void };
+        // État gardé sur l'objet global : un redémarrage du serveur de dev (modification d'une
+        // intégration) ne perd pas le suivi d'un calcul en cours dans le même processus.
+        const store = globalThis as typeof globalThis & { __pvTilerJob?: TilerJob | null };
+        server.middlewares.use(SCAN_TILER, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
+            const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+            const models = join(publicProjects, slug, 'models');
+            const { readdir, stat } = await import('node:fs/promises');
+            if (req.method === 'GET') {
+              const since = Number(url.searchParams.get('since') ?? 0) || 0;
+              const files = await readdir(models).catch(() => [] as string[]);
+              const sources: { file: string; mb: number }[] = [];
+              const outputs: { name: string; summary: unknown; date: number; tiles: number }[] = [];
+              for (const f of files) {
+                const full = join(models, f);
+                const st = await stat(full);
+                if (st.isFile() && f.endsWith('.glb')) sources.push({ file: f, mb: Math.round(st.size / 1e5) / 10 });
+                if (st.isDirectory()) {
+                  const m = await readFile(join(full, 'manifest.json'), 'utf8').then(JSON.parse, () => null);
+                  if (m) outputs.push({ name: f, summary: m.summary ?? null, date: (await stat(join(full, 'manifest.json'))).mtimeMs, tiles: m.tiles?.length ?? 0 });
+                }
+              }
+              const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; name?: string; type?: string; manifest?: string }[] };
+              const tiled = (scene.objects ?? []).filter((o) => o.type === 'tiled').map((o) => ({ id: o.id, name: o.name ?? o.id, manifest: o.manifest }));
+              const job = store.__pvTilerJob && store.__pvTilerJob.slug === slug ? { running: store.__pvTilerJob.running, started: store.__pvTilerJob.started, count: store.__pvTilerJob.events.length } : null;
+              return send(200, { job, events: job ? store.__pvTilerJob!.events.slice(since) : [], sources, outputs, tiled });
+            }
+            if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            let raw = '';
+            for await (const chunk of req) raw += chunk;
+            const body = raw ? JSON.parse(raw) : {};
+            const action = url.searchParams.get('action');
+            if (action === 'cancel') {
+              if (store.__pvTilerJob?.running) store.__pvTilerJob.kill();
+              return send(200, { ok: true });
+            }
+            if (action === 'use') {
+              const output = String(body.output ?? '');
+              if (!/^[a-z0-9][a-z0-9_-]{1,40}$/.test(output)) throw new Error('Dossier invalide');
+              const m = JSON.parse(await readFile(join(models, output, 'manifest.json'), 'utf8')) as { transform?: number[]; tileMax?: number };
+              const text = await readFile(sceneFile, 'utf8');
+              const scene = JSON.parse(text) as { objects?: Record<string, unknown>[]; materials?: Record<string, unknown> };
+              scene.objects ??= [];
+              const manifest = `/projects/${slug}/models/${output}/manifest.json`;
+              let target = scene.objects.find((o) => o.type === 'tiled' && (!body.object || o.id === body.object));
+              if (target) target.manifest = manifest;
+              else {
+                // Premier scan du projet : objet tuilé placé comme dans le fichier source.
+                const taken = new Set(scene.objects.map((o) => String(o.id)));
+                let id = 'scan';
+                for (let i = 2; taken.has(id); i++) id = `scan-${i}`;
+                const material = Object.keys(scene.materials ?? {})[0] ?? 'scan';
+                if (!scene.materials?.[material]) (scene.materials ??= {})[material] = { unlit: true };
+                target = { id, name: 'Scan', material, pick: true, type: 'tiled', manifest, transform: m.transform ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], lod: { maxLevel: m.tileMax ?? 2048, budgetMB: { mobile: 160, desktop: 320 }, lodBias: 1, downgradeDelayMs: 1000 } };
+                scene.objects.push(target);
+              }
+              const eol = text.includes('\r\n') ? '\r\n' : '\n';
+              await writeFile(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+              logger.info(`scan ${slug} : la scène utilise ${output}/`);
+              return send(200, { ok: true, object: target.id, manifest });
+            }
+            if (action !== 'start') throw new Error('Action inconnue');
+            if (store.__pvTilerJob?.running) throw new Error('Un tuilage est déjà en cours');
+            const { spawn } = await import('node:child_process');
+            const runner = fileURLToPath(new URL('./scan-tiler/run.ts', import.meta.url));
+            const child = spawn(process.execPath, [runner, models, JSON.stringify(body)], { stdio: ['ignore', 'pipe', 'pipe'] });
+            // Priorité basse (héritée par les encodeurs KTX) : tous les cœurs servent au calcul
+            // quand ils sont libres, mais le serveur de dev et le navigateur restent réactifs.
+            try {
+              const { setPriority, constants } = await import('node:os');
+              if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+            } catch {
+              // priorité inchangée
+            }
+            const job: TilerJob = { slug, events: [], running: true, started: Date.now(), kill: () => child.kill() };
+            store.__pvTilerJob = job;
+            let buf = '';
+            child.stdout.on('data', (d: Buffer) => {
+              buf += d.toString('utf8');
+              let i: number;
+              while ((i = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, i).trim();
+                buf = buf.slice(i + 1);
+                if (!line.startsWith('{')) continue;
+                try {
+                  job.events.push(JSON.parse(line));
+                } catch {
+                  // ligne non JSON : ignorée
+                }
+              }
+            });
+            let errText = '';
+            child.stderr.on('data', (d: Buffer) => (errText = (errText + d.toString('utf8')).slice(-2000)));
+            child.on('exit', (code, signal) => {
+              job.running = false;
+              const last = job.events.at(-1) as { type?: string } | undefined;
+              if (signal || code) {
+                if (last?.type !== 'error') job.events.push({ type: 'error', message: signal ? 'Calcul arrêté' : `Le calcul s'est arrêté (code ${code}) ${errText.split('\n').filter(Boolean).at(-1) ?? ''}` });
+              }
+              logger.info(`tuilage ${slug} terminé (${signal ?? code})`);
+            });
+            logger.info(`tuilage ${slug} lancé`);
+            send(200, { ok: true });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

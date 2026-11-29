@@ -20,7 +20,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-/** manifest.json produit par scripts/scan_lod/build_tiles.py */
+/** manifest.json produit par le tuilage (integrations/scan-tiler, ou l'ancien scripts/scan_lod). */
 interface ScanManifest {
   tileMax: number;
   levels: number[];
@@ -29,6 +29,9 @@ interface ScanManifest {
     geometry: string;
     bbox: { min: [number, number, number]; max: [number, number, number] };
     textures: Record<string, string>;
+    /** Taille de la texture au niveau maximal (v2 : hauteur ajustée au contenu). */
+    width?: number;
+    height?: number;
   }[];
 }
 
@@ -54,6 +57,8 @@ interface TileState {
   id: string;
   mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
   textures: Record<string, string>;
+  /** Hauteur / largeur de la texture (1 pour les tuiles carrées). */
+  aspect: number;
   sphere: Sphere; // monde
   base: Texture; // niveau minimal, toujours résident
   hi: Texture | null; // niveau courant > base
@@ -102,7 +107,7 @@ const INITIAL_CONCURRENCY = 8;
  * KTX2 ETC1S, transcodé en format compressé GPU (0,5 à 1 o/px), on compte 1 o/px.
  */
 let bytesPerPixel = 4;
-const textureBytes = (size: number) => (size * size * bytesPerPixel * 4) / 3;
+const textureBytes = (size: number, aspect = 1) => (size * size * aspect * bytesPerPixel * 4) / 3;
 
 /**
  * Scan des plafonds en tuiles avec LOD de texture.
@@ -186,7 +191,7 @@ export async function createScanLod(opts: ScanLodOptions) {
       const min = new Vector3(...t.bbox.min);
       const max = new Vector3(...t.bbox.max);
       const sphere = new Sphere(min.clone().add(max).multiplyScalar(0.5), min.distanceTo(max) / 2).applyMatrix4(root.matrixWorld);
-      return { id: t.id, mesh, textures: t.textures, sphere, base, hi: null, level: minLevel, loading: null, wantLowerSince: 0, screenPx: 0 };
+      return { id: t.id, mesh, textures: t.textures, aspect: t.width && t.height ? t.height / t.width : 1, sphere, base, hi: null, level: minLevel, loading: null, wantLowerSince: 0, screenPx: 0 };
     } catch (err) {
       console.warn(`[scan] tuile ${t.id} ignorée`, err);
       return null;
@@ -308,9 +313,9 @@ export async function createScanLod(opts: ScanLodOptions) {
       let i = levels.findIndex((l) => l >= wanted);
       if (i < 0) i = levels.length - 1;
       // Hors budget : niveau inférieur (pas forcément la moitié, ex. 2048 → 256).
-      while (i > 0 && used + textureBytes(levels[i]) > budget) i--;
+      while (i > 0 && used + textureBytes(levels[i], t.aspect) > budget) i--;
       const level = levels[i];
-      if (level > minLevel) used += textureBytes(level);
+      if (level > minLevel) used += textureBytes(level, t.aspect);
 
       if (level > t.level) {
         t.wantLowerSince = 0;
@@ -333,7 +338,7 @@ export async function createScanLod(opts: ScanLodOptions) {
     let bytes = 0;
     for (const t of tiles) {
       perLevel[t.level] = (perLevel[t.level] ?? 0) + 1;
-      bytes += textureBytes(minLevel) + (t.level > minLevel ? textureBytes(t.level) : 0);
+      bytes += textureBytes(minLevel, t.aspect) + (t.level > minLevel ? textureBytes(t.level, t.aspect) : 0);
     }
     return { perLevel, textureMB: Math.round(bytes / 1048576), loading: inFlight };
   }

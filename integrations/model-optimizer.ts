@@ -72,7 +72,7 @@ export interface OptimizeReport {
 }
 
 /** KTX-Software installé ? (`ktx` dans le PATH, ou KTX_BIN, ou dossier d'installation Windows). */
-async function findKtx(): Promise<string | null> {
+export async function findKtx(): Promise<string | null> {
   const candidates = [process.env.KTX_BIN ? join(process.env.KTX_BIN, 'ktx') : '', 'ktx', 'C:\\Program Files\\KTX-Software\\bin\\ktx.exe'].filter(Boolean);
   for (const c of candidates) {
     try {
@@ -204,4 +204,22 @@ async function encodeWithWasm(src: Buffer, o: OptimizeOptions): Promise<Uint8Arr
   return o.textures === 'etc1s'
     ? encodeToKTX2(new Uint8Array(src), { ...common, isUASTC: false, qualityLevel: clamp(o.quality, 1, 255), compressionLevel: clamp(o.effort, 0, 6) })
     : encodeToKTX2(new Uint8Array(src), { ...common, isUASTC: true, uastcLDRQualityLevel: clamp(o.quality, 0, 3), enableRDO: o.quality < 3, rdoQualityLevel: 1, needSupercompression: true });
+}
+
+/**
+ * Encode une image (PNG/JPEG en entrée) dans le format demandé, hors GLB (tuiles du scan).
+ * `ktxBin` : résultat de findKtx() (null : encodeur WebAssembly). Renvoie l'extension.
+ */
+export async function encodeImage(src: Buffer, o: Pick<OptimizeOptions, 'textures' | 'quality' | 'effort'>, ktxBin: string | null, tmpBase: string): Promise<{ data: Uint8Array; ext: string }> {
+  const opts = { ...DEFAULT_OPTIONS, ...o };
+  if (o.textures === 'jpeg') return { data: await sharp(src).jpeg({ quality: clamp(o.quality, 1, 100), mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer(), ext: 'jpg' };
+  if (o.textures === 'webp') {
+    const q = clamp(o.quality, 1, 100);
+    return { data: await sharp(src).webp(q >= 100 ? { lossless: true, effort: 6 } : { quality: q, effort: 6 }).toBuffer(), ext: 'webp' };
+  }
+  if (o.textures === 'etc1s' || o.textures === 'uastc') {
+    const data = ktxBin ? await encodeWithKtx(ktxBin, src, opts, false, tmpBase) : await encodeWithWasm(src, opts);
+    return { data, ext: 'ktx2' };
+  }
+  return { data: await sharp(src).png().toBuffer(), ext: 'png' };
 }

@@ -3,12 +3,13 @@
  * Après `astro build` : retire de dist/ ce qui ne doit pas être mis en ligne.
  *
  * - Les modèles SOURCE (non optimisés) : ils servent aux scripts d'optimisation en
- *   local ; le site ne charge que models/opt/ et models/scan_lod_opt/.
+ *   local ; le site ne charge que models/opt/ et le tuilage du scan utilisé par la scène
+ *   (les autres tuilages et les aperçus des UV sont retirés).
  * - Avec `--sans-admin` : l'espace client et la page de connexion, pour un hébergeur
  *   sans fonctions serveur (GitHub Pages) où ils ne pourraient pas être protégés.
  * - Avec `--racine <projet>` : la racine redirige vers /<projet>/ (domaine d'un seul projet).
  */
-import { readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +44,24 @@ for (const slug of slugs) {
   rm(`${models}/scan_lod`);
   rm(`${models}/3dtile`);
   rm(`${models}/3dtile_opt`);
+  rm(`${models}/src`);
+  // Tuilages du scan (dossiers avec manifest.json) : seul celui que la scène utilise est
+  // publié, sans ses aperçus des UV.
+  let scene = '';
+  try {
+    scene = readFileSync(fileURLToPath(new URL(`../projects/${slug}/scene.json`, import.meta.url)), 'utf8');
+  } catch {
+    scene = '';
+  }
+  for (const d of readdirSync(join(dist, models))) {
+    try {
+      statSync(join(dist, models, d, 'manifest.json'));
+    } catch {
+      continue;
+    }
+    if (scene.includes(`/models/${d}/manifest.json`)) rm(`${models}/${d}/_apercu`);
+    else rm(`${models}/${d}`);
+  }
 }
 
 if (process.argv.includes('--sans-admin')) {
