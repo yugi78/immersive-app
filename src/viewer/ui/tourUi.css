@@ -2554,3 +2554,145 @@
     height: 44px;
   }
 }
+
+/* =====================================================================================
+   SYSTÈME DES BOUTONS (barres, ligne du bas, en-tête) : une seule taille de texte et une
+   seule hauteur pour tous les boutons, une marge unique au bord de l'écran, un écart
+   unique entre éléments. Seul l'appareil change ces valeurs (écran large / mobile).
+   ===================================================================================== */
+.pv-ui {
+  --pvb-btn-h: 44px;
+  --pvb-btn-fs: 15px;
+  --pvb-gap: 12px;
+  --pvb-edge: 24px;
+  --pvb-panel-h: 60px;
+}
+@container pv (max-width: 719px) {
+  /* Posées sur les enfants : une requête de conteneur ne s'applique pas au conteneur lui-même. */
+  .pv-ui > * {
+    --pvb-btn-h: 42px;
+    --pvb-btn-fs: clamp(11.5px, 3.2cqw, 13.5px);
+    --pvb-gap: 10px;
+    --pvb-edge: 12px;
+    --pvb-panel-h: 42px;
+  }
+}
+/* Pilules : même hauteur, même texte (blanches et noires), mêmes marges intérieures. */
+.pv-ui .pv-bar .pv-pill,
+.pv-ui .pv-head__actions .pv-pill {
+  height: var(--pvb-btn-h) !important;
+  font-size: var(--pvb-btn-fs) !important;
+  line-height: 1.05;
+  padding: 0 16px 0 18px !important;
+  gap: 10px !important;
+}
+/* Pilule blanche avec icône dans un rond : le rond près du bord. */
+.pv-ui .pv-bar .pv-pill:not(.pv-pill--dark):has(> i),
+.pv-ui .pv-head__actions .pv-pill:not(.pv-pill--dark):has(> i) {
+  padding-right: 7px !important;
+}
+.pv-ui .pv-bar .pv-pill:not(.pv-pill--dark) > i,
+.pv-ui .pv-head__actions .pv-pill:not(.pv-pill--dark) > i {
+  width: calc(var(--pvb-btn-h) - 14px);
+  height: calc(var(--pvb-btn-h) - 14px);
+}
+.pv-ui .pv-bar .pv-pill > i svg,
+.pv-ui .pv-head__actions .pv-pill > i svg {
+  width: 17px;
+  height: 17px;
+}
+/* Ronds (Collection, Carte, Partager sur mobile…) : de la hauteur des pilules. */
+.pv-ui .pv-dock .pv-round,
+.pv-ui .pv-bar__center .pv-round,
+.pv-ui .pv-bar__left .pv-round,
+.pv-ui .pv-bar__right .pv-round {
+  width: var(--pvb-btn-h);
+  height: var(--pvb-btn-h);
+}
+
+/* Ligne du bas : marge unique au bord (côtés et bas), écart unique entre éléments. */
+.pv-ui .pv-dock {
+  left: var(--pvb-edge);
+  right: var(--pvb-edge);
+  bottom: max(var(--pvb-edge), env(safe-area-inset-bottom));
+  gap: var(--pvb-gap);
+  column-gap: var(--pvb-gap);
+  row-gap: var(--pvb-gap);
+}
+.pv-ui .pv-dock .pv-bar__left,
+.pv-ui .pv-dock .pv-bar__right {
+  gap: var(--pvb-gap);
+  margin-right: 0;
+  height: var(--pvb-panel-h);
+}
+.pv-ui .pv-dock .pv-minimap {
+  margin-left: 0;
+}
+.pv-ui .pv-tl {
+  height: var(--pvb-panel-h);
+}
+.pv-ui .pv-tl__pause {
+  width: calc(var(--pvb-panel-h) - 12px);
+  height: calc(var(--pvb-panel-h) - 12px);
+}
+/* Monument : même distance au haut et au bord que le titre. */
+.pv-ui .pv-bar__top {
+  top: var(--pvb-edge);
+  right: var(--pvb-edge);
+}
+/* En-tête : titre, auteur et boutons alignés à gauche, écarts réguliers. */
+.pv-ui .pv-head {
+  top: var(--pvb-edge);
+  left: var(--pvb-edge);
+}
+.pv-ui .pv-author {
+  margin: 10px 0 0;
+}
+.pv-ui .pv-head__actions {
+  margin-top: 18px;
+  gap: var(--pvb-gap);
+}
+@container pv (max-width: 719px) {
+  .pv-ui .pv-bar .pv-pill,
+  .pv-ui .pv-head__actions .pv-pill {
+    padding: 0 3cqw 0 3.6cqw !important;
+    gap: 2.2cqw !important;
+  }
+  .pv-ui .pv-bar .pv-pill:not(.pv-pill--dark):has(> i),
+  .pv-ui .pv-head__actions .pv-pill:not(.pv-pill--dark):has(> i) {
+    padding-right: 1.5cqw !important;
+  }
+  .pv-ui .pv-head__actions .pv-headshare {
+    width: var(--pvb-btn-h);
+    height: var(--pvb-btn-h);
+    padding: 0 !important;
+  }
+  .pv-ui .pv-dock .pv-bar__left,
+  .pv-ui .pv-dock .pv-bar__right {
+    height: auto;
+  }
+  .pv-ui .pv-dock [data-el='back'] span {
+    max-width: 16cqw;
+  }
+  /* Mobile : en-tête et monument à 20 px des bords (le titre est grand). */
+  .pv-ui .pv-head {
+    top: max(20px, env(safe-area-inset-top));
+    left: 20px;
+    right: 20px;
+  }
+  .pv-ui .pv-bar__top {
+    top: max(20px, env(safe-area-inset-top));
+    right: 20px;
+  }
+  .pv-ui .pv-author {
+    margin-top: 6px;
+  }
+  .pv-ui .pv-head__actions {
+    margin-top: 14px;
+  }
+  .pv-ui > .pv-spotcard {
+    left: var(--pvb-edge);
+    right: var(--pvb-edge);
+    bottom: calc(max(var(--pvb-edge), env(safe-area-inset-bottom)) + var(--pvb-panel-h) + var(--pvb-btn-h) + 2 * var(--pvb-gap));
+  }
+}
