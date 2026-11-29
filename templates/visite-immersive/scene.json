@@ -1,0 +1,48 @@
+{
+  "project": {
+    "name": "{{name}}",
+    "title": "{{name}}"
+  },
+  "objects": [],
+  "materials": {
+    "clay": {
+      "unlit": true,
+      "cutaway": true,
+      "cuts": [
+        "d-0tcwuz"
+      ],
+      "grade": "clay",
+      "mist": true
+    },
+    "clay-coupe": {
+      "unlit": true,
+      "doubleSided": true,
+      "cutaway": true,
+      "grade": "clay",
+      "mist": true
+    },
+    "remplissage": {
+      "unlit": true,
+      "fill": "coupe",
+      "mist": true
+    },
+    "scan": {
+      "unlit": true,
+      "cutaway": true,
+      "grade": "scan",
+      "mist": false
+    }
+  },
+  "decoders": {
+    "basisTranscoderPath": "/libs/basis/"
+  },
+  "renderer": {
+    "maxPixelRatioDesktop": 2,
+    "maxPixelRatioMobile": 2
+  },
+  "camera": {
+    "fov": 40,
+    "near": 0.5,
+    "far": 6000
+  }
+}

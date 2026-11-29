@@ -20,6 +20,10 @@ import { fileURLToPath } from 'node:url';
 const ROUTE = '/__admin/scene-config';
 const UPLOAD = '/__admin/upload';
 const STRUCTURE = '/__admin/scene-structure';
+/** Création d'un projet depuis un modèle (templates/<modèle>/) : en local uniquement. */
+const NEW_PROJECT = '/__admin/new-project';
+/** Identifiants pris par les pages et dossiers du site. */
+const RESERVED = new Set(['admin', 'api', 'connexion', 'projects', 'templates', 'libs', 'fonts', 'media', 'models', '404', 'index']);
 const UPLOAD_MAX = 15 * 1024 * 1024;
 
 export default function sceneConfigApi(): AstroIntegration {
@@ -47,6 +51,57 @@ export default function sceneConfigApi(): AstroIntegration {
         }
         const schema = fileURLToPath(new URL('./scene-config-schema.ts', import.meta.url));
 
+
+        // Nouveau projet : copie d'un modèle (scene.json, content.json) avec son nom.
+        const templatesDir = fileURLToPath(new URL('../templates/', import.meta.url));
+        server.middlewares.use(NEW_PROJECT, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
+          try {
+            let raw = '';
+            for await (const chunk of req) raw += chunk;
+            const body = JSON.parse(raw) as { name?: unknown; slug?: unknown; template?: unknown };
+            const name = typeof body.name === 'string' ? body.name.trim() : '';
+            const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
+            const template = typeof body.template === 'string' ? body.template : '';
+            if (!name || name.length > 80) throw new Error('Nom du projet requis (80 caractères au plus)');
+            if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) throw new Error('Identifiant : minuscules, chiffres et tirets (ex. « musee-orsay »)');
+            if (RESERVED.has(slug)) throw new Error(`Identifiant réservé : ${slug}`);
+            if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(template)) throw new Error('Modèle invalide');
+            const dir = join(projectsDir, slug);
+            const exists = await access(dir).then(
+              () => true,
+              () => false,
+            );
+            if (exists) throw new Error(`Un projet « ${slug} » existe déjà`);
+            const tdir = join(templatesDir, template);
+            // Le nom est inséré dans les chaînes JSON du modèle (échappé).
+            const esc = JSON.stringify(name).slice(1, -1);
+            const fill = (text: string) => text.split('{{name}}').join(esc);
+            const [scene, content] = await Promise.all([readFile(join(tdir, 'scene.json'), 'utf8'), readFile(join(tdir, 'content.json'), 'utf8')]).catch(() => {
+              throw new Error(`Modèle introuvable : ${template}`);
+            });
+            // Contrôle : le résultat doit rester du JSON valide.
+            JSON.parse(fill(scene));
+            JSON.parse(fill(content));
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, 'scene.json'), fill(scene), 'utf8');
+            await writeFile(join(dir, 'content.json'), fill(content), 'utf8');
+            await mkdir(join(publicProjects, slug, 'media'), { recursive: true });
+            await mkdir(join(publicProjects, slug, 'models'), { recursive: true });
+            // Le registre des projets (import.meta.glob) et les pages /<projet>/ sont recalculés :
+            // on signale un changement du registre (sans toucher au fichier).
+            server.watcher.emit('change', fileURLToPath(new URL('../src/viewer/config/projects.ts', import.meta.url)));
+            logger.info(`nouveau projet « ${name} » : projects/${slug}/ (modèle ${template})`);
+            send(200, { ok: true, slug });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
 
         // Structure de la scène (objets + matériaux) : administration complète en local uniquement.
 

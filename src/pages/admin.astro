@@ -10,6 +10,12 @@ import { PROJECT_SLUGS, PROJECTS } from '../viewer/config/projects';
 import { withBase } from '../viewer/url';
 
 const local = import.meta.env.DEV;
+// Modèles de projet (templates/<modèle>/template.json) : proposés à la création (local).
+const templateFiles = import.meta.glob<{ name?: string; description?: string }>('/templates/*/template.json', { eager: true, import: 'default' });
+const templates = Object.entries(templateFiles)
+	.map(([path, t]) => ({ id: /\/templates\/([^/]+)\//.exec(path)?.[1] ?? '', name: t.name ?? '', description: t.description ?? '' }))
+	.filter((t) => t.id)
+	.sort((a, b) => a.name.localeCompare(b.name));
 const projects = PROJECT_SLUGS.map((slug) => {
 	const cfg = PROJECTS[slug];
 	return {
@@ -161,6 +167,85 @@ const projects = PROJECT_SLUGS.map((slug) => {
 				text-align: center;
 				padding: 24px;
 			}
+			li.new button.open {
+				height: 40px;
+				padding: 0 18px;
+				border: 0;
+				border-radius: 10px;
+				background: #141414;
+				color: #fff;
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
+			form.create {
+				display: grid;
+				gap: 10px;
+				width: 100%;
+				text-align: left;
+			}
+			form.create b {
+				color: #141414;
+				font-size: 16px;
+			}
+			form.create label {
+				display: grid;
+				gap: 4px;
+				color: #6b6862;
+				font-size: 12px;
+				font-weight: 600;
+			}
+			form.create input,
+			form.create select {
+				height: 38px;
+				box-sizing: border-box;
+				padding: 0 10px;
+				border: 1px solid #d6d3cd;
+				border-radius: 10px;
+				background: #fff;
+				color: #141414;
+				font: inherit;
+			}
+			form.create .slug {
+				display: flex;
+				align-items: center;
+				gap: 2px;
+			}
+			form.create .slug span {
+				color: #6b6862;
+			}
+			form.create .slug input {
+				flex: 1;
+			}
+			form.create small {
+				color: #6b6862;
+				font-weight: 400;
+			}
+			form.create .row {
+				display: flex;
+				gap: 8px;
+				margin-top: 4px;
+			}
+			form.create .row button {
+				height: 38px;
+				padding: 0 16px;
+				border: 1px solid #d6d3cd;
+				border-radius: 10px;
+				background: #fff;
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
+			form.create .row button[type='submit'] {
+				border-color: #3b5bff;
+				background: #3b5bff;
+				color: #fff;
+			}
+			form.create .error {
+				margin: 0;
+				color: #c62828;
+				font-size: 13px;
+			}
 		</style>
 	</head>
 	<body>
@@ -201,10 +286,113 @@ const projects = PROJECT_SLUGS.map((slug) => {
 									</div>
 								</li>
 							))}
-							{local && <li class="new">Nouveau projet : bientôt (création depuis cet accueil).</li>}
+							{local && (
+								<li class="new">
+									<button type="button" class="open" id="new-open">
+										+ Nouveau projet
+									</button>
+									<form class="create" id="new-form" hidden>
+										<b>Nouveau projet</b>
+										<label>
+											Nom
+											<input name="name" required maxlength="80" placeholder="Musée d’Orsay" autocomplete="off" />
+										</label>
+										<label>
+											Adresse
+											<span class="slug">
+												<span>/</span>
+												<input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="musee-orsay" autocomplete="off" />
+											</span>
+											<small>Minuscules, chiffres et tirets ; elle ne change plus ensuite.</small>
+										</label>
+										<label>
+											Modèle
+											<select name="template">
+												{templates.map((t) => (
+													<option value={t.id} title={t.description}>
+														{t.name}
+													</option>
+												))}
+											</select>
+											<small>{templates[0]?.description}</small>
+										</label>
+										<p class="error" id="new-error" hidden />
+										<div class="row">
+											<button type="submit">Créer</button>
+											<button type="button" id="new-cancel">
+												Annuler
+											</button>
+										</div>
+									</form>
+								</li>
+							)}
 						</ul>
 					</main>
 		<script>
+			/** Ouvre un projet tout juste créé dès que le serveur de dev le sert (il lui faut un instant). */
+			async function openWhenReady(slug: string) {
+				const url = `/${slug}/admin/`;
+				for (let i = 0; i < 40; i++) {
+					const ok = await fetch(url, { method: 'HEAD' }).then(
+						(r) => r.ok,
+						() => false,
+					);
+					if (ok) break;
+					await new Promise((r) => setTimeout(r, 500));
+				}
+				sessionStorage.removeItem('pv-open-project');
+				location.assign(url);
+			}
+			// Projet tout juste créé : la page a pu être rechargée par le serveur de dev.
+			const pending = sessionStorage.getItem('pv-open-project');
+			if (pending) openWhenReady(pending);
+			// Nouveau projet (local) : formulaire, identifiant tiré du nom, création, ouverture.
+			const form = document.querySelector<HTMLFormElement>('#new-form');
+			const open = document.querySelector<HTMLButtonElement>('#new-open');
+			if (form && open) {
+				const slugOf = (name: string) =>
+					name
+						.normalize('NFD')
+						.replace(/[\u0300-\u036f]/g, '')
+						.toLowerCase()
+						.replace(/[^a-z0-9]+/g, '-')
+						.replace(/^-+|-+$/g, '')
+						.slice(0, 63);
+				const name = form.elements.namedItem('name') as HTMLInputElement;
+				const slug = form.elements.namedItem('slug') as HTMLInputElement;
+				const error = form.querySelector<HTMLElement>('#new-error')!;
+				let slugTouched = false;
+				open.addEventListener('click', () => {
+					open.hidden = true;
+					form.hidden = false;
+					name.focus();
+				});
+				form.querySelector('#new-cancel')!.addEventListener('click', () => {
+					form.hidden = true;
+					open.hidden = false;
+				});
+				name.addEventListener('input', () => {
+					if (!slugTouched) slug.value = slugOf(name.value);
+				});
+				slug.addEventListener('input', () => (slugTouched = true));
+				form.addEventListener('submit', async (e) => {
+					e.preventDefault();
+					error.hidden = true;
+					const data = Object.fromEntries(new FormData(form));
+					const res = await fetch('/__admin/new-project', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+					const out = await res.json().catch(() => ({ error: 'Réponse invalide' }));
+					if (!res.ok) {
+						error.textContent = out.error ?? 'Échec de la création';
+						error.hidden = false;
+						return;
+					}
+					// Le serveur de dev découvre le nouveau dossier et recharge la page : le projet à
+					// ouvrir est mémorisé, la page rechargée (ou le délai) l'ouvre.
+					form.querySelector<HTMLButtonElement>('button[type=submit]')!.textContent = 'Création…';
+					sessionStorage.setItem('pv-open-project', out.slug);
+					openWhenReady(out.slug);
+				});
+			}
 			document.querySelector('#logout')?.addEventListener('click', async () => {
 				await fetch('/api/logout', { method: 'POST' }).catch(() => {});
 				location.assign('/');

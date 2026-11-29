@@ -1,4 +1,4 @@
-import { Box3Helper, Color, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
 import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
@@ -227,9 +227,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
 
   // 1. Référence : bbox du Panthéon → cible d'orbite, centre de découpe, hauteur du sol.
   const refAsset = assets.find((a) => objOf(a).reference) ?? assets[0];
-  if (!refAsset) throw new Error('Aucun objet de référence (« reference »: true) dans scene.json');
-  const focusCfg = { x: cfg.focus.offsetX ?? 0, y: cfg.focus.heightOffset, z: cfg.focus.offsetZ ?? 0 };
-  const reference = computeReference(refAsset.root, focusCfg);
+  const focusCfg = { x: cfg.focus?.offsetX ?? 0, y: cfg.focus?.heightOffset ?? 0, z: cfg.focus?.offsetZ ?? 0 };
+  // Projet sans modèle 3D (tout juste créé) : sol quadrillé et volume de référence de
+  // 40 × 20 × 40 m, pour que caméra, orbite et découpe aient un repère.
+  let refRoot = refAsset?.root;
+  if (!refRoot) {
+    console.info('[viewer] aucun modèle 3D : repère par défaut (ajoutez des objets dans scene.json)');
+    const grid = new GridHelper(120, 24, 0x8a8a8a, 0x4a4a4a);
+    grid.name = 'placeholder-grid';
+    scene.add(grid);
+    const ref = new Mesh(new BoxGeometry(40, 20, 40), new MeshBasicMaterial({ visible: false }));
+    ref.position.set(0, 10, 0);
+    ref.name = 'placeholder-reference';
+    scene.add(ref);
+    refRoot = ref;
+  }
+  const reference = computeReference(refRoot, focusCfg);
   // Repères bbox + focus (le back-office a les siens, déplaçables au gizmo).
   if (debug && !opts.editor) {
     scene.add(new Box3Helper(reference.box, new Color('#e8590c')));

@@ -171,7 +171,8 @@ export function createEditorTools(ctx: EditorContext) {
   function keysOf(cfg: TourConfig) {
     return cfg.works.map((w) => `${w.cameraPoints.length}${w.bounds ? 'b' : ''}h${w.hotspots?.length ?? 0}`).join('|');
   }
-  let builtKeys = '';
+  /** null : jamais construits (un projet sans œuvre a une signature vide, il faut quand même le point central). */
+  let builtKeys: string | null = null;
   let lastCfg: TourConfig | null = null;
 
   /**

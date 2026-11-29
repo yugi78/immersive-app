@@ -1,0 +1,547 @@
+{
+  "version": 1,
+  "start": {
+    "enabled": true,
+    "title": "{{name}}",
+    "description": "",
+    "image": "",
+    "button": "Entrer"
+  },
+  "scenario": {
+    "intro": {
+      "enabled": false,
+      "style": "sky",
+      "durationMs": 4500,
+      "startHeightAboveGround": 200,
+      "startDistance": 350,
+      "sweepDeg": 70,
+      "waypoints": [],
+      "look": null,
+      "cut": [
+        "exterieur"
+      ],
+      "interruptible": false,
+      "endAtNext": true
+    },
+    "loop": {
+      "enabled": false,
+      "shots": [],
+      "cut": []
+    },
+    "firstMode": "orbit",
+    "orbit": {
+      "start": {
+        "distance": 190,
+        "azimuthDeg": 200,
+        "elevationDeg": 25
+      },
+      "minDistance": 15,
+      "maxDistance": 600,
+      "dampingFactor": 0.08,
+      "groundMargin": 1.5,
+      "autoRotateSpeed": 0.4,
+      "idle": {
+        "action": "rotate",
+        "afterMs": 4000
+      },
+      "cut": [
+        "exterieur",
+        "oeuvre"
+      ]
+    },
+    "tour": {
+      "startWork": 0,
+      "workCut": [
+        "oeuvre"
+      ],
+      "transitCut": [
+        "transition"
+      ],
+      "transitFade": {
+        "transition": 0.2
+      }
+    },
+    "passages": {
+      "orbit>tour": {
+        "kind": "direct",
+        "durationMs": 4000,
+        "waypoints": [],
+        "look": null,
+        "cut": [],
+        "cutFade": {}
+      },
+      "tour>orbit": {
+        "kind": "direct",
+        "durationMs": 4000,
+        "waypoints": [],
+        "look": null,
+        "cut": [],
+        "cutFade": {}
+      }
+    },
+    "blend": {
+      "durationMs": 2500,
+      "cut": [
+        "transition"
+      ],
+      "cutFade": {
+        "transition": 0.2
+      }
+    },
+    "motion": {
+      "enabled": false,
+      "shots": [],
+      "repeat": true,
+      "cut": [
+        "transition"
+      ],
+      "interruptible": true,
+      "resumeMs": 4000,
+      "timeline": true,
+      "captionMs": 3000,
+      "dof": false,
+      "markers": [],
+      "transition": {
+        "durationMs": 3000
+      }
+    },
+    "transitions": {
+      "orbit>tour": {
+        "durationMs": 3000,
+        "outRange": {
+          "exterieur": [
+            0.95,
+            1
+          ],
+          "d-0tcwuz": [
+            0.86,
+            0.93
+          ]
+        },
+        "inRange": {},
+        "turn": [
+          0.65,
+          1
+        ]
+      },
+      "tour>orbit": {
+        "outRange": {
+          "oeuvre": [
+            0,
+            0.07
+          ]
+        },
+        "inRange": {
+          "exterieur": [
+            0.25,
+            0.7
+          ],
+          "d-0tcwuz": [
+            0,
+            0.05
+          ]
+        },
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "orbit>motion": {
+        "outRange": {
+          "exterieur": [
+            0.88,
+            1
+          ],
+          "d-0tcwuz": [
+            0,
+            0.08
+          ]
+        },
+        "inRange": {
+          "transition": [
+            0,
+            1
+          ]
+        },
+        "turn": [
+          0.64,
+          1
+        ]
+      },
+      "motion>orbit": {
+        "outRange": {},
+        "inRange": {
+          "exterieur": [
+            0.43,
+            0.69
+          ],
+          "d-0tcwuz": [
+            0,
+            0.09
+          ],
+          "oeuvre": [
+            0,
+            0.15
+          ]
+        },
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "motion>tour": {
+        "outRange": {},
+        "inRange": {},
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "tour>motion": {
+        "outRange": {},
+        "inRange": {},
+        "turn": [
+          0,
+          1
+        ]
+      }
+    }
+  },
+  "focus": {
+    "heightOffset": 0,
+    "offsetX": 0,
+    "offsetZ": 0
+  },
+  "cutaway": {
+    "cutColor": "#000000",
+    "presets": [
+      {
+        "id": "exterieur",
+        "name": "Vue extérieure",
+        "kind": "cylinder",
+        "radius": 80,
+        "feather": 4,
+        "fadeStartDistance": 400,
+        "fadeEndDistance": 210,
+        "cameraRadius": 4
+      },
+      {
+        "id": "transition",
+        "name": "Transition",
+        "kind": "sphere",
+        "radius": 8,
+        "feather": 3,
+        "fadeStartDistance": 400,
+        "fadeEndDistance": 200,
+        "cameraRadius": 0
+      },
+      {
+        "id": "oeuvre",
+        "name": "Sur l’œuvre",
+        "kind": "sphere",
+        "radius": 4,
+        "feather": 1,
+        "fadeStartDistance": 400,
+        "fadeEndDistance": 200,
+        "cameraRadius": 0
+      },
+      {
+        "id": "d-0tcwuz",
+        "name": "clip ville",
+        "kind": "sphere",
+        "radius": 40,
+        "feather": 6.75,
+        "fadeStartDistance": 400,
+        "fadeEndDistance": 200,
+        "cameraRadius": 0
+      }
+    ],
+    "use": {
+      "work": "oeuvre",
+      "transit": "transition"
+    },
+    "transitFade": 0.2
+  },
+  "mist": {
+    "startDistance": 160,
+    "endDistance": 770,
+    "color": "#d7d7e5"
+  },
+  "clay": {
+    "hue": 0,
+    "saturation": 1,
+    "contrast": 1.29,
+    "brightness": 0,
+    "gamma": 1.67
+  },
+  "scanGrade": {
+    "saturation": 1.42,
+    "contrast": 0.96,
+    "shadows": -0.13,
+    "highlights": -0.22
+  },
+  "dof": {
+    "enabled": true,
+    "autoFocus": true,
+    "focusDistance": 85,
+    "focusRange": 98,
+    "aperture": 2,
+    "maxBlur": 11.5
+  },
+  "tour": {
+    "durations": {
+      "enterMs": 1400,
+      "betweenMs": 3000,
+      "exitMs": 3000
+    },
+    "loopSpeed": 0.8,
+    "hotspotIntervalMs": 6000,
+    "cutFadeStart": 0.96,
+    "resumeDelayMs": 2000,
+    "viaHub": false,
+    "cubeResumeMs": 5000,
+    "hub": {
+      "position": [
+        0,
+        10,
+        0
+      ]
+    },
+    "works": []
+  },
+  "ui": {
+    "aboutHtml": "<p>{{name}}</p><p>Crédits à compléter.</p>",
+    "minimap": {
+      "rotationDesktop": 0,
+      "rotationMobile": 0
+    },
+    "map": {
+      "title": "{{name}}",
+      "subtitle": "Carte interactive",
+      "hint": "Rapprochez-vous, zoomez et cliquez sur les points d'intérêt.",
+      "background": "#beb6ae",
+      "planRotationDesktop": 0,
+      "planRotationMobile": 0,
+      "views": [
+        {
+          "name": "Plan",
+          "kind": "plan",
+          "center": [
+            0,
+            10,
+            0
+          ],
+          "yaw": 0,
+          "width": 120,
+          "height": 100
+        }
+      ]
+    }
+  },
+  "design": {
+    "colors": [
+      {
+        "id": "noir",
+        "name": "Noir",
+        "value": "#000000"
+      },
+      {
+        "id": "blanc",
+        "name": "Blanc",
+        "value": "#ffffff"
+      }
+    ],
+    "radii": [
+      {
+        "id": "bouton",
+        "name": "Bouton",
+        "value": 999
+      },
+      {
+        "id": "carte",
+        "name": "Carte",
+        "value": 14
+      },
+      {
+        "id": "bandeau",
+        "name": "Bandeau",
+        "value": 12
+      },
+      {
+        "id": "petit",
+        "name": "Petit",
+        "value": 9
+      }
+    ],
+    "components": {
+      "bouton-sombre": {
+        "name": "Bouton sombre",
+        "kind": "button",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "bouton-clair": {
+        "name": "Bouton clair",
+        "kind": "button",
+        "bg": "blanc",
+        "fg": "noir",
+        "radius": "bouton"
+      },
+      "texte": {
+        "name": "Lien texte",
+        "kind": "button",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "bandeau": {
+        "name": "Bandeau",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bandeau"
+      },
+      "encart": {
+        "name": "Encart",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "carte"
+      },
+      "vignette": {
+        "name": "Vignette",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "petit"
+      },
+      "carte-oeuvre": {
+        "name": "Carte d’œuvre",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bandeau"
+      },
+      "titre": {
+        "name": "Titre",
+        "kind": "text",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "legende": {
+        "name": "Texte courant",
+        "kind": "text",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "point": {
+        "name": "Point",
+        "kind": "point",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "piste": {
+        "name": "Piste de timeline",
+        "kind": "point",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      }
+    },
+    "elements": {
+      "motiongo": {
+        "label": "Visite guidée",
+        "shape": {
+          "desktop": "pill",
+          "mobile": "pill"
+        }
+      },
+      "motiongo2": {
+        "label": "Parcours animé"
+      }
+    },
+    "fonts": [
+      {
+        "id": "mona-sans",
+        "name": "Mona Sans",
+        "family": "Mona Sans",
+        "src": ""
+      }
+    ],
+    "font": "mona-sans",
+    "icons": [],
+    "bars": {
+      "exterior": {
+        "left": [],
+        "center": [
+          "map",
+          "motion",
+          "collection"
+        ],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "motion": {
+        "left": [],
+        "center": [],
+        "right": [
+          "collection",
+          "orbit"
+        ],
+        "free": [],
+        "corner": null,
+        "top": "exit"
+      },
+      "tour": {
+        "left": [
+          "back"
+        ],
+        "center": [],
+        "right": [
+          "collection",
+          "orbit"
+        ],
+        "free": [],
+        "corner": null,
+        "top": "exit"
+      },
+      "map": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "collection": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "about": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      }
+    },
+    "buttons": [],
+    "panels": {
+      "minimap": [
+        "motion"
+      ],
+      "strip": []
+    }
+  }
+}
