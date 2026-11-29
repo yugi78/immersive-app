@@ -6,6 +6,7 @@ import { activeProject } from './project';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Button, XYZ } from './tourFields';
+import { ModelImport } from './ModelImport';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -192,9 +193,7 @@ export function StructurePanel() {
         title="Objets"
         icon={<Icon.box size={16} />}
         actions={
-          <span className="bo-field__hint" title="L'import d'un dossier de fichiers 3D arrive à l'étape suivante">
-            {objects.length} objets
-          </span>
+          <span className="bo-field__hint">{objects.length} objets</span>
         }
       >
         <ul className="bo-outliner" role="listbox" aria-label="Objets de la scène">
@@ -222,6 +221,7 @@ export function StructurePanel() {
             </li>
           ))}
         </ul>
+        <ModelImport objects={objects.map((o) => ({ id: o.id, name: o.name }))} materials={Object.keys(materials)} dirty={dirty} />
       </Section>
 
       {selected && (

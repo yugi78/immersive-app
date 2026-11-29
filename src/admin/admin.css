@@ -2337,3 +2337,53 @@ select.bo-input {
   color: var(--bo-accent);
   font-weight: 600;
 }
+
+/* Import d'un modèle 3D (Objets 3D, local) */
+.bo-import {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.bo-import__form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--bo-line, #e4e2dd);
+  border-radius: 12px;
+}
+.bo-import__report {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bo-accent-soft, #eef1ff);
+  font-size: 12px;
+}
+.bo-import__report ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.bo-import,
+.bo-import__form {
+  min-width: 0;
+}
+.bo-import .bo-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.bo-import .bo-cut__row .bo-input {
+  flex: 0 0 58%;
+  width: 58%;
+  max-width: 58%;
+}
+.bo-import .bo-scn__sechead small {
+  white-space: normal;
+}
+.bo-import .bo-seg {
+  flex-wrap: wrap;
+  height: auto;
+}
+.bo-import .bo-seg > button {
+  flex: 1 1 30%;
+}

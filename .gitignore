@@ -39,3 +39,5 @@ public/projects/*/models/scan_hd.glb
 public/projects/*/models/scan.glb
 # comptes de l'espace client (empreintes) : copie locale de ADMIN_USERS
 clients.local.json
+# sources des modèles importés depuis le back-office (versions optimisées dans models/)
+public/projects/*/models/src/

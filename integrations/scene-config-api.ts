@@ -22,6 +22,11 @@ const UPLOAD = '/__admin/upload';
 const STRUCTURE = '/__admin/scene-structure';
 /** Création d'un projet depuis un modèle (templates/<modèle>/) : en local uniquement. */
 const NEW_PROJECT = '/__admin/new-project';
+/** Import d'un modèle 3D (GLB) : optimisation et ajout à la scène, en local uniquement. */
+const IMPORT_MODEL = '/__admin/import-model';
+const MODEL_MAX = 1024 * 1024 * 1024;
+/** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
+const HOST_FILE_MAX = 25 * 1024 * 1024;
 /** Identifiants pris par les pages et dossiers du site. */
 const RESERVED = new Set(['admin', 'api', 'connexion', 'projects', 'templates', 'libs', 'fonts', 'media', 'models', '404', 'index']);
 const UPLOAD_MAX = 15 * 1024 * 1024;
@@ -98,6 +103,90 @@ export default function sceneConfigApi(): AstroIntegration {
             server.watcher.emit('change', fileURLToPath(new URL('../src/viewer/config/projects.ts', import.meta.url)));
             logger.info(`nouveau projet « ${name} » : projects/${slug}/ (modèle ${template})`);
             send(200, { ok: true, slug });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Import d'un modèle 3D : source gardée hors Git (models/src/), version optimisée
+        // dans models/, objet ajouté à scene.json (ou fichier d'un objet existant remplacé).
+        //   GET  ?probe            → { ktx: boolean } (KTX-Software installé ?)
+        //   POST ?project&name&options(JSON)  corps : le GLB brut
+        server.middlewares.use(IMPORT_MODEL, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          const opt = (await server.ssrLoadModule(fileURLToPath(new URL('./model-optimizer.ts', import.meta.url)))) as typeof import('./model-optimizer');
+          const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+          if (req.method === 'GET') {
+            const { execFile } = await import('node:child_process');
+            const tryKtx = (bin: string) => new Promise<boolean>((ok) => execFile(bin, ['--version'], (err) => ok(!err)));
+            const ktx = (await tryKtx('ktx')) || (await tryKtx('C:\\Program Files\\KTX-Software\\bin\\ktx.exe'));
+            return send(200, { ktx });
+          }
+          if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+          try {
+            const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
+            const raw = url.searchParams.get('name') ?? '';
+            const base = raw
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/\.glb$/i, '')
+              .replace(/[^\w-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 60);
+            if (!base || !/\.glb$/i.test(raw)) throw new Error('Fichier .glb attendu');
+            const options = JSON.parse(url.searchParams.get('options') ?? '{}') as Partial<import('./model-optimizer').OptimizeOptions> & {
+              objectName?: string;
+              material?: string;
+              replace?: string;
+            };
+            const chunks: Buffer[] = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > MODEL_MAX) throw new Error('Fichier trop lourd (1 Go max)');
+              chunks.push(chunk as Buffer);
+            }
+            const input = new Uint8Array(Buffer.concat(chunks));
+            const models = join(publicProjects, slug, 'models');
+            await mkdir(join(models, 'src'), { recursive: true });
+            await writeFile(join(models, 'src', `${base}.glb`), input);
+            logger.info(`import ${slug}/${base}.glb : optimisation…`);
+            const { glb, report } = await opt.optimizeGlb(input, options, (m) => logger.info(`  ${m}`));
+            await writeFile(join(models, `${base}.glb`), glb);
+            const file = `/projects/${slug}/models/${base}.glb`;
+
+            // scene.json : nouvel objet, ou fichier d'un objet existant remplacé.
+            const text = await readFile(sceneFile, 'utf8');
+            const scene = JSON.parse(text) as { objects?: Record<string, unknown>[]; materials?: Record<string, unknown> };
+            scene.objects ??= [];
+            scene.materials ??= {};
+            let id = options.replace ?? '';
+            const target = id ? scene.objects.find((o) => o.id === id) : undefined;
+            if (target) {
+              target.file = file;
+            } else {
+              const taken = new Set(scene.objects.map((o) => String(o.id)));
+              id = base.toLowerCase();
+              for (let i = 2; taken.has(id); i++) id = `${base.toLowerCase()}-${i}`;
+              let material = options.material && scene.materials[options.material] ? options.material : Object.keys(scene.materials)[0];
+              if (!material) {
+                material = 'standard';
+                scene.materials[material] = { unlit: true, mist: true };
+              }
+              const first = !scene.objects.some((o) => o.reference);
+              scene.objects.push({ id, name: options.objectName?.trim() || base, material, file, ...(first ? { reference: true } : {}) });
+            }
+            const eol = text.includes('\r\n') ? '\r\n' : '\n';
+            await writeFile(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+            const warnings: string[] = [];
+            if (glb.byteLength > HOST_FILE_MAX)
+              warnings.push(`Le fichier optimisé fait ${(glb.byteLength / 1048576).toFixed(1)} Mo : au-delà de 25 Mo, l’espace client (Cloudflare Pages) le refusera. Réduisez les textures ou passez en KTX2.`);
+            logger.info(`import ${slug}/${base}.glb : ${(report.before / 1e6).toFixed(2)} → ${(report.after / 1e6).toFixed(2)} Mo en ${report.seconds} s (objet ${id})`);
+            send(200, { ok: true, id, file, report, warnings });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }
