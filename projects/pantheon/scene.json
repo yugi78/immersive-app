@@ -54,7 +54,7 @@
       },
       "pick": true,
       "type": "tiled",
-      "manifest": "/projects/pantheon/models/scan_lod_opt/manifest.json",
+      "manifest": "/projects/pantheon/models/scan_tiles/manifest.json",
       "transform": [
         1.39382372288,
         0,
