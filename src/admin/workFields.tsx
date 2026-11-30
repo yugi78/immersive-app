@@ -68,7 +68,7 @@ export function ThumbnailUI({ value, onChange, name, label = 'Vignette (bandeau,
     }
   };
   return (
-    <FieldLabel label={label}>
+    <FieldLabel el="div" label={label}>
       <div style={{ display: 'grid', gap: 6 }}>
         {value ? (
           <img src={withBase(value)} alt="" className="bo-thumb" />
@@ -137,7 +137,7 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
   };
 
   return (
-    <FieldLabel label="Points d'intérêt (cycle automatique ou clic)">
+    <FieldLabel el="div" label="Points d'intérêt (cycle automatique ou clic)">
       <div style={{ display: 'grid', gap: 8 }}>
         {list.map((h, j) => (
           <div
@@ -234,7 +234,7 @@ function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: 
   const set = (j: number, b: ContentBlock) => commit(latest.current.map((x, k) => (k === j ? b : x)));
 
   return (
-    <FieldLabel label="Contenu « En savoir plus » (blocs)">
+    <FieldLabel el="div" label="Contenu « En savoir plus » (blocs)">
       <div style={{ display: 'grid', gap: 6 }}>
         {blocks.map((b, j) => (
           <div

@@ -62,7 +62,7 @@ function MapViewsUI({ value, onChange, readOnly }: { value: MapView[]; onChange:
     onChange(at < 0 ? [...views, wall] : [...views.slice(0, at), wall, ...views.slice(at)]);
   };
   return (
-    <FieldLabel label="Points de vue (une vignette chacun)" readOnly={readOnly}>
+    <FieldLabel el="div" label="Points de vue (une vignette chacun)" readOnly={readOnly}>
       <div style={{ display: 'grid', gap: 8 }}>
         <div style={row}>
           <Button variant="primary" icon={<Icon.map size={15} />} disabled={!viewer} onClick={() => viewer?.map.open(0)}>

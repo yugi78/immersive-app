@@ -131,7 +131,7 @@ function PointUI(props: {
   const viewer = useViewer();
   const [picking, setPicking] = useState(false);
   return (
-    <FieldLabel label={props.label} readOnly={props.readOnly}>
+    <FieldLabel el="div" label={props.label} readOnly={props.readOnly}>
       <div style={{ display: 'grid', gap: 6 }}>
         <XYZ value={props.value} onChange={props.onChange} readOnly={props.readOnly} />
         <div style={row}>
@@ -195,7 +195,7 @@ function CameraPointsUI({ value, onChange, name, readOnly }: { value: Vec3[]; on
   };
 
   return (
-    <FieldLabel label="Points caméra (parcours aller-retour)" readOnly={readOnly}>
+    <FieldLabel el="div" label="Points caméra (parcours aller-retour)" readOnly={readOnly}>
       <div style={{ display: 'grid', gap: 8 }}>
         {points.map((p, j) => (
           <div
@@ -277,7 +277,7 @@ function BoundsUI({ value, onChange, name, readOnly }: { value: Bounds | null; o
   const label = 'Zone permise à la caméra (prise en main)';
   if (!value) {
     return (
-      <FieldLabel label={label} readOnly={readOnly}>
+      <FieldLabel el="div" label={label} readOnly={readOnly}>
         <div style={{ display: 'grid', gap: 8 }}>
           <span className="bo-field__hint">Aucune limite : l'orbite autour du focus peut traverser les murs.</span>
           <Button
@@ -300,7 +300,7 @@ function BoundsUI({ value, onChange, name, readOnly }: { value: Bounds | null; o
   }
   const small: CSSProperties = { fontSize: 12, color: 'var(--bo-muted)' };
   return (
-    <FieldLabel label={label} readOnly={readOnly}>
+    <FieldLabel el="div" label={label} readOnly={readOnly}>
       <div style={{ display: 'grid', gap: 6 }}>
         <span style={small}>Centre</span>
         <XYZ value={value.center} onChange={(center) => onChange({ ...value, center })} readOnly={readOnly} />
@@ -368,7 +368,7 @@ function PreviewUI({ name }: { name: string }) {
   useEffect(() => bridge.openWork(i), [i]);
   const ed = viewer?.editor;
   return (
-    <FieldLabel label="Aperçu">
+    <FieldLabel el="div" label="Aperçu">
       <div style={row}>
         <Button variant="primary" icon={<Icon.play size={14} />} disabled={!ed} onClick={() => ed!.previewWork(i)}>
           Parcours
@@ -393,7 +393,7 @@ function FocusOffsetUI({ value, onChange, readOnly }: { value: Vec3; onChange: (
   const viewer = useViewer();
   const c = viewer?.reference.center;
   return (
-    <FieldLabel label="Point de focus (décalage depuis le centre de la bbox, m)" readOnly={readOnly}>
+    <FieldLabel el="div" label="Point de focus (décalage depuis le centre de la bbox, m)" readOnly={readOnly}>
       <div style={{ display: 'grid', gap: 6 }}>
         <XYZ value={value} onChange={onChange} readOnly={readOnly} />
         <div style={row}>
