@@ -403,7 +403,7 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.headActions, show && screen === 'auto');
     fade(el.infoClose, info && !mobile);
     fade(el.infoCloseBottom, info && mobile);
-    if (info && mobile) placeInfo();
+    if (info) placeInfo();
     else el.info.style.top = '';
     fade(el.info, info, { x: info ? 0 : -24 });
     fade(el.veilInfo, info);
@@ -470,7 +470,7 @@ export function createTourUi(o: TourUiOptions) {
       const w = o.works()[near];
       titleSplit?.revert();
       titleSplit = null;
-      el.title.textContent = w.title;
+      setTitle(w.title);
       el.author.textContent = w.author;
     }
     applyScreen();
@@ -485,7 +485,7 @@ export function createTourUi(o: TourUiOptions) {
     if (!w) return;
     titleSplit?.revert();
     titleSplit = null;
-    el.title.textContent = w.title;
+    setTitle(w.title);
     el.author.textContent = w.author;
     alignClose();
     if (shown) animateTitle();
@@ -564,11 +564,45 @@ export function createTourUi(o: TourUiOptions) {
     }
   }
 
+  /**
+   * Titre de l'œuvre : si un mot est plus large que la place disponible (titre long sur
+   * mobile), la taille du titre diminue jusqu'à ce qu'il tienne, sans couper de mot.
+   */
+  function setTitle(text: string) {
+    el.title.textContent = text;
+    fitTitle();
+  }
+  function fitTitle() {
+    const t = el.title;
+    t.style.fontSize = '';
+    const max = t.clientWidth;
+    const node = t.firstChild;
+    if (!max || !node || node.nodeType !== Node.TEXT_NODE) return;
+    // Largeur réelle de chaque mot (police chargée, largeur variable comprise).
+    const range = document.createRange();
+    let widest = 0;
+    for (const m of (node.textContent ?? '').matchAll(/S+/g)) {
+      range.setStart(node, m.index!);
+      range.setEnd(node, m.index! + m[0].length);
+      widest = Math.max(widest, range.getBoundingClientRect().width);
+    }
+    if (widest <= max) return;
+    const size = parseFloat(getComputedStyle(t).fontSize);
+    t.style.fontSize = `${Math.max(22, Math.floor((size * max) / widest) - 1)}px`;
+  }
+  window.addEventListener('resize', () => {
+    if (!titleSplit) fitTitle();
+  });
+  document.fonts?.ready.then(() => {
+    if (!titleSplit) fitTitle();
+  });
+
   /** Apparition du titre lettre par lettre, puis de l'auteur. */
   function animateTitle() {
     if (REDUCED || !el.title.textContent) return;
     titleSplit?.revert();
-    titleSplit = new SplitText(el.title, { type: 'chars', charsClass: 'pv-char' });
+    // Lettres groupées par mot : un mot ne se coupe jamais entre deux lignes.
+    titleSplit = new SplitText(el.title, { type: 'words,chars', wordsClass: 'pv-word', charsClass: 'pv-char' });
     gsap.from(titleSplit.chars, { yPercent: 60, autoAlpha: 0, duration: 0.6, ease: 'power3.out', stagger: 0.025 });
     gsap.from(el.author, { autoAlpha: 0, y: 6, duration: 0.5, delay: 0.15 });
   }
@@ -612,10 +646,14 @@ export function createTourUi(o: TourUiOptions) {
     el.infoScroll.scrollTop = 0;
     updateScrollThumb(el.infoScroll, el.infoThumb);
   }
-  /** Mobile : la fiche commence juste sous l'auteur (« Découvrir » n'y est plus). */
+  /**
+   * La fiche commence juste sous l'auteur (« Découvrir » n'y est plus) : un titre sur deux
+   * lignes la repousse d'autant. Écran large : jamais plus haut que sa place d'origine.
+   */
   function placeInfo() {
-    const top = el.author.getBoundingClientRect().bottom - root.getBoundingClientRect().top;
-    el.info.style.top = `${Math.round(top + 22)}px`;
+    const mobile = MOBILE.matches;
+    const top = el.author.getBoundingClientRect().bottom - root.getBoundingClientRect().top + (mobile ? 22 : 28);
+    el.info.style.top = `${Math.round(mobile ? top : Math.max(top, 170))}px`;
   }
   function revealInfo() {
     gsap.fromTo(
@@ -1894,7 +1932,7 @@ export function createTourUi(o: TourUiOptions) {
     if (workIndex >= 0) {
       const w = o.works()[workIndex];
       if (w) {
-        el.title.textContent = w.title;
+        setTitle(w.title);
         el.author.textContent = w.author;
         renderInfo(w);
         buildHotspots(w);
@@ -1919,6 +1957,7 @@ export function createTourUi(o: TourUiOptions) {
       if (measureT > 0.5) {
         measureT = 0;
         measureSafe();
+        if ((shown && screen === 'info') || sheet !== null) placeInfo();
       }
       // Main d'arrivée : de 1 s avant l'arrivée sur l'œuvre à 1 s après, puis l'interface.
       if (!arrivalHand && status.state === 'enter' && tour.phaseRemaining <= 1) {

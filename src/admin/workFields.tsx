@@ -1,10 +1,11 @@
-import { AutoField, FieldLabel, type CustomField } from '@puckeditor/core';
+import { FieldLabel, type CustomField } from '@puckeditor/core';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import type { ContentBlock, TourHotspot, Vec3 } from '../viewer/config/types';
 import { withBase } from '../viewer/url';
 import { uploadImage } from './backend';
 import { bridge, useViewer, useWorkTab } from './bridge';
+import { RichText } from './richText';
 import { Button, GizmoButton, workIndex } from './tourFields';
 
 /**
@@ -206,16 +207,31 @@ export const hotspotsField: CustomField<TourHotspot[]> = {
 
 // ---- Contenu « En savoir plus » --------------------------------------------------
 
-const richtext = { type: 'richtext' as const, label: 'Texte' };
-
 function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: (v: ContentBlock[]) => void; name: string }) {
-  const blocks = value ?? [];
   const work = workIndex(name);
   const [drag, setDrag] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Liste tenue ici : Puck ne renvoie pas la nouvelle valeur tout de suite, et chaque
+  // modification repartait de l'ancienne (ajouter un texte effaçait l'image ajoutée juste
+  // avant ; taper dans un texte effaçait les blocs).
+  const [blocks, setBlocks] = useState<ContentBlock[]>(value ?? []);
   const latest = useRef(blocks);
-  latest.current = blocks;
-  const set = (j: number, b: ContentBlock) => onChange(latest.current.map((x, k) => (k === j ? b : x)));
+  const sent = useRef(JSON.stringify(value ?? []));
+  // Valeur changée ailleurs (annuler, autre œuvre) : elle remplace la liste.
+  useLayoutEffect(() => {
+    const v = JSON.stringify(value ?? []);
+    if (v === sent.current) return;
+    sent.current = v;
+    latest.current = value ?? [];
+    setBlocks(value ?? []);
+  }, [value]);
+  const commit = (next: ContentBlock[]) => {
+    latest.current = next;
+    sent.current = JSON.stringify(next);
+    setBlocks(next);
+    onChange(next);
+  };
+  const set = (j: number, b: ContentBlock) => commit(latest.current.map((x, k) => (k === j ? b : x)));
 
   return (
     <FieldLabel label="Contenu « En savoir plus » (blocs)">
@@ -226,7 +242,7 @@ function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: 
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              if (drag !== null && drag !== j) onChange(moved(blocks, drag, j));
+              if (drag !== null && drag !== j) commit(moved(latest.current, drag, j));
               setDrag(null);
             }}
             className={`bo-item${drag === j ? ' is-drag' : ''}`}
@@ -245,10 +261,10 @@ function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: 
                 <span className="bo-num">{b.type === 'text' ? <Icon.text size={12} /> : <Icon.image size={12} />}</span>
                 {b.type === 'text' ? 'Texte' : 'Image'}
               </span>
-              <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce bloc" onClick={() => onChange(blocks.filter((_, k) => k !== j))} />
+              <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce bloc" onClick={() => commit(latest.current.filter((_, k) => k !== j))} />
             </div>
             {b.type === 'text' ? (
-              <AutoField field={richtext} value={b.html} onChange={(html: string) => set(j, { type: 'text', html: html ?? '' })} />
+              <RichText value={b.html} onChange={(html) => set(j, { type: 'text', html })} placeholder="Texte du bloc…" />
             ) : (
               <>
                 {b.src ? (
@@ -262,7 +278,10 @@ function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: 
                     onFile={async (f) => {
                       setError(null);
                       try {
-                        set(j, { ...b, src: await uploadImage(f, `oeuvre-${work + 1}-contenu-${stamp()}.${extOf(f)}`) });
+                        const src = await uploadImage(f, `oeuvre-${work + 1}-contenu-${stamp()}.${extOf(f)}`);
+                        // Bloc relu après l'envoi : il a pu changer pendant ce temps (texte).
+                        const cur = latest.current[j];
+                        if (cur?.type === 'image') set(j, { ...cur, src });
                       } catch (err) {
                         setError(err instanceof Error ? err.message : String(err));
                       }
@@ -282,10 +301,10 @@ function BlocksUI({ value, onChange, name }: { value: ContentBlock[]; onChange: 
         ))}
         {error && <span style={{ ...muted, color: '#b42318' }}>{error}</span>}
         <div style={row}>
-          <Button variant="dashed" icon={<Icon.text size={15} />} onClick={() => onChange([...blocks, { type: 'text', html: '' }])}>
+          <Button variant="dashed" icon={<Icon.text size={15} />} onClick={() => commit([...latest.current, { type: 'text', html: '' }])}>
             Ajouter un texte
           </Button>
-          <Button variant="dashed" icon={<Icon.image size={15} />} onClick={() => onChange([...blocks, { type: 'image', src: '', alt: '' }])}>
+          <Button variant="dashed" icon={<Icon.image size={15} />} onClick={() => commit([...latest.current, { type: 'image', src: '', alt: '' }])}>
             Ajouter une image
           </Button>
         </div>

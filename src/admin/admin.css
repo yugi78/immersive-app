@@ -2484,3 +2484,53 @@ select.bo-input {
 .bo-zone__picker {
   margin-bottom: 8px;
 }
+
+/* Texte riche d'un bloc de contenu (œuvre). */
+.bo-rich {
+  border: 1px solid var(--bo-line, #d9dbe0);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.bo-rich__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid var(--bo-line, #d9dbe0);
+  background: rgba(127, 127, 127, 0.06);
+}
+.bo-rich__bar button {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bo-rich__bar button:hover {
+  background: rgba(127, 127, 127, 0.16);
+}
+.bo-rich__area {
+  min-height: 90px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  outline: none;
+}
+.bo-rich__area:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.45;
+}
+.bo-rich__area p {
+  margin: 0 0 0.6em;
+}
+.bo-rich:focus-within {
+  border-color: var(--bo-accent, #6aa5ff);
+}
