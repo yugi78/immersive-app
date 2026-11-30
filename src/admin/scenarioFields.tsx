@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
 import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3 } from '../viewer/config/types';
 import { playableShots, playableZones } from '../viewer/config/motion';
-import { useEditedZone, withZone, ZoneList } from './zoneFields';
+import { useEditedZone, withZone, ZoneList, ZonePicker } from './zoneFields';
 import { ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
 import { Slider, Switch } from './fields';
@@ -597,7 +597,9 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             <>
               <div className="bo-scn__sub">
                 <b>Plans de « {zone.name || 'zone sans nom'} »</b>
+                <small>Joués par l’aperçu ; les autres zones ont leurs propres plans.</small>
               </div>
+              <ZonePicker motion={m} />
               <ShotList key={zone.id} kind="motion" shots={zone.shots} readOnly={readOnly} onChange={(shots) => patch('motion', withZone(m, zone.id, { shots }))} renderCut={cutOfShot('du parcours')} />
             </>
           )}

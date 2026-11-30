@@ -2475,3 +2475,12 @@ select.bo-input {
   margin-right: auto;
   padding-right: 8px;
 }
+.bo-zone:not(.is-on) {
+  cursor: pointer;
+}
+.bo-zone:not(.is-on):hover {
+  border-color: rgba(106, 165, 255, 0.5);
+}
+.bo-zone__picker {
+  margin-bottom: 8px;
+}
