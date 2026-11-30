@@ -43,8 +43,15 @@ export interface TourUiOptions {
   motion?: {
     available(): boolean;
     active(): boolean;
-    start(): void;
+    /** Lance le parcours (zone donnée, sinon la zone courante). */
+    start(zone?: string): void;
     stop(): void;
+    /** Zones jouables : nom, image, œuvres (pastilles de la zone). */
+    zones(): { id: string; name: string; image: string; works: number[] }[];
+    /** Zone en cours (ou choisie en dernier). */
+    zone(): string | null;
+    /** La visite guidée vient du parcours : « Retour à la visite » le reprend là où on l'a quitté. */
+    canResume(): boolean;
     /** Timeline : affichée ?, durée totale et instant courant (s), pastilles (place 0–1). */
     timeline(): { show: boolean; total: number; time: number; markers: { id: string; t: number; work: number }[]; captionMs?: number };
     /** Aller à l'instant `time` (s) ; `hold` : la tirette reste tenue. */
@@ -167,6 +174,7 @@ export function createTourUi(o: TourUiOptions) {
     <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-tl" aria-label="Timeline">
+      <button type="button" class="pv-tl__zones" data-act="zones" aria-label="Parcours de visite" title="Parcours de visite">${ICONS.zones}</button>
       <i class="pv-tl__fill"></i>
       <button type="button" class="pv-tl__pause" data-act="tl-pause" aria-label="Pause">${ICONS.pause}</button>
       <div class="pv-tl__track">
@@ -178,13 +186,27 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-round pv-look-resume" data-act="look-resume" aria-label="Reprendre le parcours">${ICONS.back}</button>
     <div class="pv-overlay pv-collection" role="dialog" aria-modal="true" aria-label="Collection">
       <div class="pv-collection__panel">
-        <div class="pv-collection__head"><h2>Collection</h2><span class="pv-collection__count"></span></div>
+        <div class="pv-collection__head">
+          <h2>Collection</h2>
+          <div class="pv-filters"><div class="pv-filters__scroll" role="radiogroup" aria-label="Filtrer par zone"></div></div>
+          <span class="pv-collection__count"></span>
+        </div>
         <div class="pv-collection__body">
           <div class="pv-info__track"><div class="pv-info__thumb"></div></div>
           <div class="pv-collection__grid"></div>
         </div>
       </div>
       <button type="button" class="pv-round pv-overlay__close" data-act="collection-close" aria-label="Fermer la collection">${ICONS.close}</button>
+    </div>
+    <div class="pv-overlay pv-zones" role="dialog" aria-modal="true" aria-label="Parcours de visite">
+      <div class="pv-zones__panel">
+        <div class="pv-zones__head">
+          <h2 class="pv-zones__title">Parcours de visite</h2>
+          <button type="button" class="pv-round pv-round--dark pv-zones__coll" data-act="zones-collection" aria-label="Collection" title="Collection">${ICONS.grid}</button>
+          <button type="button" class="pv-round pv-zones__close" data-act="zones-close" aria-label="Fermer">${ICONS.close}</button>
+        </div>
+        <div class="pv-zones__grid"></div>
+      </div>
     </div>
     <div class="pv-overlay pv-about" role="dialog" aria-modal="true" aria-label="À propos">
       <div class="pv-about__text"></div>
@@ -238,6 +260,12 @@ export function createTourUi(o: TourUiOptions) {
     collectionGrid: $('.pv-collection__grid'),
     collectionCount: $('.pv-collection__count'),
     collectionThumb: $('.pv-collection .pv-info__thumb'),
+    collectionTitle: $('.pv-collection__head h2'),
+    filters: $('.pv-filters'),
+    filtersScroll: $('.pv-filters__scroll'),
+    tlZones: $('.pv-tl__zones'),
+    zones: $('.pv-zones'),
+    zonesGrid: $('.pv-zones__grid'),
     about: $('.pv-about'),
     aboutBtn: $('.pv-about-btn'),
     extDots: $('.pv-ext-dots'),
@@ -249,6 +277,8 @@ export function createTourUi(o: TourUiOptions) {
   let status: TourStatus = tour.status();
   let workIndex = -1;
   let collectionOpen = false;
+  /** Menu « Parcours de visite » (zones) ouvert. */
+  let zonesOpen = false;
   let aboutOpen = false;
   let mapOpen = false;
   let mapUi: MapUi | null = null;
@@ -257,7 +287,7 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Affichage animé des blocs ---------------------------------------------------
   const fade = (target: gsap.TweenTarget, on: boolean, extra: gsap.TweenVars = {}) =>
     gsap.to(target, { autoAlpha: on ? 1 : 0, duration: D(on ? 0.5 : 0.3), ease: on ? 'power2.out' : 'power2.in', overwrite: 'auto', ...extra });
-  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume], { autoAlpha: 0 });
+  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume, el.zones], { autoAlpha: 0 });
 
   // ---- Main « Déplacez-vous librement » ---------------------------------------------
   let handTl: gsap.core.Timeline | null = null;
@@ -331,7 +361,12 @@ export function createTourUi(o: TourUiOptions) {
     const motionUi = free && inMotion && !looking;
     fade(el.mbar, motionUi);
     fade(el.lookResume, free && looking);
-    root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
+    // Œuvre ouverte depuis le parcours : « Retour à la visite » (reprise là où on l'a quitté) ;
+    // depuis la vue extérieure : « Visite guidée » à la place (menu des zones).
+    const avail = !!o.motion?.available();
+    const resumable = avail && !!o.motion?.canResume();
+    root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = resumable ? '' : 'none'));
+    root.querySelectorAll<HTMLElement>('[data-alt="back"]').forEach((b) => (b.style.display = avail && !resumable ? '' : 'none'));
     // Barres des fenêtres (carte, collection, « À propos ») : la plus haute ouverte.
     const top: BarScreen | null = aboutOpen ? 'about' : collectionOpen ? 'collection' : mapOpen ? 'map' : null;
     for (const sc of ['map', 'collection', 'about'] as BarScreen[]) if (xbars[sc]) fade(xbars[sc]!, top === sc);
@@ -871,7 +906,6 @@ export function createTourUi(o: TourUiOptions) {
   let batch: ScrollTrigger[] = [];
   function buildCollection() {
     const works = o.works();
-    el.collectionCount.textContent = pad2(works.length);
     el.collectionGrid.innerHTML = works
       .map(
         (w, i) => `<article class="pv-card" data-work="${i}">
@@ -882,17 +916,124 @@ export function createTourUi(o: TourUiOptions) {
         </article>`,
       )
       .join('');
+    buildFilters();
   }
+
+  // ---- Collection : filtres par zone ---------------------------------------------------
+  /** Zone filtrée (null : toutes les œuvres). */
+  let filter: string | null = null;
+  /** Zones proposées en filtres (au moins deux, chacune avec des œuvres), ou []. */
+  function filterZones() {
+    const zs = (o.motion?.zones() ?? []).filter((z) => z.works.length > 0);
+    return zs.length >= 2 ? zs : [];
+  }
+  function buildFilters() {
+    const zs = filterZones();
+    if (filter && !zs.some((z) => z.id === filter)) filter = null;
+    el.collection.classList.toggle('has-filters', zs.length > 0);
+    el.collectionTitle.textContent = zs.length ? 'Collection :' : 'Collection';
+    const chip = (id: string, name: string) => `<button type="button" class="pv-filter" role="radio" data-filter="${esc(id)}" aria-checked="false">${esc(name)}</button>`;
+    el.filtersScroll.innerHTML = zs.length ? [chip('', 'Tous'), ...zs.map((z) => chip(z.id, z.name))].join('') : '';
+    applyFilter();
+    requestAnimationFrame(updateFilterFade);
+  }
+  /** Cartes de la zone filtrée seulement ; compteur des œuvres affichées. */
+  function applyFilter() {
+    const z = filterZones().find((x) => x.id === filter);
+    const keep = z ? new Set(z.works) : null;
+    let n = 0;
+    el.collectionGrid.querySelectorAll<HTMLElement>('.pv-card').forEach((c) => {
+      const on = !keep || keep.has(Number(c.dataset.work));
+      c.hidden = !on;
+      if (on) n++;
+    });
+    el.collectionCount.textContent = pad2(n);
+    el.filtersScroll.querySelectorAll<HTMLElement>('.pv-filter').forEach((b) => {
+      const on = (b.dataset.filter ?? '') === (filter ?? '');
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+  /** Dégradé aux bords des filtres : seulement du côté où il en reste à faire défiler. */
+  function updateFilterFade() {
+    const sc = el.filtersScroll;
+    const max = sc.scrollWidth - sc.clientWidth;
+    el.filters.classList.toggle('is-more-left', sc.scrollLeft > 2);
+    el.filters.classList.toggle('is-more-right', sc.scrollLeft < max - 2);
+  }
+  el.filtersScroll.addEventListener('scroll', updateFilterFade, { passive: true });
+  // Molette verticale : défilement horizontal des filtres.
+  el.filtersScroll.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      el.filtersScroll.scrollLeft += e.deltaY;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+  // Glisser à la souris (le doigt fait défiler nativement) ; un glisser n'est pas un clic.
+  let filterDrag: { id: number; x: number; left: number; moved: boolean } | null = null;
+  let filterDragged = false;
+  el.filtersScroll.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    filterDrag = { id: e.pointerId, x: e.clientX, left: el.filtersScroll.scrollLeft, moved: false };
+    filterDragged = false;
+  });
+  el.filtersScroll.addEventListener('pointermove', (e) => {
+    if (!filterDrag || e.pointerId !== filterDrag.id) return;
+    const dx = e.clientX - filterDrag.x;
+    if (!filterDrag.moved && Math.abs(dx) > 4) {
+      filterDrag.moved = true;
+      capture(el.filtersScroll, e.pointerId);
+      el.filters.classList.add('is-dragging');
+    }
+    if (filterDrag.moved) el.filtersScroll.scrollLeft = filterDrag.left - dx;
+  });
+  const filterUp = (e: PointerEvent) => {
+    if (!filterDrag || e.pointerId !== filterDrag.id) return;
+    filterDragged = filterDrag.moved;
+    filterDrag = null;
+    el.filters.classList.remove('is-dragging');
+  };
+  el.filtersScroll.addEventListener('pointerup', filterUp);
+  el.filtersScroll.addEventListener('pointercancel', filterUp);
+  el.filtersScroll.addEventListener('click', (e) => {
+    if (filterDragged) {
+      filterDragged = false;
+      return;
+    }
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.pv-filter');
+    if (!b) return;
+    const next = b.dataset.filter || null;
+    if (next === filter) return;
+    filter = next;
+    applyFilter();
+    b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+    revealCards();
+  });
+
   function openCollection(on: boolean) {
+    if (on && zonesOpen) openZones(false);
     collectionOpen = on;
     batch.forEach((t) => t.kill());
     batch = [];
     fade(el.collection, on);
     applyScreen();
     if (!on) return;
+    // À chaque ouverture : toutes les œuvres, filtres des zones actuelles.
+    filter = null;
+    buildFilters();
+    el.filtersScroll.scrollLeft = 0;
+    revealCards();
+  }
+  /** Apparition des cartes affichées, en cascade au fil du défilement. */
+  function revealCards() {
+    batch.forEach((t) => t.kill());
+    batch = [];
     const scroller = el.collectionGrid;
     scroller.scrollTop = 0;
-    const cards = scroller.querySelectorAll('.pv-card');
+    const cards = scroller.querySelectorAll('.pv-card:not([hidden])');
     gsap.set(cards, { autoAlpha: 0, y: 40 });
     // Apparition en cascade au fil du défilement (ScrollTrigger.batch).
     requestAnimationFrame(() => {
@@ -914,6 +1055,86 @@ export function createTourUi(o: TourUiOptions) {
     if (!card) return;
     openCollection(false);
     goToWork(Number(card.dataset.work));
+  });
+
+  // ---- Parcours de visite : menu des zones ---------------------------------------------
+  let zonesKey = '';
+  /**
+   * Cartes des zones en mosaïque, par groupes de trois : une grande (deux rangées) et deux
+   * petites, la grande changeant de côté d'un groupe à l'autre ; un groupe incomplet
+   * remplit la largeur.
+   */
+  function zoneArea(i: number, n: number) {
+    const g = Math.floor(i / 3);
+    const r = i % 3;
+    const row = g * 2 + 1;
+    const count = Math.min(3, n - g * 3);
+    if (count === 1) return `${row} / 1 / ${row + 1} / 3`;
+    if (count === 2) return `${row} / ${r + 1} / ${row + 1} / ${r + 2}`;
+    const tall = g % 2 === 0 ? 1 : 2;
+    const other = 3 - tall;
+    if (r === 0) return `${row} / ${tall} / ${row + 2} / ${tall + 1}`;
+    return `${row + r - 1} / ${other} / ${row + r} / ${other + 1}`;
+  }
+  function buildZones() {
+    const zs = o.motion?.zones() ?? [];
+    const works = o.works();
+    const key = JSON.stringify([zs, works.map((w) => w.thumbnail)]);
+    if (key === zonesKey) return;
+    zonesKey = key;
+    el.zonesGrid.innerHTML = zs
+      .map((z, i) => {
+        // Image de la zone, sinon la vignette de sa première œuvre.
+        const src = z.image || works[z.works[0]]?.thumbnail || '';
+        const img = src ? `<img src="${esc(withBase(src))}" alt="" loading="lazy" draggable="false">` : '';
+        return `<button type="button" class="pv-zcard" data-zone="${esc(z.id)}" style="grid-area:${zoneArea(i, zs.length)}">${img}<span>${esc(z.name)}</span></button>`;
+      })
+      .join('');
+    applyDesign();
+  }
+  function markZones() {
+    // Zone en cours : dans le parcours, ou sur une œuvre ouverte depuis lui.
+    const cur = o.motion?.active() || (tour.active && o.motion?.canResume()) ? o.motion?.zone() : null;
+    el.zonesGrid.querySelectorAll<HTMLElement>('.pv-zcard').forEach((c) => c.classList.toggle('is-current', c.dataset.zone === cur));
+  }
+  function updateZonesFade() {
+    const g = el.zonesGrid;
+    el.zones.classList.toggle('is-more', g.scrollTop < g.scrollHeight - g.clientHeight - 2);
+  }
+  el.zonesGrid.addEventListener('scroll', updateZonesFade, { passive: true });
+  function openZones(on: boolean) {
+    if (on === zonesOpen) return;
+    zonesOpen = on;
+    if (on) {
+      if (collectionOpen) openCollection(false);
+      if (aboutOpen) openAbout(false);
+      if (mapOpen) mapUi?.close();
+      closeSheet();
+      buildZones();
+      markZones();
+      el.zonesGrid.scrollTop = 0;
+      requestAnimationFrame(updateZonesFade);
+      gsap.fromTo(
+        el.zonesGrid.querySelectorAll('.pv-zcard'),
+        { autoAlpha: 0, y: 24 },
+        { autoAlpha: 1, y: 0, duration: D(0.5), ease: 'power3.out', stagger: D(0.06), delay: D(0.08), overwrite: true },
+      );
+    }
+    fade(el.zones, on);
+    applyScreen();
+  }
+  /** Zone choisie : son parcours depuis le début (ou reprise si c'est celle qu'on a quittée). */
+  function chooseZone(id: string) {
+    openZones(false);
+    const m = o.motion;
+    if (!m) return;
+    if (m.active() && m.zone() === id) return;
+    if (tour.active && m.canResume() && m.zone() === id) return m.back();
+    m.start(id);
+  }
+  el.zonesGrid.addEventListener('click', (e) => {
+    const c = (e.target as HTMLElement).closest<HTMLElement>('[data-zone]');
+    if (c) chooseZone(c.dataset.zone!);
   });
 
   // ---- Mini-carte ----------------------------------------------------------------
@@ -1097,9 +1318,18 @@ export function createTourUi(o: TourUiOptions) {
     const base = Array.isArray(s.shape) ? s.shape[dev === 'mobile' ? 1 : 0] : s.shape;
     return { shape: chosen ?? base, chosen: !!chosen };
   }
-  function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false) {
+  function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false): string {
     const s = spec(a, screen);
     if (!s) return '';
+    // Visite : « Retour à la visite » (œuvre ouverte depuis le parcours) ou, à sa place,
+    // « Visite guidée » (œuvre ouverte depuis la vue extérieure). L'un des deux est masqué.
+    if (a === 'back' && screen === 'tour') {
+      const alt: ButtonSpec = { act: 'motion', el: 'motiongo', label: 'Visite guidée', icon: ICONS.zones, shape: 'pill', attrs: 'data-alt="back"' };
+      return makeFromSpec(s, extra, free) + makeFromSpec(alt, extra, free);
+    }
+    return makeFromSpec(s, extra, free);
+  }
+  function makeFromSpec(s: ButtonSpec, extra = '', free = false) {
     const { shape, chosen } = shapeOf(s);
     const def = o.design?.().elements[s.el]?.label;
     const label = esc(s.act === 'custom' ? s.label : (def ?? s.label));
@@ -1183,6 +1413,7 @@ export function createTourUi(o: TourUiOptions) {
   }
   /** Ferme carte, collection, « À propos » et fiche libre. */
   function closeOverlays() {
+    if (zonesOpen) openZones(false);
     if (aboutOpen) openAbout(false);
     if (collectionOpen) openCollection(false);
     if (mapOpen) mapUi?.close();
@@ -1201,11 +1432,8 @@ export function createTourUi(o: TourUiOptions) {
       case 'sheet':
         return openSheet(Math.max(0, Math.min(t.work ?? 0, o.works().length - 1)));
       case 'motion':
-        if (inMotion) return;
-        closeOverlays();
-        if (tour.active) return o.motion?.back();
-        if (tour.active) tour.cancel();
-        return o.motion?.start();
+        if (inMotion && (o.motion?.zones().length ?? 0) < 2) return;
+        return actions.motion();
       case 'pause':
         return actions['motion-pause']();
       case 'map':
@@ -1318,7 +1546,10 @@ export function createTourUi(o: TourUiOptions) {
     el.tl.classList.toggle('is-grab', !!grab);
     // Avancement (parcours) : bloc clair du bord du panneau jusqu'à la tirette.
     const trackW = el.tlTrack.clientWidth;
-    el.tlFill.style.width = frieze ? '0px' : `${Math.round(el.tlTrack.offsetLeft + x * trackW + 10)}px`;
+    // Bouton des zones : au moins deux zones ; sur une œuvre, seulement si on vient du parcours.
+    const zonesBtn = (o.motion?.zones().length ?? 0) >= 2 && (!frieze || !!o.motion?.canResume());
+    el.tl.classList.toggle('has-zones', zonesBtn);
+    el.tlFill.style.width = frieze ? '0px' : `${Math.max(0, Math.round(el.tlTrack.offsetLeft + x * trackW + 16 - el.tlFill.offsetLeft))}px`;
     const hx = x * trackW;
     el.tlMarkers.querySelectorAll<HTMLElement>('.pv-tl__marker').forEach((m) => {
       if (markerDrag?.el === m) return;
@@ -1449,6 +1680,7 @@ export function createTourUi(o: TourUiOptions) {
    * fenêtres des autres écrans, lance ou quitte la visite selon le cas.
    */
   function showScreen(s: ScreenId, work = 0) {
+    if (s !== 'zones' && zonesOpen) openZones(false);
     if (s !== 'collection' && collectionOpen) openCollection(false);
     if (s !== 'about' && aboutOpen) openAbout(false);
     if (s !== 'map' && mapOpen) mapUi?.close();
@@ -1463,6 +1695,8 @@ export function createTourUi(o: TourUiOptions) {
       else if (status.index !== work && work >= 0) tour.goTo(work);
     } else if (s === 'map') {
       if (!mapOpen) mapUi?.open(0);
+    } else if (s === 'zones') {
+      openZones(true);
     } else if (s === 'collection') {
       if (!collectionOpen) openCollection(true);
     } else if (s === 'about') {
@@ -1506,11 +1740,19 @@ export function createTourUi(o: TourUiOptions) {
       syncPause();
     },
     'spot-close': () => closeSpotCard(),
+    // « Visite guidée » : plusieurs zones → menu « Parcours de visite » ; une seule → son parcours
+    // (depuis une œuvre ouverte depuis lui : reprise là où on l'avait quitté).
     motion: () => {
       closeOverlays();
-      // Depuis la visite : retour au parcours là où on l'avait quitté.
+      if ((o.motion?.zones().length ?? 0) >= 2) return openZones(true);
       if (tour.active) return o.motion?.back();
       o.motion?.start();
+    },
+    zones: () => openZones(true),
+    'zones-close': () => openZones(false),
+    'zones-collection': () => {
+      openZones(false);
+      openCollection(true);
     },
     'motion-stop': () => o.motion?.stop(),
     'look-resume': () => o.motion?.resume(),
@@ -1566,6 +1808,7 @@ export function createTourUi(o: TourUiOptions) {
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Escape') {
       if (sheet !== null) closeSheet();
+      else if (zonesOpen) openZones(false);
       else if (aboutOpen) openAbout(false);
       else if (status.userControl) actions.resume();
       else if (collectionOpen) openCollection(false);
@@ -1575,7 +1818,7 @@ export function createTourUi(o: TourUiOptions) {
       e.preventDefault();
       return;
     }
-    if (!tour.active || aboutOpen || collectionOpen) return;
+    if (!tour.active || aboutOpen || collectionOpen || zonesOpen) return;
     const act = { ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'pause' }[e.key];
     if (!act) return;
     e.preventDefault();
@@ -1640,6 +1883,11 @@ export function createTourUi(o: TourUiOptions) {
     buildExtDots();
     buildStrip();
     buildCollection();
+    zonesKey = '';
+    if (zonesOpen) {
+      buildZones();
+      markZones();
+    }
     layoutMinimap();
     updateStripBar();
     applyDesign();
@@ -1696,7 +1944,7 @@ export function createTourUi(o: TourUiOptions) {
     },
     /** Écran affiché (back-office). */
     currentScreen: (): ScreenId =>
-      collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : 'exterior',
+      zonesOpen ? 'zones' : collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : 'exterior',
     closeMap: () => mapUi?.close(),
     initialIndex: () => (o.hash ? workFromHash() : -1),
     dispose() {

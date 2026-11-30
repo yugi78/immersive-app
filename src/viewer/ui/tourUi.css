@@ -2702,3 +2702,288 @@
 .pv-ui.is-caption .pv-info-close {
   display: none;
 }
+
+/* =====================================================================================
+   ZONES DU PARCOURS : bouton dans la timeline, menu « Parcours de visite », filtres de la
+   collection. Fenêtres et cartes partagent les arrondis « Menu » et « Carte de menu ».
+   ===================================================================================== */
+/* Bouton des zones : carré aux bords arrondis, à gauche de la pause. */
+.pv-tl__zones {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: none;
+  place-items: center;
+  width: calc(var(--pvb-panel-h) - 12px);
+  height: calc(var(--pvb-panel-h) - 12px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.pv-tl__zones:hover {
+  background: rgb(255 255 255 / 0.24);
+}
+.pv-tl__zones svg {
+  width: 20px;
+  height: 20px;
+}
+.pv-tl.has-zones .pv-tl__zones {
+  display: grid;
+}
+/* Avancement : il commence après le bouton des zones. */
+.pv-tl.has-zones .pv-tl__fill {
+  left: var(--pvb-panel-h);
+}
+@container pv (max-width: 719px) {
+  .pv-tl__zones {
+    margin-right: 5px;
+    border-radius: 8px;
+  }
+  .pv-tl__zones svg {
+    width: 16px;
+    height: 16px;
+  }
+  .pv-tl.has-zones .pv-tl__fill {
+    left: calc(var(--pvb-panel-h) - 6px);
+  }
+}
+
+/* Menu « Parcours de visite » : en-tête (titre, collection, fermer), mosaïque des zones. */
+.pv-zones__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 2 * var(--pvb-edge)));
+  max-height: min(660px, calc(100% - 2 * var(--pvb-edge) - var(--pvb-btn-h) - 2 * var(--pvb-gap)));
+  min-height: 0;
+  padding: 10px;
+  border-radius: var(--cmp-r, 28px);
+  background: var(--cmp-bg, var(--pv-black));
+  color: var(--cmp-fg, var(--pv-white));
+}
+.pv-zones__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pv-ui .pv-zones__title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--pvb-btn-h);
+  margin: 0;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  font-size: 19px;
+  font-weight: 560;
+  font-stretch: 110%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-zones__head .pv-round {
+  flex: none;
+  width: var(--pvb-btn-h);
+  height: var(--pvb-btn-h);
+}
+.pv-zones__coll {
+  background: rgb(255 255 255 / 0.16) !important;
+}
+.pv-zones__head .pv-round svg {
+  width: 20px;
+  height: 20px;
+}
+.pv-zones__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 150px;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.pv-zones__grid::-webkit-scrollbar {
+  display: none;
+}
+/* Encore des zones plus bas : la dernière rangée s'efface. */
+.pv-zones.is-more .pv-zones__grid {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent);
+}
+.pv-zcard {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cmp-r, 20px);
+  background: #1c1c1c;
+  color: var(--cmp-fg, #fff);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pv-zcard img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s ease;
+}
+.pv-zcard:hover img {
+  transform: scale(1.04);
+}
+.pv-zcard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.62), transparent 58%);
+  pointer-events: none;
+}
+.pv-zcard span {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 20px;
+  z-index: 1;
+  font-size: 16px;
+  font-weight: 640;
+  font-stretch: 112%;
+  line-height: 1.15;
+}
+.pv-zcard.is-current {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.pv-zcard.is-current::before {
+  content: 'En cours';
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pv-zcard:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+@container pv (max-width: 719px) {
+  .pv-zones__panel {
+    padding: 8px;
+    gap: 8px;
+  }
+  .pv-zones__head {
+    gap: 8px;
+  }
+  .pv-ui .pv-zones__title {
+    padding: 0 16px;
+    font-size: 16px;
+  }
+  .pv-zones__grid {
+    grid-auto-rows: 118px;
+    gap: 8px;
+  }
+  .pv-zcard span {
+    left: 14px;
+    right: 14px;
+    bottom: 12px;
+    font-size: 14px;
+  }
+}
+
+/* Collection : titre, filtres par zone (défilement horizontal, dégradé), compteur. */
+.pv-collection.has-filters .pv-collection__head {
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 22px;
+}
+.pv-collection__head h2,
+.pv-collection__count {
+  flex: none;
+}
+.pv-filters {
+  display: none;
+  flex: 1;
+  min-width: 0;
+}
+.pv-collection.has-filters .pv-filters {
+  display: block;
+}
+.pv-filters__scroll {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+}
+.pv-filters__scroll::-webkit-scrollbar {
+  display: none;
+}
+.pv-filters.is-dragging .pv-filters__scroll {
+  cursor: grabbing;
+}
+.pv-filters.is-more-right .pv-filters__scroll {
+  mask-image: linear-gradient(to right, #000 calc(100% - 72px), transparent);
+}
+.pv-filters.is-more-left .pv-filters__scroll {
+  mask-image: linear-gradient(to right, transparent, #000 40px);
+}
+.pv-filters.is-more-left.is-more-right .pv-filters__scroll {
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 72px), transparent);
+}
+.pv-ui .pv-filter {
+  flex: none;
+  height: var(--pvb-btn-h);
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--pvb-btn-fs);
+  font-style: normal;
+  font-weight: 560;
+  font-stretch: 105%;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: inherit;
+  transition: background 0.2s, color 0.2s;
+}
+.pv-ui .pv-filter:hover {
+  background: rgb(255 255 255 / 0.26);
+}
+.pv-ui .pv-filter.is-on {
+  background: #fff;
+  color: #000;
+}
+.pv-card[hidden] {
+  display: none;
+}
+@container pv (max-width: 719px) {
+  .pv-collection.has-filters .pv-collection__head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 14px;
+    padding-bottom: 16px;
+  }
+  .pv-collection.has-filters .pv-filters {
+    order: 3;
+    flex-basis: 100%;
+  }
+}

@@ -1,5 +1,11 @@
 import type { IntroConfig, ModeId, ModeTransition, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Shot, TransitionId, Vec3 } from './types';
-import { normalizeShot, shotFromLoopPoints } from './motion';
+import { normalizeShot, shotFromLoopPoints, zonesOf } from './motion';
+
+/** Parcours enregistré sans ses anciens champs (plans et pastilles, repris dans les zones). */
+function withoutLegacy(m: unknown) {
+  const { shots: _s, markers: _m, ...rest } = (m ?? {}) as Record<string, unknown>;
+  return rest as Partial<import('./types').MotionMode>;
+}
 
 /** Modes de l'expérience (libellés du back-office). */
 export const MODES: { id: ModeId | 'walk'; label: string; hint: string; soon?: boolean }[] = [
@@ -84,7 +90,7 @@ export function defaultScenario(): ScenarioConfig {
       cut: [],
     },
     tour: { startWork: 0, workCut: [], transitCut: [], transitFade: {} },
-    motion: { enabled: false, shots: [], repeat: true, cut: [], interruptible: true, transition: { durationMs: 3000 }, resumeMs: 4000, timeline: true, markers: [], captionMs: 3000, dof: false },
+    motion: { enabled: false, zones: [], repeat: true, cut: [], interruptible: true, transition: { durationMs: 3000 }, resumeMs: 4000, timeline: true, captionMs: 3000, dof: false },
     passages: { 'orbit>tour': newPassage(), 'tour>orbit': newPassage() },
     transitions: defaultTransitions(),
     blend: { durationMs: 2500, cut: [], cutFade: {} },
@@ -291,8 +297,8 @@ function normalizeBase(raw: Legacy): ScenarioConfig {
       },
       motion: {
         ...d.motion,
-        ...c.motion,
-        shots: (c.motion?.shots ?? []).map(normalizeShot),
+        ...withoutLegacy(c.motion),
+        zones: zonesOf(c.motion as Parameters<typeof zonesOf>[0]),
         transition: { durationMs: c.motion?.transition?.durationMs ?? d.motion.transition.durationMs },
       },
       passages: { 'orbit>tour': { ...newPassage(), ...c.passages['orbit>tour'] }, 'tour>orbit': { ...newPassage(), ...c.passages['tour>orbit'] } },

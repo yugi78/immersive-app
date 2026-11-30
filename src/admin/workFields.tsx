@@ -52,7 +52,7 @@ function ImportButton({ label, onFile, icon }: { label: string; onFile: (f: File
 
 // ---- Vignette --------------------------------------------------------------------
 
-function ThumbnailUI({ value, onChange, name, label = 'Vignette (bandeau, collection)', prefix, empty = 'Aucune vignette' }: { value: string; onChange: (v: string) => void; name: string; label?: string; prefix?: string; empty?: string }) {
+export function ThumbnailUI({ value, onChange, name, label = 'Vignette (bandeau, collection)', prefix, empty = 'Aucune vignette' }: { value: string; onChange: (v: string) => void; name: string; label?: string; prefix?: string; empty?: string }) {
   const viewer = useViewer();
   const [busy, setBusy] = useState<string | null>(null);
   const work = workIndex(name);

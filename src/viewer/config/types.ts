@@ -173,10 +173,26 @@ export interface Shot {
   ownCut: boolean;
 }
 
-/** Parcours animé (mode) : suite de plans, rejouée ou non. */
+/**
+ * Zone de visite : une partie du parcours animé (un espace, un étage, un thème), avec ses
+ * plans et ses pastilles. Le visiteur choisit la zone dans le menu « Parcours de visite » ;
+ * la collection se filtre par zone (œuvres qui ont une pastille dans la zone).
+ */
+export interface MotionZone {
+  id: string;
+  name: string;
+  /** Image de la carte du menu (chemin depuis la racine du site), ou vide. */
+  image: string;
+  shots: Shot[];
+  /** Pastilles de la timeline : œuvre, et place sur le parcours de la zone (0–1 de sa durée). */
+  markers: MotionMarker[];
+}
+
+/** Parcours animé (mode) : une ou plusieurs zones, chacune une suite de plans, rejouée ou non. */
 export interface MotionMode {
   enabled: boolean;
-  shots: Shot[];
+  /** Zones du parcours (au moins une quand le parcours existe). */
+  zones: MotionZone[];
   /** Rejoue la suite à la fin ; sinon retour à la vue extérieure. */
   repeat: boolean;
   /** Découpe du parcours : celle de chaque plan qui n'a pas la sienne. */
@@ -189,8 +205,6 @@ export interface MotionMode {
   resumeMs: number;
   /** Timeline du parcours (barre au-dessus des boutons), avec ses pastilles. */
   timeline: boolean;
-  /** Pastilles de la timeline : œuvre, et place sur le parcours (0–1 de la durée totale). */
-  markers: MotionMarker[];
   /** Titre et auteur d'une œuvre affichés autour de sa pastille : ce temps avant et après (ms ; 0 : jamais). */
   captionMs: number;
   /** Flou de profondeur pendant le parcours (sinon image nette). */

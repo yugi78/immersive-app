@@ -179,6 +179,34 @@ const waypoints = (v: unknown, n: string) => {
   return w.map((p, i) => vec3(p, `${n}[${i}]`));
 };
 const lookOf = (v: unknown, n: string) => (v == null ? null : vec3(v, n));
+/** Pastilles de la timeline d'une zone : œuvre, place sur le parcours (0–1). */
+const markers = (v: unknown, n: string) => {
+  if (!Array.isArray(v) || v.length > 64) throw new Error(`${n} : 64 pastilles au plus`);
+  return v.map((x, i) => {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const m = `${n}[${i}]`;
+    return {
+      id: str(r.id, `${m}.id`, /^[\w-]{1,40}$/),
+      work: Math.max(0, Math.floor(num(r.work, `${m}.work`))),
+      t: Math.min(Math.max(num(r.t, `${m}.t`), 0), 1),
+    };
+  });
+};
+/** Zones du parcours animé : nom, image, plans, pastilles. */
+const zones = (v: unknown, n: string) => {
+  if (!Array.isArray(v) || v.length > 24) throw new Error(`${n} : 24 zones au plus`);
+  const seen = new Set<string>();
+  return v.map((x, i) => {
+    const q = (x ?? {}) as Record<string, unknown>;
+    const p = `${n}[${i}]`;
+    const id = str(q.id, `${p}.id`, /^[\w-]{1,40}$/);
+    if (seen.has(id)) throw new Error(`${p}.id en double`);
+    seen.add(id);
+    const name = str(q.name ?? '', `${p}.name`);
+    if (name.length > 80) throw new Error(`${p}.name : 80 caractères au plus`);
+    return { id, name, image: str(q.image ?? '', `${p}.image`), shots: shots(q.shots ?? [], `${p}.shots`), markers: markers(q.markers ?? [], `${p}.markers`) };
+  });
+};
 /** Plans animés (boucle d'attente, parcours animé). */
 const shots = (v: unknown, n: string) => {
   if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
@@ -274,7 +302,11 @@ OBJECT_KEYS.scenario = {
     const q = (v ?? {}) as Record<string, unknown>;
     return {
       enabled: bool(q.enabled ?? false, `${n}.enabled`),
-      shots: shots(q.shots ?? [], `${n}.shots`),
+      // Zones (ancien format : plans et pastilles à la racine → une zone « Parcours »).
+      zones: zones(
+        Array.isArray(q.zones) && q.zones.length ? q.zones : (Array.isArray(q.shots) && q.shots.length) || (Array.isArray(q.markers) && q.markers.length) ? [{ id: 'z-parcours', name: 'Parcours', image: '', shots: q.shots, markers: q.markers }] : [],
+        `${n}.zones`,
+      ),
       repeat: bool(q.repeat ?? true, `${n}.repeat`),
       cut: cutIds(q.cut ?? [], `${n}.cut`),
       interruptible: bool(q.interruptible ?? true, `${n}.interruptible`),
@@ -282,19 +314,6 @@ OBJECT_KEYS.scenario = {
       timeline: bool(q.timeline ?? true, `${n}.timeline`),
       captionMs: Math.min(Math.max(num(q.captionMs ?? 3000, `${n}.captionMs`), 0), 30000),
       dof: bool(q.dof ?? false, `${n}.dof`),
-      markers: (() => {
-        const v = q.markers ?? [];
-        if (!Array.isArray(v) || v.length > 64) throw new Error(`${n}.markers : 64 pastilles au plus`);
-        return v.map((x, i) => {
-          const r = (x ?? {}) as Record<string, unknown>;
-          const m = `${n}.markers[${i}]`;
-          return {
-            id: str(r.id, `${m}.id`, /^[\w-]{1,40}$/),
-            work: Math.max(0, Math.floor(num(r.work, `${m}.work`))),
-            t: Math.min(Math.max(num(r.t, `${m}.t`), 0), 1),
-          };
-        });
-      })(),
       transition: (() => {
         const t = (q.transition ?? {}) as Record<string, unknown>;
         return { durationMs: positive(t.durationMs ?? 3000, `${n}.transition.durationMs`) };

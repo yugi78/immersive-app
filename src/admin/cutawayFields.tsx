@@ -87,7 +87,7 @@ function CutawayUI({ value, onChange, readOnly }: { value: C; onChange: (v: C) =
             ['Boucle d’attente', scenario.loop.cut ?? []],
             ...scenario.loop.shots.filter((x) => x.ownCut).map((x): [string, string[]] => [`Boucle d’attente › ${x.name}`, x.cut]),
             ['Parcours animé', scenario.motion?.cut ?? []],
-            ...(scenario.motion?.shots ?? []).filter((x) => x.ownCut).map((x): [string, string[]] => [`Parcours animé › ${x.name}`, x.cut]),
+            ...(scenario.motion?.zones ?? []).flatMap((z) => z.shots.filter((x) => x.ownCut).map((x): [string, string[]] => [`Parcours animé › ${z.name} › ${x.name}`, x.cut])),
             ['Visite guidée › sur une œuvre', scenario.tour.workCut],
             ['Visite guidée › entre deux œuvres', scenario.tour.transitCut],
             ['Vue extérieure', scenario.orbit.cut],

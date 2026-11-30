@@ -2,7 +2,8 @@ import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
 import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3 } from '../viewer/config/types';
-import { playableShots } from '../viewer/config/motion';
+import { playableShots, playableZones } from '../viewer/config/motion';
+import { useEditedZone, withZone, ZoneList } from './zoneFields';
 import { ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
 import { Slider, Switch } from './fields';
@@ -405,9 +406,12 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
   const tourExitS = usePuck((st) => st.appState.data.root?.props?.tourExitS) as number | undefined;
   const loopOk = s.loop.enabled && playableShots(s.loop.shots).length > 0;
   const m = s.motion;
-  const motionShots = playableShots(m.shots);
-  /** Découpes possibles pendant le parcours : la sienne et celles des plans qui ont la leur. */
-  const shotCuts = [...new Set([...(m.cut ?? []), ...m.shots.filter((x) => x.ownCut).flatMap((x) => x.cut)])];
+  const allShots = m.zones.flatMap((z) => z.shots);
+  const motionShots = playableZones(m).flatMap((z) => playableShots(z.shots));
+  /** Zone dont les plans sont édités (et joués par l'aperçu). */
+  const { zone } = useEditedZone(m);
+  /** Découpes possibles pendant le parcours : la sienne et celles des plans qui ont la leur (toutes zones). */
+  const shotCuts = [...new Set([...(m.cut ?? []), ...allShots.filter((x) => x.ownCut).flatMap((x) => x.cut)])];
   /** Découpes d'un mode : celles qui peuvent s'effacer (départ) ou apparaître (arrivée) pendant une transition. */
   const modeCuts = (mode: ModeId) => (mode === 'orbit' ? s.orbit.cut : mode === 'tour' ? s.tour.workCut : shotCuts);
   /** Découpe d'un plan : celle de son mode, ou la sienne. */
@@ -578,7 +582,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           icon={<Icon.camera size={15} />}
           tone="loop"
           title={modeLabel('motion')}
-          summary={m.enabled ? `Bouton « Parcours animé » · ${m.shots.length} plan${m.shots.length > 1 ? 's' : ''}${m.repeat ? ' · en boucle' : ''}` : 'Désactivé'}
+          summary={m.enabled ? `${m.zones.length > 1 ? `${m.zones.length} zones · ` : ''}${allShots.length} plan${allShots.length > 1 ? 's' : ''}${m.repeat ? ' · en boucle' : ''}` : 'Désactivé'}
           enabled={m.enabled}
           onToggle={(enabled) => patch('motion', { enabled })}
           readOnly={readOnly}
@@ -588,7 +592,15 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             l’autre, la caméra coupe (cut) ou fait un raccord doux. Le visiteur le lance avec le bouton « Parcours animé » de la vue extérieure.
           </p>
           <CutPicker label="Découpe du parcours (tous ses plans)" value={m.cut ?? []} presets={presets} readOnly={readOnly} onChange={(cut) => patch('motion', { cut })} />
-          <ShotList kind="motion" shots={m.shots} readOnly={readOnly} onChange={(shots) => patch('motion', { shots })} renderCut={cutOfShot('du parcours')} />
+          <ZoneList motion={m} readOnly={readOnly} onChange={(v) => patch('motion', v)} />
+          {zone && (
+            <>
+              <div className="bo-scn__sub">
+                <b>Plans de « {zone.name || 'zone sans nom'} »</b>
+              </div>
+              <ShotList key={zone.id} kind="motion" shots={zone.shots} readOnly={readOnly} onChange={(shots) => patch('motion', withZone(m, zone.id, { shots }))} renderCut={cutOfShot('du parcours')} />
+            </>
+          )}
           <p className="bo-scn__help">Entrée et sortie du parcours (durée, découpes, orientation) : section Transitions, plus bas.</p>
           <Switch
             label="Flou de profondeur pendant le parcours"

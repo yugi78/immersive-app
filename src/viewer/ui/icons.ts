@@ -6,6 +6,8 @@ export const ICONS = {
   next: svg('<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
   pause: svg('<path d="M9 5.5v13M15 5.5v13" stroke-width="2.6"/>'),
   play: svg('<path class="fill" d="M8 5.2v13.6L19 12z"/>'),
+  /** Zones du parcours (menu « Parcours de visite ») : carré aux bords arrondis. */
+  zones: svg('<rect x="5" y="5" width="14" height="14" rx="4"/>'),
   close: svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
   grid: svg(
     '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',

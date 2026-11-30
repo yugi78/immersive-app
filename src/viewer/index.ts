@@ -11,7 +11,7 @@ import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
 import { createScenario, homePose, type CutMix } from './scene/scenario';
-import { playableShots } from './config/motion';
+import { playableZones, zoneOf, zoneWorks } from './config/motion';
 import { DEFAULT_FADE, defaultRanges } from './config/scenario';
 import { easeInOut } from './tour/path';
 import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
@@ -86,6 +86,8 @@ export interface Viewer {
     playMotion(from?: number): void;
     /** Parcours animé : aller à la fraction `f` (0–1) de sa durée. */
     seek(f: number): void;
+    /** Zone du parcours jouée par l'aperçu (celle qu'on édite). */
+    setZone(id: string | null): void;
     playPassage(id: PassageId): void;
     /** Aperçu d'une transition entre modes. */
     playTransition(id: TransitionId): void;
@@ -484,14 +486,20 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       viewCamera: () => editorTools?.viewCamera ?? camera,
       design: () => designCfg,
       motion: {
-        available: () => scenarioCfg.motion.enabled && playableShots(scenarioCfg.motion.shots).length > 0,
+        available: () => scenarioCfg.motion.enabled && playableZones(scenarioCfg.motion).length > 0,
         active: () => scenario.inMotion,
-        start: () => scenario.enterMotion(),
+        start: (zone) => scenario.enterMotion(0, undefined, zone),
+        zones: () =>
+          scenarioCfg.motion.enabled
+            ? playableZones(scenarioCfg.motion).map((z) => ({ id: z.id, name: z.name, image: z.image, works: zoneWorks(z) }))
+            : [],
+        zone: () => scenario.zone,
+        canResume: () => scenario.canResumeMotion,
         stop: () => scenario.leaveMotion(),
         timeline: () => {
           const m = scenarioCfg.motion;
           const t = scenario.motionTimeline();
-          return { show: m.timeline, total: t.total, time: t.time, markers: m.markers, captionMs: m.captionMs ?? 3000 };
+          return { show: m.timeline, total: t.total, time: t.time, markers: zoneOf(m, scenario.zone)?.markers ?? [], captionMs: m.captionMs ?? 3000 };
         },
         seek: (time, hold) => scenario.seekMotion(time, hold),
         release: () => scenario.release(),
@@ -553,7 +561,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       // Plans de la boucle d'attente et du parcours animé (repères scn:<loop|motion>.<plan>:<n>).
       loops: [
         ...(c.loop.enabled ? c.loop.shots.map((x) => ({ id: `loop.${x.id}`, points: x.points.map((p) => p.position), closed: x.closed })) : []),
-        ...(c.motion.enabled ? c.motion.shots.map((x) => ({ id: `motion.${x.id}`, points: x.points.map((p) => p.position), closed: x.closed })) : []),
+        ...(c.motion.enabled ? (zoneOf(c.motion, scenario.zone)?.shots ?? []).map((x) => ({ id: `motion.${x.id}`, points: x.points.map((p) => p.position), closed: x.closed })) : []),
       ],
       homes: [{ id: 'orbit', position: r(poses.orbit.position) }],
     });
@@ -875,6 +883,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       playLoop: (from) => scenario.playLoop(from),
       playMotion: (from) => scenario.playMotion(from),
+      setZone: (id) => {
+        if (id === scenario.zone) return;
+        // Une autre zone se joue depuis son début (le parcours en cours est quitté).
+        const wasIn = scenario.inMotion;
+        scenario.setZone(id);
+        if (wasIn) scenario.playMotion(0);
+        scenarioHelpers();
+      },
       seek: (f) => {
         if (!scenario.inMotion) scenario.enterMotion();
         scenario.seekMotion(f * scenario.motionTimeline().total);

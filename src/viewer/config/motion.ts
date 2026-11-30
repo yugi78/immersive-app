@@ -1,4 +1,4 @@
-import type { ScenarioPoint, Shot } from './types';
+import type { MotionMarker, MotionMode, MotionZone, ScenarioPoint, Shot } from './types';
 
 /**
  * Plans animés (boucle d'attente, parcours animé) : une suite de PLANS ; chaque plan est
@@ -96,3 +96,38 @@ export function shotFromLoopPoints(points: ScenarioPoint[], cut: string[]): Shot
     ownCut: cut.length > 0,
   };
 }
+
+// ---- Zones du parcours animé ----------------------------------------------------------
+
+export const newZoneId = () => `z-${Math.random().toString(36).slice(2, 8)}`;
+export const newZone = (name: string): MotionZone => ({ id: newZoneId(), name, image: '', shots: [], markers: [] });
+
+/** Zone complète (valeurs manquantes complétées, plans normalisés, pastilles triées). */
+export function normalizeZone(raw: Partial<MotionZone>, i: number): MotionZone {
+  return {
+    id: raw.id || newZoneId(),
+    name: raw.name ?? `Zone ${i + 1}`,
+    image: raw.image ?? '',
+    shots: (raw.shots ?? []).map(normalizeShot),
+    markers: [...(raw.markers ?? [])].map((m: MotionMarker) => ({ id: m.id, work: m.work, t: m.t })).sort((a, b) => a.t - b.t),
+  };
+}
+
+/**
+ * Zones d'un parcours : les siennes, sinon (ancien format, plans et pastilles à la racine
+ * du parcours) une seule zone « Parcours » qui les reprend.
+ */
+export function zonesOf(raw: { zones?: Partial<MotionZone>[]; shots?: Partial<Shot>[]; markers?: MotionMarker[] } | undefined): MotionZone[] {
+  if (raw?.zones?.length) return raw.zones.map(normalizeZone);
+  if (raw?.shots?.length || raw?.markers?.length) return [normalizeZone({ id: 'z-parcours', name: 'Parcours', shots: raw.shots as Shot[], markers: raw.markers }, 0)];
+  return [];
+}
+
+/** Zones jouables (au moins un plan jouable). */
+export const playableZones = (m: MotionMode) => m.zones.filter((z) => playableShots(z.shots).length > 0);
+
+/** Zone d'identifiant `id`, sinon la première jouable, sinon la première. */
+export const zoneOf = (m: MotionMode, id: string | null | undefined) => m.zones.find((z) => z.id === id) ?? playableZones(m)[0] ?? m.zones[0];
+
+/** Œuvres d'une zone (celles qui y ont une pastille), dans l'ordre du parcours. */
+export const zoneWorks = (z: MotionZone) => [...new Set([...z.markers].sort((a, b) => a.t - b.t).map((m) => m.work))];

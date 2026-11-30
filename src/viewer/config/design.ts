@@ -197,12 +197,13 @@ export interface DesignConfig {
 }
 
 /** Écrans de l'interface publique (onglets de l'onglet Interface). */
-export type ScreenId = 'start' | 'exterior' | 'tour' | 'motion' | 'map' | 'collection' | 'about';
+export type ScreenId = 'start' | 'exterior' | 'tour' | 'motion' | 'zones' | 'map' | 'collection' | 'about';
 export const SCREENS: { id: ScreenId; name: string; hint: string }[] = [
   { id: 'start', name: 'Démarrage', hint: 'Écran affiché avant l’expérience : titre, description, bouton' },
   { id: 'exterior', name: 'Vue extérieure', hint: 'Orbite autour du monument : barre de départ, points des œuvres' },
   { id: 'tour', name: 'Visite guidée', hint: 'Œuvres, points d’intérêt, bandeau, commandes' },
   { id: 'motion', name: 'Parcours animé', hint: 'Plans de caméra enchaînés (réglés dans Expérience › Modes)' },
+  { id: 'zones', name: 'Parcours de visite', hint: 'Menu des zones du parcours (au moins deux zones)' },
   { id: 'map', name: 'Carte', hint: 'Carte interactive, points de vue, mini-carte' },
   { id: 'collection', name: 'Collection', hint: 'Grille de toutes les œuvres' },
   { id: 'about', name: 'À propos', hint: 'Crédits' },
@@ -246,7 +247,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
   { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion', 'map', 'about'], icon: true, shape: true },
   { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
-  { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché si le parcours animé est activé' },
+  { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior', 'tour'], icon: true, shape: true, hint: 'Affiché si le parcours animé est activé ; avec plusieurs zones, ouvre le menu des zones. Sur une œuvre ouverte depuis la vue extérieure, il remplace « Retour à la visite »' },
   { id: 'timeline', name: 'Timeline du parcours (frise en visite)', kind: 'point', component: 'piste', screens: ['motion', 'tour'], hint: 'Panneau (fond), avancement et tirette (couleur du point)' },
   { id: 'tlmarker', name: 'Pastilles de la timeline', kind: 'point', component: 'point', screens: ['motion', 'tour'], fixed: true, hint: 'Leur place se règle dans la liste « Pastilles de la timeline », ou en les glissant dans l’aperçu' },
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
@@ -254,6 +255,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'back', name: 'Bouton « Retour à la visite » (vers le parcours)', kind: 'button', component: 'bouton-clair', label: 'Retour à la visite', screens: ['tour'], icon: true, shape: true, hint: 'Revient au parcours animé, là où on l’avait quitté' },
+  { id: 'zonesbtn', name: 'Bouton des zones (timeline)', kind: 'button', component: 'bouton-sombre', screens: ['motion', 'tour'], icon: true, hint: 'À gauche de la timeline : ouvre le menu « Parcours de visite » (au moins deux zones ; sur une œuvre, seulement si on vient du parcours)' },
   { id: 'tlpause', name: 'Bouton pause de la timeline', kind: 'button', component: 'bouton-clair', screens: ['motion', 'tour'], hint: 'Parcours : met le parcours en pause ; visite : l’animation de l’œuvre' },
   { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; pendant le parcours, son nom au survol (écran large) et sa fiche au clic' },
   // Visite guidée
@@ -272,7 +274,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
   { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette', screens: ['tour'], work: 'index', workTab: 'infos' },
   { id: 'minimap', name: 'Mini-carte « Plans »', kind: 'panel', component: 'bandeau', screens: ['tour', 'map'] },
-  { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair', screens: ['tour', 'collection', 'about'], icon: true },
+  { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair', screens: ['tour', 'zones', 'collection', 'about'], icon: true },
   // Carte
   { id: 'maptitle', name: 'Titre et consigne', kind: 'text', component: 'legende', screens: ['map'] },
   { id: 'mapcard', name: 'Encart d’une œuvre', kind: 'panel', component: 'encart', screens: ['map'] },
@@ -280,8 +282,12 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'mapback', name: 'Bouton « Lancer / Retour à la visite »', kind: 'button', component: 'bouton-sombre', screens: ['map'], icon: true },
   { id: 'mapdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['map'], fixed: true, work: 'index', workTab: 'infos' },
   // Collection
-  { id: 'collpanel', name: 'Fenêtre Collection', kind: 'panel', component: 'bandeau', screens: ['collection'] },
-  { id: 'card', name: 'Cartes des œuvres', kind: 'thumb', component: 'carte-oeuvre', screens: ['collection'], work: 'index', workTab: 'infos' },
+  { id: 'collpanel', name: 'Fenêtre Collection', kind: 'panel', component: 'menu', screens: ['collection'] },
+  { id: 'card', name: 'Cartes des œuvres', kind: 'thumb', component: 'carte-menu', screens: ['collection'], work: 'index', workTab: 'infos' },
+  // Parcours de visite (menu des zones)
+  { id: 'zonepanel', name: 'Fenêtre « Parcours de visite »', kind: 'panel', component: 'menu', screens: ['zones'] },
+  { id: 'zonetitle', name: 'Titre « Parcours de visite »', kind: 'text', component: 'legende', label: 'Parcours de visite', screens: ['zones'] },
+  { id: 'zonecard', name: 'Cartes des zones', kind: 'thumb', component: 'carte-menu', screens: ['zones'], hint: 'Image et nom de chaque zone (Expérience › Modes › Parcours animé)' },
   // À propos
   { id: 'abouttext', name: 'Texte des crédits', kind: 'text', component: 'legende', screens: ['about'] },
 ];
@@ -298,6 +304,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     { id: 'carte', name: 'Carte', value: 14 },
     { id: 'bandeau', name: 'Bandeau', value: 12 },
     { id: 'petit', name: 'Petit', value: 9 },
+    { id: 'menu', name: 'Menu', value: 28 },
+    { id: 'carte-menu', name: 'Carte de menu', value: 20 },
   ],
   fonts: [DEFAULT_FONT],
   font: DEFAULT_FONT.id,
@@ -309,6 +317,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     encart: { name: 'Encart', kind: 'panel', bg: 'noir', fg: 'blanc', radius: 'carte' },
     vignette: { name: 'Vignette', kind: 'thumb', bg: '', fg: 'blanc', radius: 'petit' },
     'carte-oeuvre': { name: 'Carte d’œuvre', kind: 'thumb', bg: '', fg: 'blanc', radius: 'bandeau' },
+    menu: { name: 'Menu (collection, zones)', kind: 'panel', bg: 'noir', fg: 'blanc', radius: 'menu' },
+    'carte-menu': { name: 'Carte de menu', kind: 'thumb', bg: '', fg: 'blanc', radius: 'carte-menu' },
     titre: { name: 'Titre', kind: 'text', bg: '', fg: 'blanc', radius: 'bouton' },
     legende: { name: 'Texte courant', kind: 'text', bg: '', fg: 'blanc', radius: 'bouton' },
     point: { name: 'Point', kind: 'point', bg: 'noir', fg: 'blanc', radius: 'bouton' },
@@ -481,7 +491,7 @@ export const UI_SELECTORS: Record<string, string> = {
   strip: '.pv-strip',
   thumb: '.pv-thumb',
   minimap: '.pv-minimap',
-  close: '.pv-info-close, .pv-info-close--bottom, .pv-overlay__close',
+  close: '.pv-info-close, .pv-info-close--bottom, .pv-overlay__close, .pv-zones__close',
   maptitle: '.pv-map__head',
   mapcard: '.pv-map__card',
   mapgo: '.pv-map__card-go',
@@ -489,6 +499,10 @@ export const UI_SELECTORS: Record<string, string> = {
   mapdot: '.pv-map__dots .pv-map__dot',
   collpanel: '.pv-collection__panel',
   card: '.pv-card',
+  zonesbtn: '.pv-tl__zones',
+  zonepanel: '.pv-zones__panel',
+  zonetitle: '.pv-zones__title',
+  zonecard: '.pv-zcard',
   abouttext: '.pv-about__text',
 };
 

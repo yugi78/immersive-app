@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { OrbitMode, PassageId, ScenarioConfig, Shot, TransitionId } from '../config/types';
-import { cubicBezier, playableShots } from '../config/motion';
+import { cubicBezier, playableShots, zoneOf } from '../config/motion';
 import { easeInOut, Path } from '../tour/path';
 import { createIntro } from './intro';
 import type { SceneReference } from './reference';
@@ -170,7 +170,13 @@ export function createScenario(o: Options) {
 
   const cfg = () => o.config();
   const loopShots = () => playableShots(cfg().loop.shots);
-  const motionShots = () => playableShots(cfg().motion.shots);
+  /** Zone du parcours en cours (ou choisie en dernier) ; null : la première jouable. */
+  let zoneId: string | null = null;
+  const zone = () => zoneOf(cfg().motion, zoneId);
+  const motionShots = () => {
+    const z = zone();
+    return z ? playableShots(z.shots) : [];
+  };
   const loopOk = () => cfg().loop.enabled && loopShots().length > 0;
   const motionOk = () => cfg().motion.enabled && motionShots().length > 0;
   /** Découpe d'un plan : la sienne, sinon celle de son mode (boucle d'attente, parcours). */
@@ -420,7 +426,12 @@ export function createScenario(o: Options) {
   }
 
   /** Parcours animé : depuis la vue extérieure (bouton) ou comme premier mode. */
-  function enterMotion(from = 0, atTime?: number) {
+  function enterMotion(from = 0, atTime?: number, zoneTo?: string) {
+    // Autre zone : on repart de son début (la reprise ne vaut que pour la zone quittée).
+    if (zoneTo !== undefined && zoneTo !== zone()?.id) {
+      zoneId = zoneTo;
+      atTime = undefined;
+    }
     if (!motionOk()) return;
     // Depuis la visite guidée (en cours, ou tout juste arrêtée par l'interface) : ses
     // découpes s'effacent, réglages de la transition « visite → parcours ».
@@ -746,9 +757,19 @@ export function createScenario(o: Options) {
       if (!motionOk()) return;
       enterMotion(0, motionResume ?? undefined);
     },
-    /** Le parcours peut être repris (bouton « retour » de la visite). */
+    /** La visite vient du parcours : il peut être repris là où on l'a quitté (bouton « retour à la visite »). */
     get canResumeMotion() {
-      return motionOk();
+      return motionResume !== null && motionOk();
+    },
+    /** Zone du parcours en cours (ou choisie en dernier). */
+    get zone() {
+      return zone()?.id ?? null;
+    },
+    /** Choisit la zone jouée par le prochain parcours (back-office, menu des zones). */
+    setZone(id: string | null) {
+      if (id === zoneId) return;
+      zoneId = id;
+      motionResume = null;
     },
     motionTimeline,
     seekMotion,
