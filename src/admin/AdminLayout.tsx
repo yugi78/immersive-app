@@ -1,3 +1,4 @@
+import { setContentDirty } from './draftState';
 import { createUsePuck, Puck, type Data } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
@@ -58,6 +59,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save]);
   const dirty = json !== savedJson.current;
+  useEffect(() => setContentDirty(dirty), [dirty]);
 
   // Adresses du projet : bouton de l'en-tête, et rappel après chaque publication réussie.
   const [addresses, setAddresses] = useState<null | 'manual' | 'published'>(null);

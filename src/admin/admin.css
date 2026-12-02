@@ -2534,3 +2534,58 @@ select.bo-input {
 .bo-rich:focus-within {
   border-color: var(--bo-accent, #6aa5ff);
 }
+
+/* Synchronisation des œuvres (Outils). */
+.bo-wsync {
+  margin-top: 8px;
+}
+.bo-wsync__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bo-wsync__report {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.08);
+}
+.bo-wsync__report > small {
+  opacity: 0.8;
+}
+.bo-wsync__work {
+  border: 1px solid var(--bo-line, #2a2d33);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bo-bg, #fff);
+}
+.bo-wsync__work summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.bo-wsync__work code {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.bo-wsync__change {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.bo-wsync__change > span {
+  font-weight: 600;
+}
+.bo-wsync__change del {
+  color: #b42318;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+.bo-wsync__change ins {
+  color: #067647;
+  text-decoration: none;
+}
+.bo-wsync__change small {
+  opacity: 0.7;
+}

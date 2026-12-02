@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { Button, XYZ } from './tourFields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
+import { WorksSync } from './WorksSync';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -224,6 +225,7 @@ export function StructurePanel() {
         </ul>
         <ModelImport objects={objects.map((o) => ({ id: o.id, name: o.name }))} materials={Object.keys(materials)} dirty={dirty} />
         <ScanTiler dirty={dirty} />
+        <WorksSync />
       </Section>
 
       {selected && (

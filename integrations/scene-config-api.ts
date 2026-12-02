@@ -24,6 +24,8 @@ const STRUCTURE = '/__admin/scene-structure';
 const NEW_PROJECT = '/__admin/new-project';
 /** Import d'un modèle 3D (GLB) : optimisation et ajout à la scène, en local uniquement. */
 const IMPORT_MODEL = '/__admin/import-model';
+/** Synchronisation des œuvres avec une source externe (CSV…). */
+const WORKS_SYNC = '/__admin/works-sync';
 /** Tuilage du scan (calcul local en processus séparé). */
 const SCAN_TILER = '/__admin/scan-tiler';
 const MODEL_MAX = 1024 * 1024 * 1024;
@@ -310,6 +312,51 @@ export default function sceneConfigApi(): AstroIntegration {
             });
             logger.info(`tuilage ${slug} lancé`);
             send(200, { ok: true });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Synchronisation des œuvres avec une source externe (local uniquement).
+        //   GET  ?project                       → état (mapping, fichiers, colonnes, rapports)
+        //   GET  ?project&report=<nom>.json     → un rapport
+        //   POST ?project&action=mapping        corps : mapping → enregistré
+        //   POST ?project&action=upload&name=x.csv  corps : le fichier
+        //   POST ?project&action=export[&force] → base de départ depuis le projet
+        //   POST ?project&action=sync[&apply]   → simulation, ou synchronisation appliquée
+        server.middlewares.use(WORKS_SYNC, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug } = await projectOf(req.originalUrl ?? req.url);
+            const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+            const engine = (await server.ssrLoadModule(fileURLToPath(new URL('./works-sync/engine.ts', import.meta.url)))) as typeof import('./works-sync/engine');
+            if (req.method === 'GET') {
+              const report = url.searchParams.get('report');
+              return send(200, report ? await engine.readReport(slug, report) : await engine.syncStatus(slug));
+            }
+            if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(chunk as Buffer);
+            const body = Buffer.concat(chunks);
+            const action = url.searchParams.get('action');
+            if (action === 'mapping') return send(200, { ok: true, mapping: await engine.saveMapping(slug, JSON.parse(body.toString('utf8'))) });
+            if (action === 'upload') return send(200, { ok: true, file: await engine.saveSourceFile(slug, url.searchParams.get('name') ?? '', new Uint8Array(body)) });
+            if (action === 'export') {
+              const r = await engine.exportBase(slug, url.searchParams.has('force'));
+              logger.info(`œuvres ${slug} : base créée (${r.file}, ${r.assigned.length} identifiant(s) attribué(s))`);
+              return send(200, { ok: true, ...r });
+            }
+            if (action === 'sync') {
+              const apply = url.searchParams.has('apply');
+              const r = await engine.runSync(slug, apply);
+              logger.info(`œuvres ${slug} : ${r.report.applied ? 'synchronisation appliquée' : 'simulation'} (${r.report.updated.length} mise(s) à jour)`);
+              return send(200, { ok: true, report: r.report, file: r.file.split(/[\\/]/).pop()?.replace(/\.md$/, '.json') });
+            }
+            throw new Error('Action inconnue');
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }
