@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "source": {
+    "type": "csv",
+    "file": "oeuvres.csv",
+    "delimiter": "auto"
+  },
+  "key": "id_externe",
+  "fields": {
+    "title": "titre",
+    "author": "auteur",
+    "thumbnail": "vignette",
+    "content": "contenu"
+  },
+  "emptyCells": "ignore",
+  "idPrefix": "PAN"
+}

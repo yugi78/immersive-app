@@ -106,263 +106,913 @@
     },
     "motion": {
       "enabled": true,
-      "shots": [
+      "zones": [
         {
-          "id": "p-vb6zz2",
-          "name": "Plan 2",
-          "points": [
+          "id": "z-parcours",
+          "name": "Les grandes peintures murales",
+          "image": "/projects/pantheon/media/zone-z-parcours-mx3z7krz.webp",
+          "shots": [
             {
-              "position": [
-                -36.19,
-                65.45,
-                102.86
+              "id": "p-vb6zz2",
+              "name": "Plan 2",
+              "points": [
+                {
+                  "position": [
+                    18.55,
+                    61.62,
+                    105.11
+                  ],
+                  "target": [
+                    9.3,
+                    75.33,
+                    116.37
+                  ]
+                },
+                {
+                  "position": [
+                    25.43,
+                    63.61,
+                    123.07
+                  ],
+                  "target": [
+                    10.78,
+                    77.23,
+                    123.4
+                  ]
+                },
+                {
+                  "position": [
+                    17.69,
+                    62.19,
+                    129.11
+                  ],
+                  "target": [
+                    11.62,
+                    76.39,
+                    123.94
+                  ]
+                },
+                {
+                  "position": [
+                    14.17,
+                    60.41,
+                    137.27
+                  ],
+                  "target": [
+                    12.91,
+                    75.04,
+                    123.7
+                  ]
+                },
+                {
+                  "position": [
+                    7.47,
+                    63.64,
+                    131.54
+                  ],
+                  "target": [
+                    15.3,
+                    76.12,
+                    118.01
+                  ]
+                },
+                {
+                  "position": [
+                    5.51,
+                    65.82,
+                    124.02
+                  ],
+                  "target": [
+                    18.66,
+                    77.44,
+                    117.87
+                  ]
+                },
+                {
+                  "position": [
+                    0.86,
+                    63.06,
+                    116
+                  ],
+                  "target": [
+                    15.43,
+                    75.78,
+                    121.11
+                  ]
+                },
+                {
+                  "position": [
+                    9.47,
+                    60.75,
+                    108.41
+                  ],
+                  "target": [
+                    12.82,
+                    74.1,
+                    121.48
+                  ]
+                }
               ],
-              "target": [
-                -26.64,
-                66.28,
-                106.27
-              ]
+              "durationMs": 58500,
+              "ease": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "enter": "cut",
+              "closed": true,
+              "cut": [],
+              "ownCut": false
             },
             {
-              "position": [
-                -23.48,
-                64.35,
-                106.23
+              "id": "p-8zuyn5",
+              "name": "Plan 2",
+              "points": [
+                {
+                  "position": [
+                    35.72,
+                    61.58,
+                    128.12
+                  ],
+                  "target": [
+                    50.59,
+                    74.75,
+                    130.48
+                  ]
+                },
+                {
+                  "position": [
+                    41.95,
+                    64.65,
+                    122.17
+                  ],
+                  "target": [
+                    54.9,
+                    77.45,
+                    130.44
+                  ]
+                },
+                {
+                  "position": [
+                    49.9,
+                    70.3,
+                    123.08
+                  ],
+                  "target": [
+                    60.8,
+                    82.96,
+                    134.08
+                  ]
+                },
+                {
+                  "position": [
+                    48.01,
+                    76.2,
+                    127.28
+                  ],
+                  "target": [
+                    64.89,
+                    84.05,
+                    134.6
+                  ]
+                },
+                {
+                  "position": [
+                    40.87,
+                    69.49,
+                    130.95
+                  ],
+                  "target": [
+                    58.19,
+                    79.49,
+                    130.87
+                  ]
+                }
               ],
-              "target": [
-                -5.48,
-                70.39,
-                112.51
-              ]
+              "durationMs": 45200,
+              "ease": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "enter": "cut",
+              "closed": false,
+              "cut": [],
+              "ownCut": false
             },
             {
-              "position": [
-                -10.1,
-                66.01,
-                108.28
+              "id": "p-gzn01l",
+              "name": "Plan 3",
+              "points": [
+                {
+                  "position": [
+                    4.37,
+                    66.35,
+                    115.21
+                  ],
+                  "target": [
+                    -12.62,
+                    75.34,
+                    109.7
+                  ]
+                },
+                {
+                  "position": [
+                    -7.8,
+                    64.7,
+                    112.02
+                  ],
+                  "target": [
+                    -22.99,
+                    76.55,
+                    106.68
+                  ]
+                },
+                {
+                  "position": [
+                    -15.08,
+                    64.11,
+                    115.11
+                  ],
+                  "target": [
+                    -25.66,
+                    76.96,
+                    104.02
+                  ]
+                },
+                {
+                  "position": [
+                    -21.73,
+                    68.93,
+                    114.19
+                  ],
+                  "target": [
+                    -29.7,
+                    83.8,
+                    103.46
+                  ]
+                },
+                {
+                  "position": [
+                    -21.59,
+                    76.24,
+                    112.36
+                  ],
+                  "target": [
+                    -34.47,
+                    86.65,
+                    101.15
+                  ]
+                },
+                {
+                  "position": [
+                    -15.55,
+                    74.78,
+                    104.09
+                  ],
+                  "target": [
+                    -32.47,
+                    85.45,
+                    103.86
+                  ]
+                },
+                {
+                  "position": [
+                    -6.43,
+                    67.44,
+                    105.63
+                  ],
+                  "target": [
+                    -21.58,
+                    80.38,
+                    103.91
+                  ]
+                },
+                {
+                  "position": [
+                    -0.38,
+                    61.91,
+                    108.87
+                  ],
+                  "target": [
+                    -15.91,
+                    74.34,
+                    106.78
+                  ]
+                }
               ],
-              "target": [
-                -15.99,
-                71.88,
-                126.47
-              ]
-            },
-            {
-              "position": [
-                3.34,
-                65.26,
-                108.73
+              "durationMs": 47400,
+              "ease": [
+                0,
+                0,
+                1,
+                1
               ],
-              "target": [
-                -11.23,
-                69.5,
-                120.63
-              ]
-            },
-            {
-              "position": [
-                26.78,
-                75,
-                115.51
-              ],
-              "target": [
-                8.88,
-                81.84,
-                121.24
-              ]
-            },
-            {
-              "position": [
-                16.54,
-                65.12,
-                137.14
-              ],
-              "target": [
-                -2.67,
-                70.47,
-                135.65
-              ]
-            },
-            {
-              "position": [
-                10.96,
-                65.2,
-                131.54
-              ],
-              "target": [
-                4.68,
-                70.43,
-                149.79
-              ]
-            },
-            {
-              "position": [
-                4.17,
-                64.08,
-                132.03
-              ],
-              "target": [
-                16.86,
-                70.63,
-                146.03
-              ]
-            },
-            {
-              "position": [
-                3.2,
-                66.6,
-                118.4
-              ],
-              "target": [
-                16.45,
-                78.35,
-                127.7
-              ]
-            },
-            {
-              "position": [
-                31.44,
-                68.04,
-                116.48
-              ],
-              "target": [
-                33.56,
-                70.03,
-                136.27
-              ]
-            },
-            {
-              "position": [
-                38.47,
-                70.58,
-                124.53
-              ],
-              "target": [
-                56.21,
-                77.02,
-                131.15
-              ]
-            },
-            {
-              "position": [
-                35.78,
-                70.01,
-                129.64
-              ],
-              "target": [
-                54.67,
-                76.56,
-                130.21
-              ]
-            },
-            {
-              "position": [
-                41.12,
-                69.79,
-                133.33
-              ],
-              "target": [
-                42.11,
-                70.65,
-                112.3
-              ]
-            },
-            {
-              "position": [
-                16.02,
-                66.14,
-                129.56
-              ],
-              "target": [
-                24.05,
-                78.51,
-                116.04
-              ]
-            },
-            {
-              "position": [
-                12.95,
-                68.41,
-                101.69
-              ],
-              "target": [
-                32.78,
-                69.98,
-                99.6
-              ]
-            },
-            {
-              "position": [
-                18.82,
-                69.1,
-                99.11
-              ],
-              "target": [
-                26.36,
-                71.15,
-                82.18
-              ]
-            },
-            {
-              "position": [
-                24.78,
-                68.9,
-                101.13
-              ],
-              "target": [
-                8.34,
-                70.54,
-                89.87
-              ]
-            },
-            {
-              "position": [
-                24.84,
-                66.25,
-                124.67
-              ],
-              "target": [
-                13.5,
-                77.7,
-                112.82
-              ]
-            },
-            {
-              "position": [
-                -1.55,
-                69.02,
-                118.95
-              ],
-              "target": [
-                -4.54,
-                73.73,
-                99.75
-              ]
-            },
-            {
-              "position": [
-                -5.31,
-                71.76,
-                112.76
-              ],
-              "target": [
-                -22.39,
-                80.31,
-                106.84
-              ]
+              "enter": "cut",
+              "closed": true,
+              "cut": [],
+              "ownCut": false
             }
           ],
-          "durationMs": 120000,
-          "ease": [
-            0,
-            0,
-            1,
-            1
+          "markers": [
+            {
+              "id": "m-wtnwhu",
+              "work": 2,
+              "t": 0.055
+            },
+            {
+              "id": "m-tao7o1",
+              "work": 0,
+              "t": 0.165
+            },
+            {
+              "id": "m-cnqdxs",
+              "work": 3,
+              "t": 0.26
+            },
+            {
+              "id": "m-cg2qqo",
+              "work": 1,
+              "t": 0.325
+            },
+            {
+              "id": "m-466gnr",
+              "work": 4,
+              "t": 0.53
+            },
+            {
+              "id": "m-jdb2ux",
+              "work": 5,
+              "t": 0.843
+            }
+          ]
+        },
+        {
+          "id": "z-t1a4b7",
+          "name": "Les grands panneaux narratifs",
+          "image": "/projects/pantheon/media/zone-z-t1a4b7-mx4mt5s4.webp",
+          "shots": [
+            {
+              "id": "p-3oq9ww",
+              "name": "Plan 2",
+              "points": [
+                {
+                  "position": [
+                    18.29,
+                    67.66,
+                    83.95
+                  ],
+                  "target": [
+                    0.97,
+                    74.59,
+                    82.05
+                  ]
+                },
+                {
+                  "position": [
+                    13.12,
+                    70.28,
+                    99.17
+                  ],
+                  "target": [
+                    0.39,
+                    71.59,
+                    87.76
+                  ]
+                },
+                {
+                  "position": [
+                    4.37,
+                    70.54,
+                    104.97
+                  ],
+                  "target": [
+                    -3.09,
+                    71.9,
+                    86.46
+                  ]
+                },
+                {
+                  "position": [
+                    -5.05,
+                    70.53,
+                    102.88
+                  ],
+                  "target": [
+                    1.54,
+                    72.25,
+                    84.07
+                  ]
+                },
+                {
+                  "position": [
+                    -10.34,
+                    70.48,
+                    101.78
+                  ],
+                  "target": [
+                    -3.91,
+                    72.02,
+                    82.9
+                  ]
+                },
+                {
+                  "position": [
+                    -19,
+                    71.11,
+                    117.44
+                  ],
+                  "target": [
+                    -24.88,
+                    71.4,
+                    136.55
+                  ]
+                },
+                {
+                  "position": [
+                    -6.43,
+                    71.11,
+                    121.31
+                  ],
+                  "target": [
+                    -12.32,
+                    71.4,
+                    140.42
+                  ]
+                },
+                {
+                  "position": [
+                    0.55,
+                    71.12,
+                    129.35
+                  ],
+                  "target": [
+                    -18.11,
+                    71.28,
+                    136.56
+                  ]
+                },
+                {
+                  "position": [
+                    -0.85,
+                    71.13,
+                    139.6
+                  ],
+                  "target": [
+                    -19.85,
+                    71.23,
+                    133.34
+                  ]
+                },
+                {
+                  "position": [
+                    -3.22,
+                    68.73,
+                    148.84
+                  ],
+                  "target": [
+                    -20.22,
+                    74.85,
+                    140.25
+                  ]
+                },
+                {
+                  "position": [
+                    2.37,
+                    69.12,
+                    149.38
+                  ],
+                  "target": [
+                    -8.46,
+                    74.67,
+                    165.25
+                  ]
+                },
+                {
+                  "position": [
+                    13.84,
+                    69.33,
+                    152.14
+                  ],
+                  "target": [
+                    31.56,
+                    74.24,
+                    160.01
+                  ]
+                },
+                {
+                  "position": [
+                    19.76,
+                    69.11,
+                    138.69
+                  ],
+                  "target": [
+                    35.98,
+                    74.95,
+                    148.83
+                  ]
+                },
+                {
+                  "position": [
+                    26.1,
+                    69.32,
+                    133.9
+                  ],
+                  "target": [
+                    34.53,
+                    74.41,
+                    151.31
+                  ]
+                },
+                {
+                  "position": [
+                    46.1,
+                    69.9,
+                    137.6
+                  ],
+                  "target": [
+                    32.95,
+                    71.86,
+                    152.54
+                  ]
+                },
+                {
+                  "position": [
+                    50.16,
+                    70.52,
+                    120.38
+                  ],
+                  "target": [
+                    51.31,
+                    72.72,
+                    99.65
+                  ]
+                },
+                {
+                  "position": [
+                    35.01,
+                    70.83,
+                    113.9
+                  ],
+                  "target": [
+                    48.46,
+                    72.43,
+                    99.07
+                  ]
+                },
+                {
+                  "position": [
+                    30.01,
+                    70.83,
+                    104.88
+                  ],
+                  "target": [
+                    49.62,
+                    73.27,
+                    101.75
+                  ]
+                },
+                {
+                  "position": [
+                    32.14,
+                    70.93,
+                    95.24
+                  ],
+                  "target": [
+                    51.88,
+                    72.6,
+                    92.45
+                  ]
+                }
+              ],
+              "durationMs": 120000,
+              "ease": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "enter": "cut",
+              "closed": true,
+              "cut": [],
+              "ownCut": false
+            }
           ],
-          "enter": "cut",
-          "closed": false,
-          "cut": [],
-          "ownCut": false
+          "markers": [
+            {
+              "id": "m-dity2i",
+              "work": 6,
+              "t": 0.045
+            },
+            {
+              "id": "m-zxnulm",
+              "work": 7,
+              "t": 0.145
+            },
+            {
+              "id": "m-0dnkcu",
+              "work": 8,
+              "t": 0.285
+            },
+            {
+              "id": "m-vfd304",
+              "work": 9,
+              "t": 0.38
+            },
+            {
+              "id": "m-zp216e",
+              "work": 10,
+              "t": 0.55
+            },
+            {
+              "id": "m-dlfenc",
+              "work": 11,
+              "t": 0.63
+            },
+            {
+              "id": "m-cnbi8c",
+              "work": 12,
+              "t": 0.82
+            },
+            {
+              "id": "m-y58ivn",
+              "work": 13,
+              "t": 0.905
+            }
+          ]
+        },
+        {
+          "id": "z-b6jo0i",
+          "name": "L'architecture des plafonds",
+          "image": "/projects/pantheon/media/zone-z-b6jo0i-mx3z6ie6.webp",
+          "shots": [
+            {
+              "id": "p-6vh9lr",
+              "name": "Plan 2",
+              "points": [
+                {
+                  "position": [
+                    -36.19,
+                    65.45,
+                    102.86
+                  ],
+                  "target": [
+                    -26.64,
+                    66.28,
+                    106.27
+                  ]
+                },
+                {
+                  "position": [
+                    -23.48,
+                    64.35,
+                    106.23
+                  ],
+                  "target": [
+                    -5.48,
+                    70.39,
+                    112.51
+                  ]
+                },
+                {
+                  "position": [
+                    -10.1,
+                    66.01,
+                    108.28
+                  ],
+                  "target": [
+                    -15.99,
+                    71.88,
+                    126.47
+                  ]
+                },
+                {
+                  "position": [
+                    3.34,
+                    65.26,
+                    108.73
+                  ],
+                  "target": [
+                    -11.23,
+                    69.5,
+                    120.63
+                  ]
+                },
+                {
+                  "position": [
+                    26.78,
+                    75,
+                    115.51
+                  ],
+                  "target": [
+                    8.88,
+                    81.84,
+                    121.24
+                  ]
+                },
+                {
+                  "position": [
+                    16.54,
+                    65.12,
+                    137.14
+                  ],
+                  "target": [
+                    -2.67,
+                    70.47,
+                    135.65
+                  ]
+                },
+                {
+                  "position": [
+                    10.96,
+                    65.2,
+                    131.54
+                  ],
+                  "target": [
+                    4.68,
+                    70.43,
+                    149.79
+                  ]
+                },
+                {
+                  "position": [
+                    4.17,
+                    64.08,
+                    132.03
+                  ],
+                  "target": [
+                    16.86,
+                    70.63,
+                    146.03
+                  ]
+                },
+                {
+                  "position": [
+                    3.2,
+                    66.6,
+                    118.4
+                  ],
+                  "target": [
+                    16.45,
+                    78.35,
+                    127.7
+                  ]
+                },
+                {
+                  "position": [
+                    31.44,
+                    68.04,
+                    116.48
+                  ],
+                  "target": [
+                    33.56,
+                    70.03,
+                    136.27
+                  ]
+                },
+                {
+                  "position": [
+                    38.47,
+                    70.58,
+                    124.53
+                  ],
+                  "target": [
+                    56.21,
+                    77.02,
+                    131.15
+                  ]
+                },
+                {
+                  "position": [
+                    35.78,
+                    70.01,
+                    129.64
+                  ],
+                  "target": [
+                    54.67,
+                    76.56,
+                    130.21
+                  ]
+                },
+                {
+                  "position": [
+                    41.12,
+                    69.79,
+                    133.33
+                  ],
+                  "target": [
+                    42.11,
+                    70.65,
+                    112.3
+                  ]
+                },
+                {
+                  "position": [
+                    16.02,
+                    66.14,
+                    129.56
+                  ],
+                  "target": [
+                    24.05,
+                    78.51,
+                    116.04
+                  ]
+                },
+                {
+                  "position": [
+                    12.95,
+                    68.41,
+                    101.69
+                  ],
+                  "target": [
+                    32.78,
+                    69.98,
+                    99.6
+                  ]
+                },
+                {
+                  "position": [
+                    18.82,
+                    69.1,
+                    99.11
+                  ],
+                  "target": [
+                    26.36,
+                    71.15,
+                    82.18
+                  ]
+                },
+                {
+                  "position": [
+                    24.78,
+                    68.9,
+                    101.13
+                  ],
+                  "target": [
+                    8.34,
+                    70.54,
+                    89.87
+                  ]
+                },
+                {
+                  "position": [
+                    24.84,
+                    66.25,
+                    124.67
+                  ],
+                  "target": [
+                    13.5,
+                    77.7,
+                    112.82
+                  ]
+                },
+                {
+                  "position": [
+                    -1.55,
+                    69.02,
+                    118.95
+                  ],
+                  "target": [
+                    -4.54,
+                    73.73,
+                    99.75
+                  ]
+                },
+                {
+                  "position": [
+                    -5.31,
+                    71.76,
+                    112.76
+                  ],
+                  "target": [
+                    -22.39,
+                    80.31,
+                    106.84
+                  ]
+                }
+              ],
+              "durationMs": 120000,
+              "ease": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "enter": "cut",
+              "closed": false,
+              "cut": [],
+              "ownCut": false
+            }
+          ],
+          "markers": [
+            {
+              "id": "m-8q8tgc",
+              "work": 0,
+              "t": 0.865
+            }
+          ]
         }
       ],
       "repeat": true,
@@ -374,33 +1024,6 @@
       "timeline": true,
       "captionMs": 3000,
       "dof": false,
-      "markers": [
-        {
-          "id": "m-wtnwhu",
-          "work": 2,
-          "t": 0.22
-        },
-        {
-          "id": "m-cg2qqo",
-          "work": 1,
-          "t": 0.415
-        },
-        {
-          "id": "m-466gnr",
-          "work": 4,
-          "t": 0.535
-        },
-        {
-          "id": "m-cnqdxs",
-          "work": 3,
-          "t": 0.65
-        },
-        {
-          "id": "m-tao7o1",
-          "work": 0,
-          "t": 0.865
-        }
-      ],
       "transition": {
         "durationMs": 3000
       }
@@ -689,7 +1312,8 @@
               "html": "<p>Au cœur de la composition, la Gloire, couronnée de rayons, est étreinte par Napoléon Ier. Autour d'eux, d'autres figures allégoriques accompagnent la scène ; les mots-clés de l'étude préparatoire du Louvre évoquent la Victoire, la Religion, la Vérité et l'Armée.</p><p>Ce retour de l'Empereur est un geste politique. Gros avait dû renoncer à le représenter dans la coupole après 1814 ; c'est sous la monarchie de Juillet, après 1830, que Gérard peut le réintroduire dans le décor.</p>"
             }
           ]
-        }
+        },
+        "externalId": "PAN-001"
       },
       {
         "id": "w-exemple2",
@@ -777,7 +1401,8 @@
               "html": "<p>Debout au centre, casquée et armée, la Patrie domine la scène. Des citoyens en armes se rassemblent autour d'elle, tandis qu'en haut à droite une figure ailée vêtue de rouge s'avance vers elle.</p><p>L'allégorie célèbre le dévouement des citoyens envers la nation, un thème en écho à la devise du fronton : « Aux grands hommes, la patrie reconnaissante ».</p>"
             }
           ]
-        }
+        },
+        "externalId": "PAN-002"
       },
       {
         "id": "w-dzhw0gg0n",
@@ -860,7 +1485,8 @@
               "html": "<p>La Justice, drapée à l'antique, se tient au centre, glaive en main. Derrière elle, Gérard a représenté le Panthéon lui-même.</p><p>Dans le registre inférieur, les vices sont renversés. Une étude du Louvre en donne les noms, inscrits par l'artiste le long du cadre : la Violence, la Fourberie, la Vanité, la Calomnie et l'Envie. Une étude du Petit Palais, vers 1830, porte le titre « la Loi ».</p>"
             }
           ]
-        }
+        },
+        "externalId": "PAN-003"
       },
       {
         "id": "w-r7bhpgb20",
@@ -939,7 +1565,8 @@
         ],
         "content": {
           "blocks": []
-        }
+        },
+        "externalId": "PAN-004"
       },
       {
         "id": "w-9timywkx1",
@@ -1005,7 +1632,7 @@
               83.78,
               132.62
             ],
-            "text": ""
+            "text": "Le Christ : Figure centrale et majestueuse, il domine la scène de sa stature. Vêtu de draperies amples, il élève les mains pour dévoiler et guider le regard de l'ange vers les destins de la nation. Il incarne la protection divine veillant sur le pays."
           },
           {
             "id": "h-ytf2cz",
@@ -1014,7 +1641,7 @@
               81.87,
               128.74
             ],
-            "text": ""
+            "text": "Jeanne d'Arc : Représentée un genou à terre, en armure sombre et jupe rouge, elle tient son étendard blanc et lève les yeux vers le Christ. Elle incarne la défense héroïque du territoire, le sacrifice patriotique et la libération de la France."
           },
           {
             "id": "h-nifawi",
@@ -1023,7 +1650,7 @@
               83.57,
               134.32
             ],
-            "text": ""
+            "text": "L'Ange de la France : (ou l'Ange gardien de la France, désigné par l'inscription latine en dessous : ANGELUM GALLIÆ CUSTODEM). Figure ailée, vêtue d'un manteau bleu et tenant une épée, il reçoit les instructions du Christ."
           },
           {
             "id": "h-7xm353",
@@ -1032,7 +1659,7 @@
               83.2,
               129.92
             ],
-            "text": ""
+            "text": "La Vierge Marie : C'est une grande silhouette féminine intégralement drapée et voilée de blanc de la tête aux pieds. C'est la Vierge Marie (qui intercède pour le royaume de France, dont elle est la patronne depuis le vœu de Louis XIII)."
           },
           {
             "id": "h-ie4cge",
@@ -1041,7 +1668,7 @@
               81.99,
               136.63
             ],
-            "text": ""
+            "text": "Sainte Geneviève : Patronne de Paris et figure fondatrice de l'édifice lui-même (ancienne église Sainte-Geneviève), sa tenue simple de paysanne et surtout sa houlette (bâton de bergère), attribut classique de sa jeunesse à Nanterre."
           },
           {
             "id": "h-5fzvj3",
@@ -1050,12 +1677,757 @@
               78.27,
               132.43
             ],
-            "text": ""
+            "text": "« Le Christ enseigne à l'ange gardien de la France les destins de la patrie. »\n\nANGELUM GALLIÆ CUSTODEM CHRISTUS PATRIÆ FATA DOCET   "
           }
         ],
         "content": {
-          "blocks": []
-        }
+          "blocks": [
+            {
+              "type": "text",
+              "html": "La grande mosaïque monumentale qui orne le fond de l'abside du Panthéon de Paris est intitulée Le Christ montrant à l'ange de la France les destinées de son peuple (ou Le Christ révélant à l’Ange de la France les destinées de sa patrie). Conçue par le peintre Ernest Hébert (1817–1908), elle constitue l'un des chefs-d'œuvre de l'art décoratif de la IIIe République."
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-5-contenu-mx3yhjxy.jpeg",
+              "alt": ""
+            },
+            {
+              "type": "text",
+              "html": "ANGELUM GALLIÆ CUSTODEM CHRISTUS PATRIÆ FATA DOCET&nbsp; &nbsp;<div><br></div><div>« Le Christ enseigne à l'ange gardien de la France les destins de la patrie. »</div>"
+            }
+          ]
+        },
+        "externalId": "PAN-005"
+      },
+      {
+        "id": "w-4ff0a3mke",
+        "title": "La Gloire pénètre dans le temple",
+        "author": "Hector d'Espouy",
+        "thumbnail": "/projects/pantheon/media/oeuvre-6-mx3spdw0.webp",
+        "slug": "la-gloire-penetre-dans-le-temple",
+        "focus": [
+          -31.72,
+          83.1,
+          104.23
+        ],
+        "cameraPoints": [
+          [
+            -18.64,
+            77.74,
+            108.6
+          ],
+          [
+            -15.03,
+            75.16,
+            114.51
+          ],
+          [
+            -14.63,
+            67.99,
+            113.72
+          ],
+          [
+            -16.66,
+            70.88,
+            104.19
+          ]
+        ],
+        "bounds": {
+          "center": [
+            -14.63,
+            72.36,
+            109.33
+          ],
+          "size": [
+            22.47,
+            18,
+            11
+          ],
+          "rotationY": -18.18
+        },
+        "hotspots": [
+          {
+            "id": "h-2e24d5",
+            "position": [
+              -31.69,
+              82.95,
+              104.25
+            ],
+            "text": "Cette œuvre montre une fresque réalisée par Hector d'Espouy située à l'intérieur du Panthéon de Paris, juste au-dessus de la porte d'entrée."
+          },
+          {
+            "id": "h-zcrlrh",
+            "position": [
+              -32.81,
+              82.83,
+              107.85
+            ],
+            "text": "Figures représentant la Poésie."
+          },
+          {
+            "id": "h-x84tlp",
+            "position": [
+              -30.41,
+              82.67,
+              100
+            ],
+            "text": "Figures représentant l'Histoire."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "<div>Peinte à fresque en 1891, l'œuvre est une composition allégorique en trois parties illustrant <b>la Gloire s'élançant dans le Temple</b> de la Mémoire avec des palmes et des couronnes, entourée de figures représentant la Poésie (à gauche) et l'Histoire (à droite).</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-6-contenu-mx3v3utj.jpg",
+              "alt": "https://www.parismuseescollections.paris.fr/fr/musee-carnavalet/oeuvres/la-gloire-penetre-dans-le-temple-entrainant-a-sa-suite-poetes-penseurs#infos-principales"
+            },
+            {
+              "type": "text",
+              "html": "Fiche d'œuvre de l'esquisse préparatoire. Le site Paris Musées Collections conserve et documente l'esquisse originale réalisée par l'artiste (La Gloire pénètre dans le temple, entraînant à sa suite, poètes, penseurs, savants, guerriers, sous les regards de l'Histoire et de la Légende, conservée au musée Carnavalet)."
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-6-contenu-mx3v7uo6.webp",
+              "alt": ""
+            },
+            {
+              "type": "text",
+              "html": "Peinte par l'architecte et peintre français <u><i>Hector d'Espouy</i></u>, elle s'inscrit dans le vaste programme décoratif entrepris sous la Troisième République pour magnifier l'histoire et les valeurs républicaines du monument."
+            }
+          ]
+        },
+        "externalId": "PAN-006"
+      },
+      {
+        "id": "w-ixgb9lfh1",
+        "title": "La Vie de Saint Louis",
+        "author": "Alexandre Cabanel",
+        "thumbnail": "/projects/pantheon/media/oeuvre-7-mx4mtptl.webp",
+        "slug": "la-vie-de-saint-louis",
+        "focus": [
+          6.15,
+          70.85,
+          89.86
+        ],
+        "cameraPoints": [
+          [
+            12.88,
+            67.11,
+            99.48
+          ],
+          [
+            21.06,
+            67.38,
+            98.86
+          ],
+          [
+            17.14,
+            69.56,
+            84.32
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-3468ta",
+            "position": [
+              4.62,
+              70.85,
+              94.91
+            ],
+            "text": " Saint Louis est représenté pieds nus, portant la Couronne d’Épines, entouré de personnages de son époque."
+          },
+          {
+            "id": "h-7fafes",
+            "position": [
+              5.95,
+              71.01,
+              90.52
+            ],
+            "text": "Le haut clergé : Au centre, des évêques.\nÀ droite, un cardinal en rouge.\nUn jeune enfant de chœur au premier plan.\nÀ gauche, des dignitaires, seigneurs ou clercs de cour, qui gesticulent comme s'ils dialoguaient."
+          },
+          {
+            "id": "h-4gsl9e",
+            "position": [
+              7.38,
+              70.94,
+              85.93
+            ],
+            "text": "Les ordres religieux et les lettrés :\nÀ gauche, un franciscain la main sur le cœur.\nIl est suivi d'un dominicain, d'un moine gris et d'un religieux en manteau sombre qui tient un bâton de pèlerin.\nÀ droite, des laïcs lettrés, probablement des magistrats, universitaires ou bourgeois de Paris."
+          },
+          {
+            "id": "h-xm11vv",
+            "position": [
+              8.67,
+              71.11,
+              81.59
+            ],
+            "text": "La chevalerie :\nDes chevaliers en cotte de mailles.\nÀ gauche, un grand étendard rouge (peut-être l'oriflamme de Saint-Denis), et un jeune page qui porte un heaume sur un coussin.\nUn enfant en pourpoint rouge et violet porte une épée."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-7-contenu-mx4mz2rr.jpg",
+              "alt": ""
+            },
+            {
+              "type": "text",
+              "html": "Cette frise de Cabanel, au Panthéon de Paris, représente un cortège qui s'étire sur quatre panneaux, devant un fond d'or à motifs géométriques et sous une bordure végétale ornée du monogramme « SL » (Saint Louis) et le « SG » (Sainte Geneviève). La scène correspond très probablement à la translation de la Couronne d'épines (1239-1241), que Louis IX fit transporter jusqu'à Paris avant de construire la Sainte-Chapelle pour l'abriter."
+            }
+          ]
+        },
+        "externalId": "PAN-007"
+      },
+      {
+        "id": "w-aquspqjbl",
+        "title": "Procession des saints martyrs",
+        "author": "Delaunay, Jules Élie (1828-1891)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-8-mx4p452i.webp",
+        "slug": "procession-des-saints-martyrs",
+        "focus": [
+          -2.65,
+          71.2,
+          95.23
+        ],
+        "cameraPoints": [
+          [
+            -0.91,
+            71.4,
+            104.93
+          ],
+          [
+            -16.23,
+            68.13,
+            98.26
+          ],
+          [
+            -6.98,
+            66.9,
+            109.49
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-ifhfbb",
+            "position": [
+              -2.93,
+              70.99,
+              95.15
+            ],
+            "text": "Evêques et martyrs : Hilaire à gauche, drapé et voilé.\nMathurin de l'Archaut, derrière Hilaire.\nLatuin, évêque en chasuble dorée. \nMédard,  cape verte, crosse, main sur la poitrine.\nJulien du Mans, évêque mitré en vêtements bleu clair et blanc.\nJustin, jeune homme à la grande épée. L'épée renvoie à sa décapitation.\nPapoul, derrière Justin. Son visage est resté à l'état d'ébauche.\nQuentin à droite, en tunique romaine rouge, avec un clous ou broches dans la main, en référence à son supplice."
+          },
+          {
+            "id": "h-9socn1",
+            "position": [
+              1.46,
+              70.97,
+              96.51
+            ],
+            "text": "les martyrs sur les nuées :\n\nSeuls Rogatianus et Donatien sont nommés. Les autres figures n'ont pas de cartouche.\n\nRogatianus et Donatien se tiennent la main. Donatien lève le bras vers le ciel. Ce sont les deux frères martyrs de Nantes, ce qui explique ce geste. "
+          },
+          {
+            "id": "h-cct1mf",
+            "position": [
+              -7.26,
+              71.1,
+              93.79
+            ],
+            "text": "Les saintes :\nSept saintes sont nommées dans des cartouches au-dessus des nimbes, plus Ninnoc, dont le nom est partiellement lisible à l'extrême gauche."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Élie Delaunay travaille dix-sept ans à la décoration du Panthéon sans jamais l'achever. Cette procession, peinte sur toile puis marouflée, en est l'un des éléments, dont les esquisses datent d'environ 1876.<br><div><br></div><div><br></div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-8-contenu-mx4poynx.jpeg",
+              "alt": "https://regards.monuments-nationaux.fr/fr/recherche Cote du cliché : HLW16-0251"
+            },
+            {
+              "type": "text",
+              "html": "Un cortège de saints et saintes martyrs de la Gaule défile sur fond d'or, des reines et vierges du premier panneau aux évêques et soldats du deuxième, jusqu'aux martyrs du dernier panneau, qui avancent sur les nuées. Une œuvre inachevée, encadrée du monogramme de Sainte Geneviève."
+            }
+          ]
+        },
+        "externalId": "PAN-008"
+      },
+      {
+        "id": "w-josagjamt",
+        "title": "Procession des saints de l'ancienne France",
+        "author": "Puvis de Chavannes, Pierre (1824-1898)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-9-mx4riecl.webp",
+        "slug": "procession-des-saints-de-l-ancienne-france",
+        "focus": [
+          -13.01,
+          71.05,
+          127.66
+        ],
+        "cameraPoints": [
+          [
+            -17.38,
+            71.42,
+            121.28
+          ],
+          [
+            -3.94,
+            71.49,
+            123.25
+          ],
+          [
+            -11.15,
+            71.51,
+            113.11
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-ia58zk",
+            "position": [
+              -8.66,
+              70.86,
+              129
+            ],
+            "text": "Evêques et convertis :\nPaterne, évêque de Vannes.\nClément, évêque de Metz, jeune homme brun, main posée sur une grande ancre. \nFirmin, évêque d'Amiens, bras ouverts. Il bénit ou baptise un jeune homme au regard levé, un enfant accroché à lui et une femme agenouillée aux longs cheveux.\nLucien, évêque de Beauvais, bras croisés sur la poitrine, pieds nus, tête renversée en arrière. Des flammes à ses pieds, à droite, évoquent son supplice."
+          },
+          {
+            "id": "h-2nlfoz",
+            "position": [
+              -12.97,
+              70.74,
+              127.67
+            ],
+            "text": "Provence et les saints populaires :\nMaximin évêque d'Aix.\nMartial, évêque de Limoges.\nLazare, évêque de Marseille, enveloppé de bandelettes, il soulève son linceul. Le ressuscité est rappelé par ce geste.\nSolange, en Berry,.\nSainte Marthe, capuche grise, croix sombre, elle montre du doigt le dragon vert (la Tarasque) accroupi à ses pieds, qu'elle a dompté selon la légende.\nSainte Colombe, à Sens.\nSainte Madeleine.\nCrépin et Crépinien, de Soissons, ils sont patrons des cordonniers."
+          },
+          {
+            "id": "h-wrwfnq",
+            "position": [
+              -17.32,
+              70.91,
+              126.34
+            ],
+            "text": "Evêques et soldat :\nLucain, en Beauce.\nJulien, à Brioude, soldat romain.\nGatien, évêque de Tours.\nFerréol, à Vienne.\nTrophime, évêque d'Arles.\nPaul, évêque de Narbonne."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Date de création : 1877<div>Technique : peinture sur toile, marouflage</div><div><br></div><div>Sur un fond d'or à motif d'écailles, une procession de saints et saintes évangélisateurs de la Gaule défile sous une bordure de laurier et de chaînes ornée du monogramme de Sainte Geneviève. Le premier panneau réunit des évêques, dont Firmin d'Amiens entouré de ses convertis. Le deuxième est tourné vers la Provence, avec Lazare tirant son linceul, Marthe et la Tarasque, Madeleine et son crâne. Le troisième réunit évêques et soldat, dans un cortège calme et frontal.</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-9-contenu-mx4rno2p.jpeg",
+              "alt": "https://regards.monuments-nationaux.fr/fr/recherche Cote du cliché : HLW16-0272"
+            },
+            {
+              "type": "text",
+              "html": "Ce cortège est le pendant de celui de Delaunay : même bordure à monogramme « SG », même fond d'or, saints de la Gaule en procession. La facture est très différente, plus calme et plus plate, avec des couleurs pâles et mates, typiques de Puvis."
+            },
+            {
+              "type": "text",
+              "html": "Bibliographie :<div><a href=\"https://www.universalis.fr/encyclopedie/les-peintures-decoratives-de-pierre-puvis-de-chavannes-reperes-chronologiques/\" target=\"_blank\" rel=\"noopener\">https://www.universalis.fr/encyclopedie/les-peintures-decoratives-de-pierre-puvis-de-chavannes-reperes-chronologiques/</a><br></div>"
+            }
+          ]
+        },
+        "externalId": "PAN-009"
+      },
+      {
+        "id": "w-k5l2gipj6",
+        "title": "Procession carolingienne",
+        "author": "Lévy, Henri Léopold (1840-1904)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-10-mx4uh7n8.webp",
+        "slug": "procession-carolingienne",
+        "focus": [
+          -8.24,
+          71.23,
+          136.54
+        ],
+        "cameraPoints": [
+          [
+            -1.42,
+            71.57,
+            132.12
+          ],
+          [
+            -1.72,
+            71.48,
+            139.38
+          ],
+          [
+            -6.99,
+            71.6,
+            149.09
+          ],
+          [
+            8.93,
+            71.85,
+            141.57
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-2i4p3s",
+            "position": [
+              -9.55,
+              71,
+              140.78
+            ],
+            "text": "Le triomphe et le peuple chrétien : L'Ange ailé, symbole de victoire et d'élection divine.\n\nLe guerrier victorieux (Charles Martel ou Pépin le Bref), allégorie de la victoire sur les ennemis de la foi et du royaume.\n\n\n\nLa reine ou noble carolingienne (Berthe au Grand Pied ou Hildegarde).\n\n"
+          },
+          {
+            "id": "h-vufua5",
+            "position": [
+              -8.26,
+              70.83,
+              136.58
+            ],
+            "text": "L'armée carolingienne et les grands dignitaires : \n\nLe porte-hache (à gauche) brandissant une francisque (hache d'armes franque) et suivi d'un porte-étendard au fanion bleu.\n\nLe groupe de guerriers et le porte-bannière : Soldats coiffés de bonnets rouges ou de casques en mailles, portant des lances et un étendard rose flottant.\n\nLe chef de guerre central (Roland ou un paladin de Charlemagne). : \n\nLe sonneur de cor (derrière lui) Soldat soufflant dans un olifant (cor d'appel, référence directe au récit de la Chanson de Roland).\n\n\nLe juge ou légiste (à droite) : Homme âgé s'appuyant sur un bâton et tenant un rouleau de lois (référence aux Capitulaires de Charlemagne)."
+          },
+          {
+            "id": "h-1bn4s5",
+            "position": [
+              -6.9,
+              70.91,
+              132.1
+            ],
+            "text": "L'Église, la foi et les arts :\nLe clerc (à gauche)\n\nL'évêque auréolé (Saint Remi ou Saint Boniface / le pape Léon III) : Prélat mitré et nimbé en chasuble blanche, tenant la crosse épiscopale et bénissant de la main gauche sous la colombe du Saint-Esprit.\n\nLe pénitent ou converti agenouillé : Homme vêtu d'une peau de bête (allusion aux peuples saxons ou païens convertis).\n\n\n\nL'érudit ou théologien (Alcuin ou Éginhard), tenant un livre fermé (symbole de la Renaissance carolingienne et de l'école palatine).\n\nL'abbé et le jeune clerc (à droite) Un prélat portant la crosse abbatiale accompagné d'un jeune homme tenant un grand manuscrit ou tableau (référence à la sauvegarde des lettres et des arts)."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "<div>Date de création : 1878–1883 (Troisième République)</div><div><br></div><div>Technique : Peinture sur toile marouflée (sur fond imitation mosaïque dorée)</div><div><br></div><div>Contexte : Réalisée dans le cadre du grand programme décoratif de la Troisième République pour le Panthéon, cette frise tripartite couronne le cycle consacré au Couronnement de Charlemagne dans le bras nord du transept. Elle illustre le rayonnement militaire, civil et religieux de l'Empire carolingien.</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-10-contenu-mx4uidl1.jpeg",
+              "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW17-0023"
+            }
+          ]
+        },
+        "externalId": "PAN-010"
+      },
+      {
+        "id": "w-ubawidnw8",
+        "title": "La Foi entraînant Clovis...",
+        "author": "Blanc, Paul-Joseph (1846-1904)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-11-mx4wb4j8.webp",
+        "slug": "la-foi-entrainant-clovis",
+        "focus": [
+          24.24,
+          70.94,
+          146.72
+        ],
+        "cameraPoints": [
+          [
+            19.27,
+            70.42,
+            138.06
+          ],
+          [
+            7.46,
+            69.83,
+            142.06
+          ],
+          [
+            16.11,
+            70.83,
+            151.02
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-seenki",
+            "position": [
+              25.69,
+              70.95,
+              141.99
+            ],
+            "text": "Les guerriers francs, les génies et les saints évêques :\nLes guerriers et sonneurs de trompes (en haut à gauche) : Groupe de soldats francs armés de framées (lances) et soufflant dans de longues trompes, annonçant le triomphe.\n\nLes trois putti / génies ailés (en bas) : Deux jeunes enfants ailés portant une tablette inscrite et un troisième tenant une palme de martyr ou de victoire.\n\nSaint Denis ou un saint évêque (debout à gauche) : Prélat auréolé en vêtements sacerdotaux, tenant la crosse épiscopale et accompagné d'un cerf (référence aux récits hagiographiques mérovingiens).\n\nSaint Martin de Tours (à droite, de dos) : Saint auréolé coiffé d'un casque militaire et vêtu de son célèbre manteau rouge (allusion au récit du Partage du manteau), tenant une crosse épiscopale devant une architecture d'église."
+          },
+          {
+            "id": "h-cp9eas",
+            "position": [
+              24.31,
+              70.72,
+              146.47
+            ],
+            "text": "Les saints de la Gaule et la soumission au christianisme :\nLes guerriers francs (à l'extrême gauche) : Soldats armés de lances en arrière-plan.\n\nLe chef ou guerrier vaincu (agenouillé à gauche) : Homme en tunique mauve et cuirasse, tenant une épée abaissée et soutenu par un compagnon, tendant le bras vers le cortège saint.\n\nLe jeune moine auréolé (Saint Maur ou un disciple) : Religieux tonsuré en bure claire, les mains jointes.\n\nSaint Benoît ou un saint abbé (au centre) : Moine barbu et auréolé en bure brune, tenant un livre fermé (la Règle monastique).\n\nSaint Germain ou un saint évêque : Prélat mitré et auréolé en chape verte et rose, lisant dans un livre ouvert.\n\nSaint Remi (évêque de Reims) : Figure majeure en somptueuse chasuble rouge et or, mitrée et auréolée, surmontée de la colombe du Saint-Esprit (référence directe au récit du Baptême de Clovis et à la Sainte Ampoule), foulant un personnage terrassé à ses pieds.\n\nUn apôtre ou saint homme (à droite) : Personnage barbu et auréolé en toge blanche, fermant le groupe des saints."
+          },
+          {
+            "id": "h-6t3xw7",
+            "position": [
+              22.92,
+              70.8,
+              151.04
+            ],
+            "text": "Clotilde, Clovis et la Foi :\nLa reine Clotilde et ses trois enfants (à gauche) : Sainte Clotilde, auréolée et vêtue d'un manteau bleu sur une robe ocre, entourée de ses trois jeunes fils (Clodomir, Childebert et Clotaire, référence au rôle de Clotilde dans la conversion de Clovis).\n\nUn guerrier franc (en arrière-plan) : Soldat casqué portant un bouclier rond, veillant sur la famille royale.\n\nLe roi Clovis (au centre droit) : Représenté en chef de guerre franc, coiffé de sa longue chevelure mérovingienne, vêtu d'un grand manteau rouge et appuyé sur son sceptre/lance, marchant résolument vers la droite (surmonté d'une inscription latine dorée dans le fond).\n\nLa Foi (à l'extrême droite) : Allégorie féminine auréolée, drapée d'un voile vert pâle et d'une robe mauve, guidant la marche de Clovis en élevant le calice surmonté de l'hostie (symbole de l'Eucharistie et de la foi chrétienne)."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Titre complet : La Foi entraînant Clovis suivi de la reine et de ses enfants puis de divers saints et guerriers<div><br></div><div>Date de création : 4e quart du XIXe siècle (vers 1881, Troisième République)</div><div><br></div><div>Technique : Peinture sur toile marouflée (sur fond doré imitation mosaïque)</div><div><br></div><div><br></div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-11-contenu-mx4w9cp7.jpeg",
+              "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW17-0045"
+            },
+            {
+              "type": "text",
+              "html": "Contexte : Réalisée pour le grand décor du Panthéon sous la Troisième République, cette frise en trois parties surmonte La Bataille de Tolbiac dans le bras sud du transept. Elle illustre la christianisation des Francs, en représentant le roi Clovis guidé par la Foi vers le baptême, accompagné de la reine Clotilde, de ses enfants, des grands saints protecteurs de la Gaule et de ses guerriers."
+            }
+          ]
+        },
+        "externalId": "PAN-011"
+      },
+      {
+        "id": "w-cs7mvzum1",
+        "title": "Procession (Jean-Paul Laurens)",
+        "author": "Jean-Paul Laurens (1838-1921)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-12-mx4wpq3k.webp",
+        "slug": "procession-jean-paul-laurens",
+        "focus": [
+          33.23,
+          70.9,
+          141.94
+        ],
+        "cameraPoints": [
+          [
+            29.3,
+            71.89,
+            133.29
+          ],
+          [
+            39.14,
+            71.85,
+            125.15
+          ],
+          [
+            42.63,
+            71.71,
+            136.92
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-pw7kj6",
+            "position": [
+              37.45,
+              70.87,
+              143.22
+            ],
+            "text": "L'escorte armée et l'attelage :\nLe porteur ou serviteur (à l'extrême gauche) : Homme torse nu soutenant la structure d'un char ou brancard.\n\nLe chef de guerre franc (au premier plan gauche) : Guerrier barbu coiffé d'un casque à nasal et vêtu d'un manteau rouge, appuyé sur son épée.\n\nLes guerriers en armes (en arrière-plan) : Troupe de soldats francs portant une forêt de lances et de framées dressées vers le ciel.\n\nLe conducteur du char (à droite) : Homme coiffé d'un bonnet et vêtu d'une tunique bleue sans manches, assis à l'avant du chariot et tenant les rênes des chevaux blancs."
+          },
+          {
+            "id": "h-71j71z",
+            "position": [
+              33.18,
+              70.61,
+              141.93
+            ],
+            "text": "Le char funèbre et les proches :\nUne femme et un enfant du peuple (à l'extrême gauche) : Femme en robe blanche et fillette en tunique rose suivant le cortège à pied.\n\nLe guerrier de dos (au premier plan gauche) : Soldat casqué portant une épée au côté, marchant près de la grande roue en bois du chariot.\n\nLes personnages assis sur le char (au centre) : Groupe de proches et de dignitaires en deuil (femmes voilées et hommes barbus en tuniques) accompagnant le défunt sur le chariot recouvert de peaux de bêtes.\n\nLe grand guerrier franc (au premier plan droit) : Chef de guerre barbu coiffé d'un bandeau, portant une hache d'armes (francisque) sur l'épaule et un manteau rouge.\n\nL'ecclésiastique ou dignitaire (devant lui) : Personnage en robe brodée ornée de croix, marchant aux côtés du char."
+          },
+          {
+            "id": "h-3bc80g",
+            "position": [
+              28.69,
+              70.73,
+              140.56
+            ],
+            "text": "Les captifs, les religieux et les notables :\nLes notables ou clercs en hauteur (à gauche, en arrière-plan) : Hommes tonsurés ou coiffés de calottes, assis sur une estrade ou un char élevé.\n\nLe prisonnier ou pénitent (au premier plan gauche) : Jeune homme en tunique courte sombre, les mains liées dans le dos (référence aux captifs libérés lors des processions et funérailles saintes dans l'hagiographie de sainte Geneviève).\n\nLe moine encapuchonné (au centre gauche) : Religieux entièrement vêtu d'une bure brune à capuche rabattue sur le visage et ceint d'une corde.\n\nLe jeune homme en tunique courte (au centre droit) : Personnage pieds nus, les mains sur les hanches, accompagnant le cortège.\n\nLa figure féminine voilée (en arrière-plan) : Femme en robe blanche.\n\nLa matrone ou noble franque et l'enfant (à droite) : Grande femme drapée d'un manteau sombre bordé d'or, le regard levé, accompagnée d'un jeune garçon en tunique courte fermant la marche."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Date de création : 1874–1885 (Troisième République)<div><br></div><div>Technique : Peinture sur toile marouflée (sur fond doré imitation mosaïque)</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-12-contenu-mx4wqui1.jpeg",
+              "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW17-0085"
+            },
+            {
+              "type": "text",
+              "html": "Contexte : Réalisée dans le cadre du programme décoratif du Panthéon sous la Troisième République, cette frise en trois panneaux surmonte La Mort de sainte Geneviève sur le mur sud du chœur. Elle représente un cortège funèbre et guerrier de l'époque mérovingienne (les funérailles ou le cortège accompagnant les restes de sainte Geneviève et des rois francs, dans un style archéologique et réaliste caractéristique de l'artiste)."
+            }
+          ]
+        },
+        "externalId": "PAN-012"
+      },
+      {
+        "id": "w-pr1rie0pq",
+        "title": "Procession (Puvis de Chavannes)",
+        "author": "Pierre Puvis de Chavannes (1824–1898)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-13-mx4xbls2.webp",
+        "slug": "procession-puvis-de-chavannes",
+        "focus": [
+          43.16,
+          70.86,
+          109.31
+        ],
+        "cameraPoints": [
+          [
+            47.65,
+            71.23,
+            116.72
+          ],
+          [
+            39.86,
+            71.45,
+            123.04
+          ],
+          [
+            34.25,
+            71.33,
+            113.87
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-12qkj3",
+            "position": [
+              38.73,
+              70.85,
+              107.97
+            ],
+            "text": "Les ermites, les martyrs et la charité :\nSaint Jérôme ou un ermite (à l'extrême gauche) : Vieillard barbu et auréolé assis sur un rocher, méditant un manuscrit déroulé sur ses genoux (symbole de l'étude des Écritures et de la vie érémitique).\n\nSaint Martin de Tours (au centre gauche) : Figure auréolée en tunique blanche, partageant son vêtement (référence au récit de la Charité de saint Martin) avec un homme dénudé debout à sa gauche et un vieillard indigent assis à ses pieds.\n\nSainte martyre (au centre droit) : Jeune femme voilée de blanc et auréolée, tenant la palme du martyre.\n\nFigure sainte (à l'extrême droite, coupée par la bordure) : Personnage auréolé en manteau mauve portant une cruche ou un vase."
+          },
+          {
+            "id": "h-2fog51",
+            "position": [
+              43.1,
+              70.79,
+              109.29
+            ],
+            "text": "La consécration et la conversion des Francs :\nLa figure voilée en arrière-plan (à l'extrême gauche) : Personnage féminin se tenant en retrait.\n\nSainte Clotilde (debout à gauche) : Reine auréolée en robe blanche et manteau bleu, recevant une couronne (symbole de sa royauté et de son rôle dans la christianisation du royaume franc).\n\nUne jeune femme agenouillée (devant Clotilde) : Figure en robe blanche tendant une couronne ou un présent vers la reine.\n\nLes clercs (au centre) : Trois religieux accompagnant l'évêque, dont un jeune acolyte en tunique mauve et un moine tonsuré portant la croix processionnelle et l'encensoir.\n\nSaint Remi (au centre droit) : Évêque de Reims mitré et auréolé en chape blanche, levant la main droite pour baptiser ou bénir le roi franc.\n\nLe roi Clovis (face à Saint Remi) : Souverain barbu coiffé d'une couronne sur un turban, vêtu d'une cuirasse et d'un manteau doré, inclinant la tête et posant la main sur son épée (référence au récit du Baptême de Clovis).\n\nLe guerrier franc et son chien (à l'extrême droite) : Soldat coiffé d'un bonnet phrygien, vêtu d'une tunique en peau de bête et d'un manteau vert, tenant une longue framée et accompagné d'un chien de chasse devant un cheval blanc."
+          },
+          {
+            "id": "h-43skio",
+            "position": [
+              47.53,
+              71.04,
+              110.64
+            ],
+            "text": "L'apostolat et la libération des captifs :\nLe captif libéré (à l'extrême gauche) : Homme torse nu levant le bras droit en signe de délivrance, des chaînes brisées gisant à ses pieds (référence aux miracles de libération des prisonniers attribués aux saints évêques de la Gaule).\n\nL'évêque ou saint vieillard (au centre gauche) : Personnage âgé, barbu et auréolé, enveloppé dans un grand manteau blanc et incliné vers son interlocuteur.\n\nLes figures saintes en arrière-plan : Trois personnages auréolés (une femme voilée de blanc et deux hommes) observant la scène.\n\nLe jeune homme en tunique ocre (au centre droit) : Homme barbu de dos s'entretenant avec le saint vieillard.\n\nSaint Germain d'Auxerre ou un saint apôtre (à l'extrême droite) : Figure auréolée en tunique blanche, faisant un geste d'enseignement vers la droite près d'une crosse abbatiale sur laquelle est posé un manteau violet."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Date de création : 1889–1898 (Troisième République)<div><br></div><div>Technique : Peinture sur toile marouflée (sur fond doré imitation mosaïque)</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-13-contenu-mx4x99q8.jpeg",
+              "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW17-0071"
+            },
+            {
+              "type": "text",
+              "html": "Contexte : Réalisée dans le cadre du programme décoratif de la Troisième République pour le Panthéon, cette frise en trois panneaux surmonte Sainte Geneviève ravitaillant Paris sur le mur nord du chœur. Elle rassemble plusieurs figures saintes majeures de l'histoire chrétienne de la Gaule et de la France autour de scènes d'apostolat, de conversion et de charité."
+            }
+          ]
+        },
+        "externalId": "PAN-013"
+      },
+      {
+        "id": "w-xaoy0sfkk",
+        "title": "La vie de Jeanne d'Arc",
+        "author": "Jules-Eugène Lenepveu (1819–1898)",
+        "thumbnail": "/projects/pantheon/media/oeuvre-14-mx4xqgc0.webp",
+        "slug": "la-vie-de-jeanne-d-arc",
+        "focus": [
+          38.49,
+          71.03,
+          100.43
+        ],
+        "cameraPoints": [
+          [
+            33.71,
+            71.31,
+            94.81
+          ],
+          [
+            23.09,
+            71.33,
+            94.54
+          ],
+          [
+            31.17,
+            71.04,
+            102.92
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-ypsjwn",
+            "position": [
+              41.16,
+              71.11,
+              91.51
+            ],
+            "text": "La révélation de l'épée de Fierbois :\nL'homme d'armes (à l'extrême gauche) : Soldat en cuirasse métallique et casque, debout en observation près d'un coffre en pierre.\n\nL'écuyer ou compagnon assis : Homme en armure assis en retrait derrière les soldats.\n\nLes deux hommes d'armes désignant le ciel (au centre gauche) : Deux soldats en cotte de mailles et cuirasse, l'un soutenant l'autre, levant le bras vers une colombe blanche (symbole de l'inspiration divine).\n\nLe porteur de l'épée (au centre) : Homme en armure présentant une épée au-dessus d'un coffre ou autel contenant un récipient (référence au récit de la découverte miraculeuse de l'épée dans l'église Sainte-Catherine-de-Fierbois).\n\nJeanne d'Arc (au centre droit) : Représentée en armure complète et chausses rouges, tête nue et cheveux courts, les mains tendues pour recevoir l'épée, son heaume posé près d'elle.\n\nLe jeune page ou écuyer (à l'extrême droite) : Jeune homme en pourpoint brun et chausses grises, la main posée sur l'épaule de Jeanne."
+          },
+          {
+            "id": "h-ro3ucp",
+            "position": [
+              39.84,
+              71.13,
+              95.89
+            ],
+            "text": "La mêlée et la prise de la bastille :\nLes assaillants français (à gauche) : Deux hommes d'armes en cotte de mailles et casque, dont l'un brandit une masse d'armes au cœur du combat.\n\nLe cavalier renversé (au centre gauche) : Soldat monté sur un cheval cabré au milieu de la mêlée.\n\nJeanne d'Arc au combat (au centre) : Vêtue d'une armure et d'un surcot ocre, casquée, tenant son étendard blanc d'une main et brandissant son épée de l'autre au sommet de l'assaut (référence aux combats du siège d'Orléans ou de la prise des Tourelles).\n\nLes défenseurs anglais (à droite) : Groupe de soldats casqués armés de lances, d'épées et de boucliers tentant de repousser l'assaut, l'un d'eux chutant à l'extrême droite."
+          },
+          {
+            "id": "h-r8n97r",
+            "position": [
+              38.47,
+              71.03,
+              100.49
+            ],
+            "text": "L'entrée triomphale :\nLes hommes du peuple acclamant (à gauche) : Groupe de bourgeois et de partisans en tuniques sombres agitant leur chaperon ou levant les bras en signe d'allégresse.\n\nLe page tenant la bride (sous le cheval) : Jeune homme en tunique sombre guidant la monture blanche.\n\nJeanne d'Arc à cheval (au centre) : Vêtue de son armure complète, coiffée d'un chapeau à plume, chevauchant un cheval blanc caparaçonné et arborant son grand étendard blanc fleurdelysé (référence à l'entrée victorieuse dans Orléans ou à la marche vers Reims).\n\nL'homme prosterné (au premier plan) : Personnage vêtu d'un grand manteau ocre, profondément incliné devant le cheval de Jeanne en signe de gratitude et d'hommage.\n\nLa foule en liesse (à droite) : Groupe d'habitants en tuniques blanches et sombres, accompagnés de soldats porteurs de lances en arrière-plan, levant les bras pour saluer l'héroïne."
+          },
+          {
+            "id": "h-alci6z",
+            "position": [
+              37.19,
+              70.84,
+              104.76
+            ],
+            "text": "La capture à Compiègne :\nLe cheval et les hommes d'armes (à gauche) : Monture tenue par la bride au milieu d'un groupe de soldats bourguignons et anglais armés de lances.\n\nLe soldat de dos (au premier plan gauche) : Homme d'armes en tunique rouge et heaume, saisissant Jeanne par le bras.\n\nJeanne d'Arc prisonnière (au centre) : Coiffée d'un bonnet sombre et vêtue d'une tunique bleu clair, les bras entravés ou maintenus par ses ravisseurs (référence au récit de la capture de Jeanne d'Arc devant Compiègne).\n\nLes gardes en armes (à l'arrière-plan droit) : Plusieurs soldats casqués encadrant la scène de leurs lances et hallebardes.\n\nLe chef de guerre ou seigneur (à l'extrême droite) : Officier coiffé d'un bonnet noir, vêtu d'un tabard ocre sur son armure et appuyé sur son épée, supervisant l'arrestation."
+          }
+        ],
+        "content": {
+          "blocks": [
+            {
+              "type": "text",
+              "html": "Date de création : 1886–1890 (Troisième République)<div><br></div><div>Technique : Peinture, huile sur toile marouflée (sur fond doré imitation mosaïque)</div>"
+            },
+            {
+              "type": "image",
+              "src": "/projects/pantheon/media/oeuvre-14-contenu-mx4xs813.jpeg",
+              "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW16-0310"
+            },
+            {
+              "type": "text",
+              "html": "Contexte : Réalisée dans le cadre du grand décor du Panthéon sous la Troisième République, cette frise en quatre panneaux couronne le cycle monumental consacré à La vie de Jeanne d'Arc. Punctuée de médaillons marqués d'un « J » et de cartouches inscrits à sa base, elle retrace en quatre épisodes clés la mission, les combats, le triomphe et l'arrestation de l'héroïne."
+            }
+          ]
+        },
+        "externalId": "PAN-014"
       }
     ]
   },
@@ -1181,6 +2553,16 @@
         "id": "petit",
         "name": "Petit",
         "value": 9
+      },
+      {
+        "id": "menu",
+        "name": "Menu",
+        "value": 28
+      },
+      {
+        "id": "carte-menu",
+        "name": "Carte de menu",
+        "value": 20
       }
     ],
     "components": {
@@ -1232,6 +2614,20 @@
         "bg": "",
         "fg": "blanc",
         "radius": "bandeau"
+      },
+      "menu": {
+        "name": "Menu (collection, zones)",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "menu"
+      },
+      "carte-menu": {
+        "name": "Carte de menu",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "carte-menu"
       },
       "titre": {
         "name": "Titre",
