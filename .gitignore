@@ -41,3 +41,7 @@ public/projects/*/models/scan.glb
 clients.local.json
 # sources des modèles importés depuis le back-office (versions optimisées dans models/)
 public/projects/*/models/src/
+
+# Synchronisation des œuvres : rapports et copies de sauvegarde, locaux.
+projects/*/sync/rapports/
+projects/*/sync/sauvegardes/

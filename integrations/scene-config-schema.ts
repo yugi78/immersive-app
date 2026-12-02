@@ -59,6 +59,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
       if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
       const ids = new Set<string>();
       const slugs = new Set<string>();
+      const externalIds = new Set<string>();
       return v.map((w, i) => {
         const p = `${n}[${i}]`;
         const id = str(w?.id, `${p}.id`, /^[\w-]{1,40}$/);
@@ -67,6 +68,10 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
         if (slugs.has(slug)) throw new Error(`${p}.slug en double : ${slug}`);
         ids.add(id);
         slugs.add(slug);
+        // Identifiant dans la source externe (synchronisation) : facultatif, unique.
+        const externalId = w.externalId ? str(w.externalId, `${p}.externalId`, /^[\w.-]{1,64}$/) : '';
+        if (externalId && externalIds.has(externalId)) throw new Error(`${p}.externalId en double : ${externalId}`);
+        if (externalId) externalIds.add(externalId);
         if (!Array.isArray(w.cameraPoints)) throw new Error(`${p}.cameraPoints doit être une liste`);
         const content = w.content ?? {};
         if (typeof content !== 'object' || Array.isArray(content)) throw new Error(`${p}.content doit être un objet`);
@@ -95,6 +100,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
         }
         return {
           id,
+          ...(externalId ? { externalId } : {}),
           title: str(w.title, `${p}.title`),
           author: str(w.author ?? '', `${p}.author`),
           thumbnail: str(w.thumbnail ?? '', `${p}.thumbnail`),

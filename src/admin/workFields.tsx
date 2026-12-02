@@ -319,6 +319,26 @@ export const blocksField: CustomField<ContentBlock[]> = {
   render: (p) => <BlocksUI value={p.value} onChange={p.onChange} name={p.name} />,
 };
 
+// ---- Identifiant externe (synchronisation) ------------------------------------------
+
+/** Identifiant de l'œuvre dans la source externe : affiché, jamais modifié ici. */
+export const externalIdField: CustomField<string | undefined> = {
+  type: 'custom',
+  label: 'Identifiant externe',
+  render: ({ value }) => (
+    <FieldLabel el="div" label="Identifiant externe (synchronisation)">
+      <div style={{ display: 'grid', gap: 4 }}>
+        <code className="bo-code">{value || 'aucun'}</code>
+        <span style={muted}>
+          {value
+            ? 'Relie l’œuvre à sa ligne dans la source (CSV, tableur). Titre, auteur, vignette et contenu peuvent être remplacés par la synchronisation ; la caméra et les points d’intérêt jamais.'
+            : 'Attribué par l’export de la synchronisation. Sans lui, l’œuvre n’est pas synchronisée.'}
+        </span>
+      </div>
+    </FieldLabel>
+  ),
+};
+
 // ---- Sous-onglets d'une œuvre -------------------------------------------------------
 
 const WORK_TABS: { key: string; label: string }[] = [

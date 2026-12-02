@@ -49,6 +49,11 @@ export type ContentBlock = { type: 'text'; html: string } | { type: 'image'; src
 export interface TourWork {
   /** Identifiant stable, généré à la création, jamais modifié. */
   id: string;
+  /**
+   * Identifiant de l'œuvre dans la source externe (CSV, tableur, API) : la synchronisation
+   * retrouve l'œuvre par lui. Attribué une fois, jamais modifié.
+   */
+  externalId?: string;
   title: string;
   /** Auteur (sous le titre). */
   author: string;

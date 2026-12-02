@@ -13,7 +13,8 @@
     "hash-password": "node scripts/hash-password.mjs",
     "add-client": "node scripts/add-client.mjs",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "oeuvres": "node integrations/works-sync/run.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",

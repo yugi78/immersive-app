@@ -9,7 +9,7 @@ import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
 import { checkbox, colorField, slider } from './fields';
 import { boundsField, Button, cameraPointsField, focusOffsetField, pointField, previewField } from './tourFields';
 import { Icon } from './icons';
-import { blocksField, hotspotsField, imageField, thumbnailField, workTabsField, WorkSummary } from './workFields';
+import { blocksField, externalIdField, hotspotsField, imageField, thumbnailField, workTabsField, WorkSummary } from './workFields';
 import { mapViewsField } from './mapFields';
 import { observerCutField, scenarioField } from './scenarioFields';
 import { cutawayField, tourCutsField, type TourCuts } from './cutawayFields';
@@ -122,6 +122,8 @@ type SceneProps = {
  */
 type TourWorkItem = {
   id: string;
+  /** Identifiant dans la source externe (synchronisation), en lecture seule. */
+  externalId?: string;
   infos: { title: string; author: string; thumbnail: string };
   parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null };
   hotspots: TourHotspot[];
@@ -242,6 +244,7 @@ function tourFromProps(p: SceneProps): TourConfig {
     hub: { position: p.tourHub },
     works: works.map((w, i) => ({
       id: w.id || `w-sans-id-${i}`,
+      ...(w.externalId ? { externalId: w.externalId } : {}),
       title: w.infos?.title ?? '',
       author: w.infos?.author ?? '',
       thumbnail: w.infos?.thumbnail ?? '',
@@ -460,6 +463,8 @@ const config: Config<{}, Record<string, unknown>> = {
           hotspots: hotspotsField,
           blocks: blocksField,
           preview: previewField,
+          // 7e champ : affiché dans l'onglet Infos (admin.css, sections par position).
+          externalId: externalIdField,
         },
         defaultItemProps: (index: number) => ({
           id: newWorkId(),
@@ -591,6 +596,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
         const { blocks = [], ...contentRest } = w.content ?? { blocks: [] };
         return {
           id: w.id,
+          ...(w.externalId ? { externalId: w.externalId } : {}),
           infos: { title: w.title, author: w.author ?? '', thumbnail: w.thumbnail ?? '' },
           parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null },
           hotspots: w.hotspots ?? [],

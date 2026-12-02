@@ -906,7 +906,7 @@ body {
   padding: 0 6px;
 }
 /* Une seule section visible : 1 = sous-onglets, 2 infos, 3 parcours, 4 points, 5 contenu, 6 aperçu. */
-[data-bo-tab='infos'] > :not(:nth-child(1)):not(:nth-child(2)),
+[data-bo-tab='infos'] > :not(:nth-child(1)):not(:nth-child(2)):not(:nth-child(7)),
 [data-bo-tab='parcours'] > :not(:nth-child(1)):not(:nth-child(3)):not(:nth-child(6)),
 [data-bo-tab='points'] > :not(:nth-child(1)):not(:nth-child(4)),
 [data-bo-tab='contenu'] > :not(:nth-child(1)):not(:nth-child(5)) {
