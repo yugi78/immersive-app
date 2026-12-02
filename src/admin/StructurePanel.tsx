@@ -5,6 +5,7 @@ import { createUsePuck } from '@puckeditor/core';
 import { activeProject } from './project';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
+import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
@@ -89,7 +90,7 @@ export function StructurePanel() {
   const viewer = useViewer();
   const [state, setState] = useState(initial);
   const saved = useRef(JSON.stringify(state));
-  const [sel, setSel] = useState<string | null>(state.objects[0]?.id ?? null);
+  const [sel, setSel] = useState<string | null>(null);
   const [mat, setMat] = useState<string | null>(null);
   const [gizmo, setGizmo] = useState<'translate' | 'rotate' | 'scale' | null>(null);
   const [status, setStatus] = useState<{ kind: 'ok' | 'error' | 'busy'; text: string } | null>(null);
@@ -201,7 +202,7 @@ export function StructurePanel() {
         <ul className="bo-outliner" role="listbox" aria-label="Objets de la scène">
           {objects.map((o) => (
             <li key={o.id} role="option" aria-selected={o.id === sel} className={`bo-outliner__row${o.id === sel ? ' is-on' : ''}${o.visible === false ? ' is-hidden' : ''}`}>
-              <button type="button" className="bo-outliner__main" onClick={() => setSel(o.id)}>
+              <button type="button" className="bo-outliner__main" aria-pressed={o.id === sel} onClick={() => setSel(o.id === sel ? null : o.id)}>
                 <span className="bo-outliner__icon">{isTiled(o) ? <Icon.layout size={15} /> : <Icon.box size={15} />}</span>
                 <span className="bo-outliner__name">{o.name || o.id}</span>
                 {o.reference && (
@@ -229,7 +230,14 @@ export function StructurePanel() {
       </Section>
 
       {selected && (
-        <Section title={selected.name || selected.id} icon={<Icon.frame size={16} />}>
+        <Inspect
+          id={`obj:${selected.id}`}
+          open
+          close={() => setSel((x) => (x === selected.id ? null : x))}
+          title={selected.name || selected.id}
+          subtitle={`${isTiled(selected) ? 'Ensemble tuilé' : 'Objet 3D'} · matériau ${selected.material}`}
+          icon={isTiled(selected) ? <Icon.layout size={15} /> : <Icon.box size={15} />}
+        >
           <div className="bo-inspector">
             <label className="bo-field">
               <span className="bo-field__label">Nom</span>
@@ -249,7 +257,7 @@ export function StructurePanel() {
                     </option>
                   ))}
                 </select>
-                <Button icon={<Icon.layout size={15} />} title="Modifier ce matériau" onClick={() => setMat(selected.material)} />
+                <Button icon={<Icon.palette size={15} />} title="Modifier ce matériau" onClick={() => setMat(selected.material)} />
               </span>
             </label>
 
@@ -323,7 +331,7 @@ export function StructurePanel() {
               ))}
             </div>
           </div>
-        </Section>
+        </Inspect>
       )}
 
       <Section
@@ -342,6 +350,7 @@ export function StructurePanel() {
           ))}
         </div>
         {mat && m && (
+          <Inspect id={`mat:${mat}`} open close={() => setMat(null)} title={mat} subtitle={`Matériau · utilisé par ${usage[mat] ?? 0} objet${(usage[mat] ?? 0) > 1 ? 's' : ''}`} icon={<Icon.palette size={15} />}>
           <div className="bo-inspector">
             <label className="bo-field">
               <span className="bo-field__label">Nom</span>
@@ -389,6 +398,7 @@ export function StructurePanel() {
               />
             </div>
           </div>
+          </Inspect>
         )}
       </Section>
 

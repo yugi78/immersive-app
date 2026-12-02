@@ -80,7 +80,8 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
       {screen === 'tour' && (
         <>
           <FieldGroup label="Œuvres" defaultExpanded>
-            {fields.tourWorks}
+            {/* Cliquer une œuvre ouvre sa fiche dans le panneau de droite. */}
+            <div className="bo-works">{fields.tourWorks}</div>
           </FieldGroup>
           {elements}
           <FieldGroup label="Mouvement sur l’œuvre">

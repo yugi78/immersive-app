@@ -8,6 +8,7 @@ import { ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
 import { Slider, Switch } from './fields';
 import { Icon } from './icons';
+import { Inspect } from './inspector';
 import { Button, GizmoButton, XYZ } from './tourFields';
 
 /**
@@ -49,14 +50,18 @@ function Seg<T extends string>({ value, options, onChange, readOnly }: { value: 
   );
 }
 
-/** Carte : icône, titre, résumé ; interrupteur (élément optionnel) ; contenu dépliable. */
+/**
+ * Carte : icône, titre, résumé ; interrupteur (élément optionnel). Un clic affiche son
+ * contenu dans le panneau de droite (inspecteur).
+ */
 function Card(p: { icon: ReactNode; tone: string; title: string; summary: string; enabled?: boolean; onToggle?: (v: boolean) => void; soon?: boolean; readOnly?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const on = p.enabled ?? true;
+  const shown = open && on && !!p.children;
   return (
-    <section className={`bo-scn bo-step bo-step--${p.tone}${open && on ? ' is-open' : ''}${on ? '' : ' is-off'}`}>
+    <section className={`bo-scn bo-step bo-step--${p.tone}${shown ? ' is-open is-selected' : ''}${on ? '' : ' is-off'}`}>
       <header className="bo-scn__head bo-step__head">
-        <button type="button" className="bo-step__toggle" aria-expanded={open} disabled={p.soon || !on || !p.children} onClick={() => setOpen(!open)}>
+        <button type="button" className="bo-step__toggle" aria-pressed={shown} disabled={p.soon || !on || !p.children} onClick={() => setOpen(!shown)}>
           <span className="bo-step__icon" aria-hidden="true">
             {p.icon}
           </span>
@@ -73,11 +78,13 @@ function Card(p: { icon: ReactNode; tone: string; title: string; summary: string
         )}
         {on && p.children && (
           <span className="bo-step__chev" aria-hidden="true">
-            {open ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
+            <Icon.chevronRight size={16} />
           </span>
         )}
       </header>
-      {open && on && p.children && <div className="bo-scn__body">{p.children}</div>}
+      <Inspect id={`scn:${p.title}`} open={shown} close={() => setOpen(false)} title={p.title} subtitle={p.summary} icon={p.icon}>
+        <div className={`bo-scn__body bo-step--${p.tone}`}>{p.children}</div>
+      </Inspect>
     </section>
   );
 }
@@ -740,53 +747,46 @@ export const scenarioField: CustomField<S> = {
 };
 
 /**
- * Vue de contrôle (orbite, vol libre) : outil de configuration de l'expérience, dans une
- * boîte sombre repliée pour ne pas la confondre avec les réglages publiés. Découpe et
- * vitesse : préférences d'édition de ce navigateur (jamais publiées).
+ * Réglages de la vue de contrôle (orbite, vol libre), dans le menu du rouage de la barre
+ * de l'aperçu. Découpe et vitesse : préférences d'édition de ce navigateur (jamais publiées).
  */
-function ObserverPanel({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const [open, setOpen] = useState(false);
+export function ObserverSettings() {
   const dispatch = usePuck((st) => st.dispatch);
   const cutaway = usePuck((st) => st.appState.data.root?.props?.cutaway) as { presets?: CutPreset[] } | undefined;
+  const orbitCut = usePuck((st) => st.appState.data.root?.props?.observerCut) as string[] | undefined;
   const flySpeed = usePuck((st) => st.appState.data.root?.props?.flySpeed) as number | undefined;
   const flyCut = usePuck((st) => st.appState.data.root?.props?.observerCutFly) as string[] | undefined;
   const presets = useMemo(() => cutaway?.presets ?? [], [cutaway]);
   const setProp = (key: string, v: unknown) =>
     dispatch({ type: 'setData', data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [key]: v } } }) });
   return (
-    <section className={`bo-observer${open ? ' is-open' : ''}`}>
-      <button type="button" className="bo-observer__head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>
-          <b>Vue de contrôle</b>
-          <small>Outil de réglage : regarder l’expérience de l’extérieur (orbite, vol libre)</small>
-        </span>
-        {open ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
-      </button>
-      {open && (
-        <div className="bo-observer__body">
-          <p>
-            Dans la barre de l’aperçu, « Orbite » et « Vol libre » regardent l’expérience de l’extérieur : elle continue (sa caméra est dessinée en orange) et ses
-            boutons restent actifs. « Expérience » revient à la vue du visiteur. Ces réglages restent dans ce navigateur et ne sont pas publiés.
-          </p>
-          <div className="bo-observer__mode">
-            <b>Orbite</b>
-            <small>On tourne autour d’un point : un cylindre ouvre les murs entre la caméra et ce point.</small>
-            <CutPicker label="Découpe" value={value ?? []} presets={presets} onChange={onChange} />
-          </div>
-          <div className="bo-observer__mode">
-            <b>Vol libre</b>
-            <small>On traverse la scène : une sphère autour de la caméra efface murs et piliers.</small>
-            <CutPicker label="Découpe" value={flyCut ?? []} presets={presets} onChange={(ids) => setProp('observerCutFly', ids)} />
-            <Slider label="Vitesse (aussi à la molette)" min={0.2} max={30} step={0.1} unit="m/s" value={flySpeed ?? 3} onChange={(v) => setProp('flySpeed', v)} />
-          </div>
-        </div>
-      )}
-    </section>
+    <div className="bo-observer__body">
+      <p>
+        « Orbite » et « Vol libre » regardent l’expérience de l’extérieur : elle continue (sa caméra est dessinée en orange) et ses boutons restent actifs.
+        « Expérience » revient à la vue du visiteur. Ces réglages restent dans ce navigateur et ne sont pas publiés.
+      </p>
+      <div className="bo-observer__mode">
+        <b>
+          <Icon.rotate size={14} /> Orbite
+        </b>
+        <small>On tourne autour d’un point : un cylindre ouvre les murs entre la caméra et ce point.</small>
+        <CutPicker label="Découpe" value={orbitCut ?? []} presets={presets} onChange={(ids) => setProp('observerCut', ids)} />
+      </div>
+      <div className="bo-observer__mode">
+        <b>
+          <Icon.fly size={14} /> Vol libre
+        </b>
+        <small>On traverse la scène : une sphère autour de la caméra efface murs et piliers. ZQSD pour avancer, A / E : bas / haut, Maj : vite.</small>
+        <CutPicker label="Découpe" value={flyCut ?? []} presets={presets} onChange={(ids) => setProp('observerCutFly', ids)} />
+        <Slider label="Vitesse (aussi à la molette)" min={0.2} max={30} step={0.1} unit="m/s" value={flySpeed ?? 3} onChange={(v) => setProp('flySpeed', v)} />
+      </div>
+    </div>
   );
 }
 
+/** Champ conservé pour la clé `observerCut` ; réglé depuis la barre de l'aperçu. */
 export const observerCutField: CustomField<string[]> = {
   type: 'custom',
   label: 'Vue de contrôle',
-  render: ({ value, onChange }) => <ObserverPanel value={value} onChange={onChange} />,
+  render: () => <></>,
 };

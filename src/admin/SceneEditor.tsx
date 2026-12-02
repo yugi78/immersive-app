@@ -7,9 +7,10 @@ import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
 import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
 import { checkbox, colorField, slider } from './fields';
-import { boundsField, Button, cameraPointsField, focusOffsetField, pointField, previewField } from './tourFields';
+import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
-import { blocksField, externalIdField, hotspotsField, imageField, thumbnailField, workTabsField, WorkSummary } from './workFields';
+import { imageField, WorkSummary } from './workFields';
+import { workEditorField } from './workEditor';
 import { mapViewsField } from './mapFields';
 import { observerCutField, scenarioField } from './scenarioFields';
 import { cutawayField, tourCutsField, type TourCuts } from './cutawayFields';
@@ -439,32 +440,10 @@ const config: Config<{}, Record<string, unknown>> = {
         type: 'array',
         label: 'Œuvres (glisser pour réordonner)',
         // Sous-volets repliables : chaque œuvre reste lisible même avec beaucoup de réglages.
+        // Un seul champ : la fiche de l'œuvre dépliée s'affiche dans le panneau de droite
+        // (workEditor.tsx) ; les données de l'œuvre (infos, parcours…) sont inchangées.
         arrayFields: {
-          // Sous-onglets : n'affichent qu'une section à la fois (voir workTabsField).
-          section: workTabsField,
-          infos: {
-            type: 'object',
-            label: 'Infos',
-            objectFields: {
-              title: { type: 'text', label: 'Titre' },
-              author: { type: 'text', label: 'Auteur' },
-              thumbnail: thumbnailField,
-            },
-          },
-          parcours: {
-            type: 'object',
-            label: 'Parcours caméra',
-            objectFields: {
-              focus: pointField('Point de focus', { key: (name) => `focus:${/(\d+)/.exec(name)?.[1]}`, pick: true, capture: true }),
-              cameraPoints: cameraPointsField,
-              bounds: boundsField,
-            },
-          },
-          hotspots: hotspotsField,
-          blocks: blocksField,
-          preview: previewField,
-          // 7e champ : affiché dans l'onglet Infos (admin.css, sections par position).
-          externalId: externalIdField,
+          editor: workEditorField,
         },
         defaultItemProps: (index: number) => ({
           id: newWorkId(),
@@ -485,7 +464,7 @@ const config: Config<{}, Record<string, unknown>> = {
       },
       flySpeed: slider('Vitesse du vol libre (aussi à la molette)', 0.2, 30, 0.1, 'm/s'),
       observerCut: observerCutField,
-      showTourHelpers: checkbox('Afficher les repères de la visite'),
+      showTourHelpers: checkbox('Afficher les repères d’édition', 'Points, trajets, plans et boîtes dans la vue 3D (aussi : bouton repère de la barre de l’aperçu)'),
     },
     // Réglages rangés par onglets (Puck FieldTab) ; les clés et le JSON sont inchangés.
     renderFields: ({ fields }) => (
@@ -493,7 +472,6 @@ const config: Config<{}, Record<string, unknown>> = {
         {/* Un onglet = une partie de ce que voit le visiteur, dans l'ordre où il la
             découvre, puis l'apparence, puis les outils d'édition. */}
         <FieldTab label="Expérience">
-          {fields.observerCut}
           <FieldGroup label="Ouverture" defaultExpanded>
             {fields.scenario}
           </FieldGroup>

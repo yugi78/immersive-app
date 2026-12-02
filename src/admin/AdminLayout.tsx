@@ -1,16 +1,37 @@
 import { setContentDirty } from './draftState';
-import { createUsePuck, Puck, type Data } from '@puckeditor/core';
+import { createUsePuck, Puck, useGetPuck, type Data } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
 import { projectName } from './project';
 import { isFull, LOCAL } from './backend';
-import { bridge, useDevice, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
+import { bridge, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 import { UiGizmo } from './UiGizmo';
 import { uiElements, type DesignConfig } from '../viewer/config/design';
 import { Icon } from './icons';
 import { StructurePanel } from './StructurePanel';
 import { AddressesDialog } from './Addresses';
+import { InspectorPanel } from './inspector';
+import { useViewport, ViewportBar } from './viewport';
+import { ObserverSettings } from './scenarioFields';
+import { WORKS_ARRAY } from './workEditor';
+
+/** Panneau de droite affiché ou masqué : préférence de ce navigateur. */
+const INSP_KEY = 'immersive-app:inspector';
+function loadInspOpen() {
+  try {
+    return localStorage.getItem(INSP_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+function saveInspOpen(on: boolean) {
+  try {
+    localStorage.setItem(INSP_KEY, on ? '1' : '0');
+  } catch {
+    // Préférence non mémorisée, sans gravité.
+  }
+}
 
 const usePuck = createUsePuck();
 
@@ -46,12 +67,18 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   const data = usePuck((s) => s.appState.data);
   const fieldTab = usePuck((s) => s.appState.ui.fieldTab);
   const tab = String(fieldTab ?? TABS[0].tab);
-  const device = useDevice();
   const viewMode = useViewMode();
+  const viewport = useViewport();
+  const [inspOpen, setInspOpen] = useState(loadInspOpen);
 
   // Modifié depuis le dernier enregistrement : comparaison des réglages (JSON).
   const props = data.root?.props ?? {};
-  const json = useMemo(() => JSON.stringify(props), [props]);
+  // Préférences d'édition (vue de contrôle, repères) : jamais publiées, ignorées ici.
+  const json = useMemo(() => {
+    const { flySpeed, observerCut, observerCutFly, showTourHelpers, ...rest } = props as Record<string, unknown>;
+    void flySpeed, void observerCut, void observerCutFly, void showTourHelpers;
+    return JSON.stringify(rest);
+  }, [props]);
   const savedJson = useRef<string | null>(null);
   if (savedJson.current === null) savedJson.current = json;
   useEffect(() => {
@@ -81,10 +108,22 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   const setTab = (t: string) => dispatch({ type: 'setUi', ui: { fieldTab: t } });
   // L'historique de Puck contient aussi l'onglet ouvert : on annule les réglages
   // sans quitter l'onglet courant.
+  // Même chose pour l'œuvre dont la fiche est ouverte à droite.
+  const getPuck = useGetPuck();
   const step = (go: () => void) => {
     const keep = tab;
+    const before = getPuck().appState.ui.arrayState?.[WORKS_ARRAY];
+    const openId = before?.openId ?? '';
     go();
     dispatch({ type: 'setUi', ui: { fieldTab: keep } });
+    // L'historique s'applique juste après : on rouvre ensuite la fiche.
+    if (openId)
+      window.setTimeout(() => {
+        const ui = getPuck().appState.ui;
+        const works = ui.arrayState?.[WORKS_ARRAY]?.items?.length ? ui.arrayState[WORKS_ARRAY] : before;
+        if (works && ui.arrayState?.[WORKS_ARRAY]?.openId !== openId && works.items.some((x) => x._arrayId === openId))
+          dispatch({ type: 'setUi', ui: { arrayState: { ...ui.arrayState, [WORKS_ARRAY]: { ...works, openId } } } });
+      }, 0);
   };
 
   return (
@@ -117,16 +156,6 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
           </button>
           <button type="button" className="bo-iconbtn" aria-label="Rétablir" title="Rétablir (Ctrl+Maj+Z)" disabled={!history.hasFuture} onClick={() => step(history.forward)}>
             <Icon.redo />
-          </button>
-        </div>
-        <div className="bo-seg" role="group" aria-label="Largeur de l'aperçu">
-          <button type="button" className={device === 'desktop' ? 'is-on' : ''} aria-pressed={device === 'desktop'} onClick={() => bridge.setDevice('desktop')}>
-            <Icon.desktop size={16} />
-            Desktop
-          </button>
-          <button type="button" className={device === 'mobile' ? 'is-on' : ''} aria-pressed={device === 'mobile'} onClick={() => bridge.setDevice('mobile')}>
-            <Icon.mobile size={16} />
-            Mobile
           </button>
         </div>
         <button type="button" className="bo-btn" onClick={() => setAddresses('manual')} title="Adresses du site à transmettre">
@@ -189,25 +218,53 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
         </aside>
 
         <main className="bo-stage">
-          <div className={`bo-stage__frame${device === 'mobile' ? ' is-mobile' : ''}${viewMode !== 'experience' ? ' is-observing' : ''}`}>
-            {viewMode !== 'experience' && (
-              <div className="bo-observing-badge" role="status">
-                Vue de contrôle : l’expérience continue (caméra en orange)
-                <button type="button" onClick={() => bridge.setViewMode('experience')}>
-                  Revenir à l’expérience
-                </button>
+          <ViewportBar
+            state={viewport}
+            start={<PreviewToolbar />}
+            end={
+              <button
+                type="button"
+                className={`bo-iconbtn${inspOpen ? ' is-on' : ''}`}
+                aria-pressed={inspOpen}
+                title={inspOpen ? 'Masquer le panneau de droite' : 'Afficher le panneau de droite'}
+                aria-label="Panneau de droite"
+                onClick={() => {
+                  setInspOpen(!inspOpen);
+                  saveInspOpen(!inspOpen);
+                }}
+              >
+                <Icon.panelRight size={17} />
+              </button>
+            }
+          />
+          <div className={`bo-stage__view${viewport.fill ? ' is-fill' : ' is-device'}`}>
+            <div className="bo-stage__area" ref={viewport.area}>
+              <div className="bo-stage__box" style={viewport.fill ? undefined : { width: viewport.w * viewport.scale, height: viewport.h * viewport.scale }}>
+                <div
+                  className={`bo-stage__frame${viewport.mobile && !viewport.fill ? ' is-phone' : ''}${viewMode !== 'experience' ? ' is-observing' : ''}`}
+                  style={viewport.fill ? undefined : { width: viewport.w, height: viewport.h, transform: `scale(${viewport.scale})` }}
+                >
+                  {viewMode !== 'experience' && (
+                    <div className="bo-observing-badge" role="status">
+                      Vue de contrôle : l’expérience continue (caméra en orange)
+                      <button type="button" onClick={() => bridge.setViewMode('experience')}>
+                        Revenir à l’expérience
+                      </button>
+                    </div>
+                  )}
+                  <div className="bo-preview">
+                    <Puck.Preview />
+                  </div>
+                  <ScanStatus />
+                </div>
               </div>
-            )}
-            <div className="bo-preview">
-              <Puck.Preview />
             </div>
-            <ScanStatus />
+            <UiSelectLayer />
+            <UiGizmo />
           </div>
-          <PreviewToolbar />
-          <UiSelectLayer />
-          <UiGizmo />
           <PanelFlash />
         </main>
+        {inspOpen && <InspectorPanel tab={tab} />}
       </div>
     </div>
   );
@@ -221,12 +278,14 @@ function PreviewToolbar() {
   const helpers = usePuck((s) => s.appState.data.root?.props?.showTourHelpers !== false);
   const viewer = useViewer();
   const [mapOpen, setMapOpen] = useState(false);
+  const [gear, setGear] = useState(false);
   const setProp = (key: string, value: unknown) =>
     dispatch({
       type: 'setData',
       data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [key]: value } } }),
     });
   return (
+    <div className="bo-toolbar-wrap">
     <div className="bo-toolbar" role="toolbar" aria-label="Aperçu">
       <button
         type="button"
@@ -239,35 +298,47 @@ function PreviewToolbar() {
         <Icon.eye size={16} />
         Expérience
       </button>
-      <button
-        type="button"
-        className={view === 'orbit' ? 'is-on' : ''}
-        aria-pressed={view === 'orbit'}
-        title="Vue de contrôle : tourner autour de la scène ; l’expérience continue (caméra en orange)"
-        disabled={!viewer}
-        onClick={() => bridge.setViewMode('orbit')}
-      >
-        <Icon.rotate size={16} />
-        Orbite
-      </button>
-      <button
-        type="button"
-        className={view === 'fly' ? 'is-on' : ''}
-        aria-pressed={view === 'fly'}
-        title="Vue de contrôle en vol libre : ZQSD pour avancer, glisser pour regarder, A / E : bas / haut, Maj : vite ; l’expérience continue"
-        disabled={!viewer}
-        onClick={() => bridge.setViewMode('fly')}
-      >
-        <Icon.fly size={16} />
-        Vol libre
-      </button>
+      <span className={`bo-toolbar__group${gear ? ' is-open' : ''}`} role="group" aria-label="Vue de contrôle">
+        <button
+          type="button"
+          className={view === 'orbit' ? 'is-on' : ''}
+          aria-pressed={view === 'orbit'}
+          title="Vue de contrôle : tourner autour de la scène ; l’expérience continue (caméra en orange)"
+          disabled={!viewer}
+          onClick={() => bridge.setViewMode('orbit')}
+        >
+          <Icon.rotate size={16} />
+          Orbite
+        </button>
+        <button
+          type="button"
+          className={view === 'fly' ? 'is-on' : ''}
+          aria-pressed={view === 'fly'}
+          title="Vue de contrôle en vol libre : ZQSD pour avancer, glisser pour regarder, A / E : bas / haut, Maj : vite ; l’expérience continue"
+          disabled={!viewer}
+          onClick={() => bridge.setViewMode('fly')}
+        >
+          <Icon.fly size={16} />
+          Vol libre
+        </button>
+        <button
+          type="button"
+          className={`is-icon${gear ? ' is-soft' : ''}`}
+          aria-expanded={gear}
+          aria-label="Réglages de la vue de contrôle"
+          title="Réglages de la vue de contrôle (découpes, vitesse)"
+          onClick={() => setGear(!gear)}
+        >
+          <Icon.gear size={16} />
+        </button>
+      </span>
       <span className="bo-toolbar__sep" />
       <button
         type="button"
         className={`is-icon${helpers ? ' is-soft' : ''}`}
         aria-pressed={helpers}
-        aria-label="Afficher les repères de la visite"
-        title="Repères de la visite"
+        aria-label="Repères d’édition"
+        title={helpers ? 'Masquer les repères d’édition (points, trajets, plans)' : 'Afficher les repères d’édition'}
         onClick={() => setProp('showTourHelpers', !helpers)}
       >
         <Icon.pin size={16} />
@@ -302,11 +373,21 @@ function PreviewToolbar() {
         <Icon.target size={16} />
       </button>
     </div>
+      {gear && (
+        <div className="bo-pop" role="dialog" aria-label="Réglages de la vue de contrôle">
+          <div className="bo-pop__head">
+            <b>Vue de contrôle</b>
+            <button type="button" className="bo-iconbtn" aria-label="Fermer" title="Fermer" onClick={() => setGear(false)}>
+              <Icon.close size={15} />
+            </button>
+          </div>
+          <ObserverSettings />
+        </div>
+      )}
+    </div>
   );
 }
 
-/** Champ Puck de la liste des œuvres (état d'ouverture des éléments : appState.ui.arrayState). */
-const WORKS_ARRAY = 'root_array_tourWorks';
 
 /**
  * Mode sélection (onglet Interface) : au survol, les éléments de l'interface publique
@@ -398,7 +479,7 @@ function PanelFlash() {
     let tries = 0;
     let timer = 0;
     const find = () => {
-      const el = document.querySelector<HTMLElement>(`.bo-panel [data-flash-key="${CSS.escape(flash.key)}"]`);
+      const el = document.querySelector<HTMLElement>(`.bo-insp [data-flash-key="${CSS.escape(flash.key)}"], .bo-panel [data-flash-key="${CSS.escape(flash.key)}"]`);
       if (!el) {
         if (++tries < 25) timer = window.setTimeout(find, 60);
         return;

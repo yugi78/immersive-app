@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import type { ContentBlock, TourHotspot, Vec3 } from '../viewer/config/types';
 import { withBase } from '../viewer/url';
 import { uploadImage } from './backend';
-import { bridge, useViewer, useWorkTab } from './bridge';
+import { useViewer } from './bridge';
 import { RichText } from './richText';
 import { Button, GizmoButton, workIndex } from './tourFields';
 
@@ -337,48 +337,6 @@ export const externalIdField: CustomField<string | undefined> = {
       </div>
     </FieldLabel>
   ),
-};
-
-// ---- Sous-onglets d'une œuvre -------------------------------------------------------
-
-const WORK_TABS: { key: string; label: string }[] = [
-  { key: 'infos', label: 'Infos' },
-  { key: 'parcours', label: 'Parcours' },
-  { key: 'points', label: 'Points' },
-  { key: 'contenu', label: 'Contenu' },
-];
-
-/**
- * Sélecteur Infos / Parcours / Points / Contenu en tête d'une œuvre. N'enregistre rien :
- * il marque le bloc de champs de l'œuvre (data-bo-tab) et la feuille de style
- * n'affiche que la section choisie (admin.css).
- */
-function WorkTabsUI({ name }: { name: string }) {
-  const id = String(workIndex(name));
-  const tab = useWorkTab(id);
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const fieldset = ref.current?.closest<HTMLElement>('[class*="_ArrayFieldItem-fieldset_"]');
-    if (fieldset) fieldset.dataset.boTab = tab;
-    // Repère pour la sélection dans l'aperçu (clic sur un titre d'œuvre → cette fiche).
-    const item = fieldset?.parentElement;
-    if (item) item.dataset.flashKey = `work:${id}`;
-  }, [tab]);
-  return (
-    <div ref={ref} className="bo-seg bo-worktabs" role="tablist" aria-label="Réglages de l'œuvre">
-      {WORK_TABS.map((t) => (
-        <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'is-on' : ''} onClick={() => bridge.setWorkTab(id, t.key)}>
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export const workTabsField: CustomField<null> = {
-  type: 'custom',
-  label: 'Section',
-  render: ({ name }) => <WorkTabsUI name={name} />,
 };
 
 /** Résumé d'une œuvre dans la liste : vignette, titre, auteur, nombre de points. */

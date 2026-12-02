@@ -334,8 +334,9 @@ export function createEditorTools(ctx: EditorContext) {
     const inTour = view.tab === TAB_TOUR && view.tourHelpers;
     tourGroup.visible = inTour;
     workGroups.forEach((g, i) => (g.visible = i === view.activeWork));
-    orbitGroup.visible = view.tab === TAB_ORBIT;
-    scnGroup.visible = view.tab === TAB_SCENARIO;
+    // Bouton « Repères » de l'aperçu : masque tous les repères d'édition, quel que soit l'onglet.
+    orbitGroup.visible = view.tab === TAB_ORBIT && view.tourHelpers;
+    scnGroup.visible = view.tab === TAB_SCENARIO && view.tourHelpers;
     placeHandles();
   }
   const visibleInScene = (o: Object3D | null) => {

@@ -10,11 +10,11 @@
 
 :root {
   --bo-ink: #141414;
-  --bo-muted: #6b6862;
-  --bo-faint: #a3a09a;
-  --bo-line: #e6e4df;
-  --bo-line-strong: #d6d3cd;
-  --bo-ground: #f3f2ef;
+  --bo-muted: #57544e;
+  --bo-faint: #9a968f;
+  --bo-line: #e2dfd9;
+  --bo-line-strong: #cbc7bf;
+  --bo-ground: #ecebe7;
   --bo-soft: #f7f6f3;
   --bo-surface: #ffffff;
   --bo-accent: #3b5bff;
@@ -327,7 +327,9 @@ body {
 /* ---- Panneau des réglages ---- */
 .bo-panel {
   flex: none;
-  width: 412px;
+  /* S'adapte à la fenêtre ; le contenu ne déborde jamais en largeur. */
+  width: clamp(320px, 27vw, 420px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--bo-surface);
@@ -349,6 +351,7 @@ body {
 .bo-panel__fields {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -357,36 +360,157 @@ body {
   display: none !important;
 }
 
-/* ---- Aperçu ---- */
+/* ---- Aperçu : barre des dimensions, cadre mis à l'échelle ---- */
 .bo-stage {
   position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
-  padding: 16px;
+  flex-direction: column;
+}
+.bo-stage__view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.bo-stage__area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  padding: 14px 16px 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bo-stage__box {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+.bo-stage__view.is-fill .bo-stage__box {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
 }
 .bo-stage__frame {
   position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #1b1b1d;
+  transform-origin: 0 0;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 14px 40px rgb(20 20 20 / 0.14);
+}
+.bo-stage__view.is-fill .bo-stage__frame {
   flex: 1;
   min-width: 0;
-  margin: 0 auto;
-  border-radius: 20px;
-  overflow: hidden;
-  background: #1b1b1d;
-  transition: max-width 0.35s ease;
-  max-width: 100%;
 }
-.bo-stage__frame.is-mobile {
+.bo-stage__frame.is-phone {
+  border-radius: 30px;
+  box-shadow: 0 0 0 9px #141414, 0 20px 50px rgb(0 0 0 / 0.25);
+}
+
+/* Barre des dimensions (comme le mode appareil de Chrome). */
+.bo-vp {
   flex: none;
-  width: 390px;
-  max-height: 844px;
-  align-self: center;
-  /* Place pour la barre d'outils au-dessus du téléphone. */
-  height: calc(100% - 64px);
-  margin-top: 52px;
-  border-radius: 34px;
-  box-shadow: 0 0 0 10px #141414, 0 20px 50px rgb(0 0 0 / 0.25);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-height: 52px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--bo-line);
+  background: var(--bo-surface);
+  font-size: 12.5px;
+  position: relative;
+  z-index: 25;
 }
+.bo-vp > * {
+  flex: none;
+}
+.bo-vp > .bo-spacer {
+  flex: 1;
+}
+.bo-vp__dims {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bo-vp__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--bo-muted);
+  font-weight: 550;
+}
+.bo-vp__select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 9px;
+  background: var(--bo-surface);
+  color: var(--bo-ink);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.bo-vp__select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bo-vp__size {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--bo-muted);
+}
+.bo-vp__num {
+  width: 58px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 9px;
+  background: var(--bo-surface);
+  color: var(--bo-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+.bo-vp .bo-iconbtn {
+  width: 32px;
+  height: 32px;
+}
+.bo-vp .bo-iconbtn.is-on {
+  background: var(--bo-ink);
+  color: #fff;
+}
+.bo-vp__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.bo-vp__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--bo-ground);
+  color: var(--bo-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bo-vp__badge.is-mobile {
+  background: #fdeee3;
+  color: #9a3412;
+}
+
 /* Tout l'enrobage de Puck.Preview prend la hauteur du cadre. */
 .bo-preview,
 .bo-preview > div,
@@ -400,19 +524,16 @@ body {
   height: 100%;
   min-height: 360px;
 }
+.bo-toolbar-wrap {
+  position: relative;
+}
 .bo-toolbar {
-  position: absolute;
-  left: 50%;
-  top: 30px;
-  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 14px;
-  background: rgb(20 20 20 / 0.82);
-  backdrop-filter: blur(6px);
-  translate: -50% 0;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #1c1b1a;
   color: #fff;
 }
 .bo-toolbar button {
@@ -450,9 +571,6 @@ body {
   margin: 0 4px;
   background: rgb(255 255 255 / 0.2);
 }
-.bo-stage:has(.is-mobile) .bo-toolbar {
-  top: 14px;
-}
 .bo-chip {
   position: absolute;
   left: 14px;
@@ -477,7 +595,7 @@ body {
 .bo-chip i.is-busy {
   background: #f59e0b;
 }
-.bo-stage__frame.is-mobile .bo-chip {
+.bo-stage__frame.is-phone .bo-chip {
   display: none;
 }
 /* Le HUD texte du mode debug fait doublon avec la puce. */
@@ -904,17 +1022,6 @@ body {
 }
 .bo-worktabs button {
   padding: 0 6px;
-}
-/* Une seule section visible : 1 = sous-onglets, 2 infos, 3 parcours, 4 points, 5 contenu, 6 aperçu. */
-[data-bo-tab='infos'] > :not(:nth-child(1)):not(:nth-child(2)):not(:nth-child(7)),
-[data-bo-tab='parcours'] > :not(:nth-child(1)):not(:nth-child(3)):not(:nth-child(6)),
-[data-bo-tab='points'] > :not(:nth-child(1)):not(:nth-child(4)),
-[data-bo-tab='contenu'] > :not(:nth-child(1)):not(:nth-child(5)) {
-  display: none !important;
-}
-/* Le libellé « Section » du sélecteur est inutile. */
-[data-bo-tab] > :nth-child(1) [class*='_Input-label_'] {
-  display: none;
 }
 .bo-grip {
   display: grid;
@@ -2588,4 +2695,317 @@ select.bo-input {
 }
 .bo-wsync__change small {
   opacity: 0.7;
+}
+
+
+/* ---- Barre de l'aperçu : Orbite + Vol libre + rouage, regroupés ---- */
+.bo-toolbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.24);
+}
+.bo-toolbar__group.is-open {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.55);
+}
+.bo-toolbar__group button {
+  height: 30px;
+}
+.bo-toolbar__group button.is-icon {
+  width: 30px;
+}
+/* Menu du rouage : réglages de la vue de contrôle. */
+.bo-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 360px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-radius: 16px;
+  background: var(--bo-surface);
+  color: var(--bo-ink);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 18px 48px rgb(20 20 20 / 0.24);
+}
+.bo-pop__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px 6px 16px;
+  background: var(--bo-surface);
+  font-size: 14px;
+}
+.bo-pop__head .bo-iconbtn {
+  width: 30px;
+  height: 30px;
+}
+.bo-pop .bo-observer__body {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.bo-pop .bo-observer__body p {
+  margin: 0;
+  color: var(--bo-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.bo-pop .bo-observer__mode {
+  background: var(--bo-soft);
+  border: 1px solid var(--bo-line);
+}
+.bo-pop .bo-observer__mode > b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bo-pop .bo-observer__mode > small {
+  color: var(--bo-muted);
+}
+/* Bandeau « Vue de contrôle » : en haut du cadre. */
+.bo-observing-badge {
+  top: 14px;
+}
+
+/* ---- Panneau de droite (inspecteur) ---- */
+.bo-insp {
+  flex: none;
+  position: relative;
+  width: clamp(300px, 24vw, 400px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bo-surface);
+  border-left: 1px solid var(--bo-line);
+}
+.bo-insp__slot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bo-insp__slot:empty {
+  display: none;
+}
+.bo-insp__content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bo-insp__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 10px 12px 16px;
+  border-bottom: 1px solid var(--bo-line);
+  background: var(--bo-soft);
+}
+.bo-insp__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--bo-ink);
+  color: #fff;
+}
+.bo-insp__title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.bo-insp__title b {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bo-insp__title small {
+  overflow: hidden;
+  color: var(--bo-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bo-insp__body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 16px;
+}
+.bo-insp__body > .bo-scn__body {
+  padding: 0;
+  gap: 14px;
+}
+.bo-insp__body > .bo-inspector {
+  padding: 0;
+}
+.bo-insp__empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 24px;
+  color: var(--bo-muted);
+  text-align: center;
+}
+.bo-insp__empty b {
+  color: var(--bo-ink);
+  font-size: 14px;
+}
+.bo-insp__empty p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.bo-insp__emptyicon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--bo-ground);
+  color: var(--bo-muted);
+}
+/* Fiche d'une œuvre (panneau de droite). */
+.bo-work {
+  display: grid;
+  gap: 16px;
+}
+.bo-work__section {
+  display: grid;
+  gap: 18px;
+}
+.bo-insp .bo-worktabs {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  margin: -16px -16px 0;
+  padding: 10px 16px;
+  border-radius: 0;
+  background: var(--bo-surface);
+  border-bottom: 1px solid var(--bo-line);
+}
+
+/* Élément de la liste dont le détail est à droite. */
+.bo-scn.is-selected,
+.bo-step.is-selected {
+  border-color: var(--bo-accent);
+  background: var(--bo-accent-soft);
+  box-shadow: 0 0 0 1px var(--bo-accent);
+}
+.bo-step.is-selected .bo-step__chev {
+  color: var(--bo-accent-ink);
+}
+.bo-bar__item.is-selected > .bo-bar__row {
+  border-radius: 10px;
+  background: var(--bo-accent-soft);
+  box-shadow: 0 0 0 1px var(--bo-accent);
+}
+.bo-bar__name.is-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--bo-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--bo-line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.bo-step__toggle:hover:not(:disabled) .bo-step__title b {
+  color: var(--bo-accent-ink);
+}
+
+/* Liste des œuvres : la carte seule à gauche, la fiche à droite. */
+.bo-works [class*='_ArrayFieldItem-body_'] {
+  display: none !important;
+}
+.bo-works [class*='_ArrayFieldItem--isExpanded_'] {
+  background: var(--bo-accent-soft) !important;
+  box-shadow: 0 0 0 1.5px var(--bo-accent) !important;
+}
+
+/* ---- Lisibilité : groupes et sections plus marqués ---- */
+.bo-panel__head {
+  border-bottom: 1px solid var(--bo-line);
+  padding-bottom: 14px !important;
+}
+.bo-panel [class*='_FieldGroup-toggle_'] {
+  color: var(--bo-ink);
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.bo-scn__sechead {
+  padding-left: 10px;
+  border-left: 3px solid var(--bo-ink);
+}
+.bo-scn__sechead b {
+  font-size: 15px;
+}
+.bo-scn {
+  border-color: var(--bo-line-strong);
+}
+.bo-scn__sub b {
+  font-size: 13px;
+  font-weight: 650;
+}
+.bo-field__label,
+.bo-panel [class*='_Input-label_'],
+.bo-insp [class*='_Input-label_'] {
+  color: var(--bo-ink);
+  font-weight: 550;
+}
+.bo-itab__tabs {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bo-line);
+}
+
+/* ---- Fenêtre étroite : colonnes plus compactes ---- */
+@media (max-width: 1280px) {
+  .bo-rail {
+    width: 68px;
+  }
+  .bo-rail__item {
+    width: 56px;
+    font-size: 10px !important;
+  }
+  .bo-vp__field > span:first-child {
+    display: none;
+  }
+}
+
+/* Grilles du volet : une colonne qui ne dépasse jamais la largeur du panneau. */
+.bo-itab,
+.bo-scn__wrap,
+.bo-work,
+.bo-work__section,
+.bo-scn__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bo-vp > .bo-vp__dims {
+  flex: 0 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.bo-stage {
+  overflow: hidden;
 }

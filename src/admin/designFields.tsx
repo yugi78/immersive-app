@@ -33,6 +33,7 @@ import {
 import { uploadImage } from './backend';
 import { bridge, useDevice, useUiScreen, useUiSelected, useUiSelectMode } from './bridge';
 import { Icon } from './icons';
+import { Inspect } from './inspector';
 import { Button } from './tourFields';
 
 /**
@@ -506,10 +507,16 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     const open = !!custom && editing === custom;
     const list = g ? bar[g] : [];
     return (
-      <div key={a} className="bo-bar__item">
+      <div key={a} className={`bo-bar__item${open ? ' is-selected' : ''}`}>
         <div className="bo-ds__row bo-bar__row">
           <span className="bo-num">{g ? i + 1 : '↘'}</span>
-          <span className="bo-bar__name">{name(a)}</span>
+          {custom ? (
+            <button type="button" className="bo-bar__name is-link" title="Texte, forme et destination (panneau de droite)" onClick={() => setEditing(open ? null : custom)}>
+              {name(a)}
+            </button>
+          ) : (
+            <span className="bo-bar__name">{name(a)}</span>
+          )}
           {custom && <Button variant="ghost" on={open} icon={<Icon.text size={15} />} title="Texte, forme et destination" disabled={readOnly} onClick={() => setEditing(open ? null : custom)} />}
           {g && (
             <span className="bo-shot__order">
@@ -529,7 +536,23 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
             onClick={() => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ [slot]: null }))}
           />
         </div>
-        {open && custom && <CustomButtonEditor id={custom} design={design} onChange={onChange} readOnly={readOnly} />}
+        {custom && (
+          <Inspect
+            id={`btn:${custom}`}
+            open={open}
+            close={() => setEditing((e) => (e === custom ? null : e))}
+            title={name(a)}
+            subtitle="Bouton créé : texte, forme et destination"
+            icon={<Icon.text size={15} />}
+          >
+            <CustomButtonEditor id={custom} design={design} onChange={onChange} readOnly={readOnly} />
+            <div className="bo-scn__bar">
+              <Button variant="ghost" icon={<Icon.trash size={15} />} disabled={readOnly} onClick={() => remove(custom)}>
+                Supprimer ce bouton (tous les écrans)
+              </Button>
+            </div>
+          </Inspect>
+        )}
       </div>
     );
   };
@@ -606,13 +629,6 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
             </div>
           ))}
         </>
-      )}
-      {editing && design.buttons.some((b) => b.id === editing) && (
-        <div className="bo-scn__bar">
-          <Button variant="ghost" icon={<Icon.trash size={15} />} disabled={readOnly} onClick={() => remove(editing)}>
-            Supprimer ce bouton (tous les écrans)
-          </Button>
-        </div>
       )}
       <div className="bo-scn__bar">
         <Button
@@ -865,7 +881,7 @@ function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: 
           const font = design.fonts.find((f) => f.id === (c.font || design.font));
           const boxed = c.kind !== 'text' && c.kind !== 'point';
           return (
-            <section key={id} data-flash-key={`cmp:${id}`} className={`bo-scn bo-step${openCmp === id ? ' is-open' : ''}`}>
+            <section key={id} data-flash-key={`cmp:${id}`} className={`bo-scn bo-step${openCmp === id ? ' is-open is-selected' : ''}`}>
               <header className="bo-scn__head bo-step__head">
                 <button type="button" className="bo-step__toggle" aria-expanded={openCmp === id} onClick={() => setOpenCmp(openCmp === id ? null : id)}>
                   <span
@@ -890,14 +906,14 @@ function StylesPanel({ design, onChange, readOnly }: { design: D; onChange: (v: 
                   </span>
                 </button>
                 <span className="bo-step__chev" aria-hidden="true">
-                  {openCmp === id ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
+                  <Icon.chevronRight size={16} />
                 </span>
               </header>
-              {openCmp === id && (
+              <Inspect id={`cmp:${id}`} open={openCmp === id} close={() => setOpenCmp((o) => (o === id ? null : o))} title={c.name} subtitle={`Composant · ${KIND_LABEL[c.kind]}`} icon={<Icon.palette size={15} />}>
                 <div className="bo-scn__body">
                   <ComponentEditor id={id} design={design} onChange={onChange} readOnly={readOnly} />
                 </div>
-              )}
+              </Inspect>
             </section>
           );
         })}
@@ -1135,7 +1151,7 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
         const c = design.components[componentOf(design, def.id)];
         const changed = !!design.elements[def.id] && Object.keys(design.elements[def.id]).length > 0;
         return (
-          <section key={def.id} data-flash-key={`el:${def.id}`} className={`bo-scn bo-step bo-ds__elrow${on ? ' is-open' : ''}`}>
+          <section key={def.id} data-flash-key={`el:${def.id}`} className={`bo-scn bo-step bo-ds__elrow${on ? ' is-open is-selected' : ''}`}>
             <header className="bo-scn__head bo-step__head">
               <button type="button" className="bo-step__toggle" aria-expanded={on} onClick={() => bridge.setUiSelected(on ? null : def.id)}>
                 <span className="bo-step__title">
@@ -1149,14 +1165,21 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
                 </span>
               </button>
               <span className="bo-step__chev" aria-hidden="true">
-                {on ? <Icon.chevronUp size={16} /> : <Icon.chevronDown size={16} />}
+                <Icon.chevronRight size={16} />
               </span>
             </header>
-            {on && (
+            <Inspect
+              id={`el:${def.id}`}
+              open={on}
+              close={() => bridge.uiSelected === def.id && bridge.setUiSelected(null)}
+              title={def.name}
+              subtitle={`${KIND_LABEL[def.kind]} · ${c?.name ?? '—'}`}
+              icon={<Icon.target size={15} />}
+            >
               <div className="bo-scn__body">
                 <ElementEditor elementId={def.id} design={design} onChange={onChange} readOnly={readOnly} />
               </div>
-            )}
+            </Inspect>
           </section>
         );
       })}
