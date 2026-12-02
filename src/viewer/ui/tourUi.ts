@@ -208,6 +208,10 @@ export function createTourUi(o: TourUiOptions) {
         <div class="pv-zones__grid"></div>
       </div>
     </div>
+    <div class="pv-overlay pv-lightbox" role="dialog" aria-modal="true" aria-label="Image en grand">
+      <div class="pv-lightbox__stage"><img class="pv-lightbox__img" alt="" draggable="false"></div>
+      <button type="button" class="pv-round pv-overlay__close" data-act="lightbox-close" aria-label="Fermer l'image">${ICONS.close}</button>
+    </div>
     <div class="pv-overlay pv-about" role="dialog" aria-modal="true" aria-label="À propos">
       <div class="pv-about__text"></div>
       <button type="button" class="pv-round pv-overlay__close" data-act="about-close" aria-label="Fermer">${ICONS.close}</button>
@@ -265,6 +269,9 @@ export function createTourUi(o: TourUiOptions) {
     filtersScroll: $('.pv-filters__scroll'),
     tlZones: $('.pv-tl__zones'),
     zones: $('.pv-zones'),
+    lightbox: $('.pv-lightbox'),
+    lightStage: $('.pv-lightbox__stage'),
+    lightImg: $<HTMLImageElement>('.pv-lightbox__img'),
     zonesGrid: $('.pv-zones__grid'),
     about: $('.pv-about'),
     aboutBtn: $('.pv-about-btn'),
@@ -287,7 +294,7 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Affichage animé des blocs ---------------------------------------------------
   const fade = (target: gsap.TweenTarget, on: boolean, extra: gsap.TweenVars = {}) =>
     gsap.to(target, { autoAlpha: on ? 1 : 0, duration: D(on ? 0.5 : 0.3), ease: on ? 'power2.out' : 'power2.in', overwrite: 'auto', ...extra });
-  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume, el.zones], { autoAlpha: 0 });
+  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume, el.zones, el.lightbox], { autoAlpha: 0 });
 
   // ---- Main « Déplacez-vous librement » ---------------------------------------------
   let handTl: gsap.core.Timeline | null = null;
@@ -637,7 +644,7 @@ export function createTourUi(o: TourUiOptions) {
           .map((b) =>
             b.type === 'image'
               ? b.src
-                ? `<figure class="pv-block pv-block--image"><img src="${esc(withBase(b.src))}" alt="${esc(b.alt)}" loading="lazy"></figure>`
+                ? `<figure class="pv-block pv-block--image"><img src="${esc(withBase(b.src))}" alt="${esc(b.alt)}" loading="lazy" data-zoom><button type="button" class="pv-block__zoom" data-zoom aria-label="Agrandir l'image">${ICONS.expand}</button></figure>`
                 : ''
               : `<div class="pv-block pv-block--text">${b.html}</div>`,
           )
@@ -1253,6 +1260,116 @@ export function createTourUi(o: TourUiOptions) {
   });
   MOBILE.addEventListener('change', onMobileChange);
 
+  // ---- Image en grand (images de la fiche) ---------------------------------------------
+  /**
+   * L'image s'affiche en grand sur le fond sombre des fenêtres, la croix dessous. Si elle
+   * est plus grande que l'écran, un clic zoome à l'endroit cliqué (jusqu'à sa taille réelle,
+   * au plus ×3) ; zoomée, on la déplace en glissant, un clic revient à la vue entière.
+   */
+  let lightOpen = false;
+  const lz = { k: 1, max: 1, x: 0, y: 0 };
+  let lightDrag: { id: number; x0: number; y0: number; sx: number; sy: number; moved: boolean } | null = null;
+  function lightLimits() {
+    const r = el.lightStage.getBoundingClientRect();
+    const w = el.lightImg.offsetWidth * lz.k;
+    const h = el.lightImg.offsetHeight * lz.k;
+    return { mx: Math.max(0, (w - r.width) / 2), my: Math.max(0, (h - r.height) / 2) };
+  }
+  function lightApply(animate: boolean) {
+    const { mx, my } = lightLimits();
+    lz.x = Math.min(Math.max(lz.x, -mx), mx);
+    lz.y = Math.min(Math.max(lz.y, -my), my);
+    gsap.to(el.lightImg, { x: lz.x, y: lz.y, scale: lz.k, duration: animate ? D(0.35) : 0, ease: 'power2.out', overwrite: true });
+    el.lightbox.classList.toggle('is-zoomed', lz.k > 1);
+    el.lightbox.classList.toggle('can-zoom', lz.max > 1.15);
+  }
+  /** Zoom possible : taille réelle de l'image / taille affichée (au plus ×3). */
+  function lightMeasure() {
+    const shown = el.lightImg.offsetWidth;
+    lz.max = shown && el.lightImg.naturalWidth ? Math.min(3, el.lightImg.naturalWidth / shown) : 1;
+    if (lz.k > lz.max) lz.k = Math.max(1, lz.max);
+    lightApply(false);
+  }
+  function openLightbox(src: string, alt: string) {
+    lightOpen = true;
+    lz.k = 1;
+    lz.x = lz.y = 0;
+    gsap.set(el.lightImg, { x: 0, y: 0, scale: 1 });
+    el.lightImg.alt = alt;
+    el.lightImg.onload = lightMeasure;
+    el.lightImg.src = src;
+    if (el.lightImg.complete) requestAnimationFrame(lightMeasure);
+    // Toujours au-dessus (fiche, fenêtres, barres).
+    if (root.lastElementChild !== el.lightbox) root.appendChild(el.lightbox);
+    root.classList.add('is-lightbox');
+    fade(el.lightbox, true);
+    // Fondu sur le cadre (le zoom anime l'image elle-même).
+    gsap.fromTo(el.lightStage, { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: D(0.4), delay: D(0.05), ease: 'power2.out' });
+  }
+  function closeLightbox() {
+    if (!lightOpen) return;
+    lightOpen = false;
+    lightDrag = null;
+    root.classList.remove('is-lightbox');
+    fade(el.lightbox, false);
+  }
+  const lightObserver = new ResizeObserver(() => lightOpen && lightMeasure());
+  lightObserver.observe(el.lightStage);
+  // Images de la fiche : l'image ou son bouton « agrandir ».
+  el.infoScroll.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
+    const img = t?.closest('figure')?.querySelector('img');
+    if (img) openLightbox(img.currentSrc || img.src, img.alt);
+  });
+  /** Appui commencé sur l'image (le « click » qui suit arrive sur la scène, qui capture le pointeur). */
+  let pressOnImg = false;
+  el.lightStage.addEventListener('pointerdown', (e) => {
+    pressOnImg = e.target === el.lightImg;
+    if (!pressOnImg) return;
+    e.preventDefault();
+    lightDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sx: lz.x, sy: lz.y, moved: false };
+    capture(el.lightStage, e.pointerId);
+  });
+  el.lightStage.addEventListener('pointermove', (e) => {
+    if (!lightDrag || e.pointerId !== lightDrag.id) return;
+    const dx = e.clientX - lightDrag.x0;
+    const dy = e.clientY - lightDrag.y0;
+    if (!lightDrag.moved && Math.hypot(dx, dy) > 5) lightDrag.moved = true;
+    if (!lightDrag.moved || lz.k <= 1) return;
+    lz.x = lightDrag.sx + dx;
+    lz.y = lightDrag.sy + dy;
+    lightApply(false);
+    el.lightbox.classList.add('is-panning');
+  });
+  const lightUp = (e: PointerEvent) => {
+    if (!lightDrag || e.pointerId !== lightDrag.id) return;
+    const { moved } = lightDrag;
+    lightDrag = null;
+    el.lightbox.classList.remove('is-panning');
+    if (moved) return;
+    // Clic : zoom à l'endroit cliqué, ou retour à la vue entière.
+    if (lz.k > 1) {
+      lz.k = 1;
+      lz.x = lz.y = 0;
+    } else if (lz.max > 1.15) {
+      const r = el.lightImg.getBoundingClientRect();
+      const px = e.clientX - (r.left + r.width / 2);
+      const py = e.clientY - (r.top + r.height / 2);
+      lz.k = lz.max;
+      lz.x = -px * (lz.k - 1);
+      lz.y = -py * (lz.k - 1);
+    }
+    lightApply(true);
+  };
+  el.lightStage.addEventListener('pointerup', lightUp);
+  el.lightStage.addEventListener('pointercancel', lightUp);
+  // Clic sur le fond (hors image) : fermeture.
+  el.lightStage.addEventListener('click', (e) => {
+    const onImg = pressOnImg;
+    pressOnImg = false;
+    if (!onImg && e.target === el.lightStage) closeLightbox();
+  });
+
   // ---- Partage, à propos, toast -----------------------------------------------------
   let toastTween: gsap.core.Timeline | null = null;
   function toast(msg: string) {
@@ -1451,6 +1568,7 @@ export function createTourUi(o: TourUiOptions) {
   }
   /** Ferme carte, collection, « À propos » et fiche libre. */
   function closeOverlays() {
+    closeLightbox();
     if (zonesOpen) openZones(false);
     if (aboutOpen) openAbout(false);
     if (collectionOpen) openCollection(false);
@@ -1752,6 +1870,7 @@ export function createTourUi(o: TourUiOptions) {
     'collection-close': () => openCollection(false),
     about: () => openAbout(true),
     'about-close': () => openAbout(false),
+    'lightbox-close': () => closeLightbox(),
     'info-open': () => setScreen('info'),
     'info-close': () => (sheet !== null ? closeSheet() : setScreen('auto')),
     // Sortie depuis n'importe quel écran : fenêtres fermées, puis retour à la vue extérieure.
@@ -1845,7 +1964,8 @@ export function createTourUi(o: TourUiOptions) {
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Escape') {
-      if (sheet !== null) closeSheet();
+      if (lightOpen) closeLightbox();
+      else if (sheet !== null) closeSheet();
       else if (zonesOpen) openZones(false);
       else if (aboutOpen) openAbout(false);
       else if (status.userControl) actions.resume();
@@ -1891,6 +2011,7 @@ export function createTourUi(o: TourUiOptions) {
     const inTour = s.state !== 'idle' && s.state !== 'exit';
     if (inTour && screen === 'exterior') screen = 'auto';
     if (!inTour) screen = 'exterior';
+    if (!inTour) closeLightbox();
     // Entrée dans la visite : l'en-tête reprend l'œuvre (le parcours a pu y afficher une autre).
     if (s.index >= 0 && (s.index !== workIndex || prev.state === 'idle')) setWork(s.index);
     hidden = s.userControl;
@@ -2000,6 +2121,7 @@ export function createTourUi(o: TourUiOptions) {
       MOBILE.removeEventListener('change', onMobileChange);
       MOBILE.dispose();
       minimapObserver.disconnect();
+      lightObserver.disconnect();
       gsap.killTweensOf(root.querySelectorAll('*'));
       root.remove();
     },
