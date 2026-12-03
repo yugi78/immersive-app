@@ -1,5 +1,5 @@
 import type { AstroIntegration } from 'astro';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -201,6 +201,7 @@ export default function sceneConfigApi(): AstroIntegration {
         //   GET  ?project&since=n     → { job, events (depuis n), sources, outputs }
         //   POST ?project&action=start  corps : TilerOptions
         //   POST ?project&action=cancel
+        //   POST ?project&action=upload&name=x.glb  corps : le GLB → models/src/ (tel quel)
         //   POST ?project&action=use    corps : { output, object? } → manifeste de l'objet tuilé
         type TilerJob = { slug: string; events: unknown[]; running: boolean; started: number; kill: () => void };
         // État gardé sur l'objet global : un redémarrage du serveur de dev (modification d'une
@@ -220,12 +221,18 @@ export default function sceneConfigApi(): AstroIntegration {
             if (req.method === 'GET') {
               const since = Number(url.searchParams.get('since') ?? 0) || 0;
               const files = await readdir(models).catch(() => [] as string[]);
-              const sources: { file: string; mb: number }[] = [];
+              // Sources : d'abord les GLB d'origine (models/src/, jamais réoptimisés), puis
+              // les modèles du projet (models/, déjà optimisés à l'import).
+              const sources: { file: string; mb: number; raw: boolean }[] = [];
+              for (const f of await readdir(join(models, 'src')).catch(() => [] as string[])) {
+                const st = await stat(join(models, 'src', f));
+                if (st.isFile() && f.endsWith('.glb')) sources.push({ file: `src/${f}`, mb: Math.round(st.size / 1e5) / 10, raw: true });
+              }
               const outputs: { name: string; summary: unknown; date: number; tiles: number }[] = [];
               for (const f of files) {
                 const full = join(models, f);
                 const st = await stat(full);
-                if (st.isFile() && f.endsWith('.glb')) sources.push({ file: f, mb: Math.round(st.size / 1e5) / 10 });
+                if (st.isFile() && f.endsWith('.glb')) sources.push({ file: f, mb: Math.round(st.size / 1e5) / 10, raw: false });
                 if (st.isDirectory()) {
                   const m = await readFile(join(full, 'manifest.json'), 'utf8').then(JSON.parse, () => null);
                   if (m) outputs.push({ name: f, summary: m.summary ?? null, date: (await stat(join(full, 'manifest.json'))).mtimeMs, tiles: m.tiles?.length ?? 0 });
@@ -237,6 +244,37 @@ export default function sceneConfigApi(): AstroIntegration {
               return send(200, { job, events: job ? store.__pvTilerJob!.events.slice(since) : [], sources, outputs, tiled });
             }
             if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            if (url.searchParams.get('action') === 'upload') {
+              // Scan envoyé tel quel dans models/src/ (hors Git) : ni optimisation, ni objet ajouté
+              // à la scène. Le tuilage le lit ensuite sans perte.
+              const raw = (url.searchParams.get('name') ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+              const base = raw.replace(/\.glb$/i, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+              if (!base || !/\.glb$/i.test(raw)) throw new Error('Fichier .glb attendu');
+              const { createWriteStream } = await import('node:fs');
+              const { pipeline } = await import('node:stream/promises');
+              const { Transform } = await import('node:stream');
+              await mkdir(join(models, 'src'), { recursive: true });
+              const dest = join(models, 'src', `${base}.glb`);
+              let size = 0;
+              const limit = new Transform({
+                transform(chunk: Buffer, _enc, cb) {
+                  size += chunk.length;
+                  cb(size > MODEL_MAX ? new Error('Fichier trop lourd (1 Go max)') : null, chunk);
+                },
+              });
+              // Fichier temporaire puis renommage : une source existante n'est remplacée qu'une fois l'envoi complet.
+              const tmp = `${dest}.part`;
+              try {
+                await pipeline(req, limit, createWriteStream(tmp));
+                const { rename } = await import('node:fs/promises');
+                await rename(tmp, dest);
+              } catch (err) {
+                await rm(tmp, { force: true });
+                throw err;
+              }
+              logger.info(`tuilage ${slug} : source reçue src/${base}.glb (${Math.round(size / 1e6)} Mo)`);
+              return send(200, { ok: true, file: `src/${base}.glb` });
+            }
             let raw = '';
             for await (const chunk of req) raw += chunk;
             const body = raw ? JSON.parse(raw) : {};

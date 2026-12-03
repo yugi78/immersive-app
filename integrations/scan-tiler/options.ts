@@ -7,7 +7,7 @@ import { DEFAULT_NORMAL_ANGLE, type NormalMode } from '../normals.ts';
 export type TileTextureMode = 'jpeg' | 'webp' | 'etc1s' | 'uastc';
 
 export interface TilerOptions {
-  /** GLB source du scan, relatif à public/projects/<projet>/models/. */
+  /** GLB source du scan, relatif à public/projects/<projet>/models/ (src/… : fichier d'origine, non optimisé). */
   source: string;
   /** Dossier de sortie, relatif à public/projects/<projet>/models/. */
   output: string;
@@ -33,7 +33,7 @@ export interface TilerOptions {
   /** Compression meshopt de la géométrie. */
   meshopt: boolean;
   /** Normales (éclairage), calculées sur le scan entier avant découpe : pas de couture entre tuiles. */
-  normals: Exclude<NormalMode, 'keep'>;
+  normals: NormalMode;
   /** Mode « angle » : seuil (degrés) au-delà duquel une arête reste vive. */
   normalAngle: number;
   /** Calculs en parallèle (0 = tous les cœurs). */

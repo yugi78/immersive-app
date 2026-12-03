@@ -20,7 +20,7 @@ const d = workerData as Data;
 const s = await readSource(d.file, d.options.downscale);
 const tiles = kdSplit(s, d.options.tiles, d.options.margin);
 // Normales du scan entier (calcul identique dans chaque fil) : continues d'une tuile à l'autre.
-const normals = d.options.normals === 'smooth' || d.options.normals === 'angle' ? sourceNormals(s, d.options.normals, d.options.normalAngle) : null;
+const normals = d.options.normals === 'strip' ? null : sourceNormals(s, d.options.normals, d.options.normalAngle);
 const atlases: Atlas[] = d.atlases.map((a) => ({ width: a.width, height: a.height, data: new Uint8Array(a.buffer) }));
 
 parentPort!.on('message', async (index: number | null) => {

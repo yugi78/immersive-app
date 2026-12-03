@@ -8,6 +8,8 @@
  */
 import { NodeIO, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dequantize } from '@gltf-transform/functions';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { cornerNormals } from '../normals.ts';
 
 export interface SourcePrimitive {
@@ -44,8 +46,12 @@ export interface Source {
 }
 
 export async function readSource(file: string, downscale = 2): Promise<Source> {
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+  // Une source déjà optimisée (meshopt, positions quantifiées) est décodée et ramenée en
+  // flottants : le tuilage lit les tableaux bruts. Une source d'origine (models/src/) l'est déjà.
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
   const doc = await io.read(file);
+  await doc.transform(dequantize());
   const prims: SourcePrimitive[] = [];
   const node = doc.getRoot().listNodes().find((n) => n.getMesh());
   const matrix = node ? Array.from(node.getWorldMatrix()) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -221,7 +227,8 @@ export function kdSplit(s: Source, tiles: number, pad: number): Uint32Array[] {
  * Normales de tous les coins du scan ([t*9 + j*3 + axe]), calculées sur le scan ENTIER :
  * chaque tuile reprend les siennes, identiques de part et d'autre d'un bord de tuile.
  */
-export function sourceNormals(s: Source, mode: 'smooth' | 'angle', angle: number): Float32Array {
+export function sourceNormals(s: Source, mode: 'smooth' | 'angle' | 'keep', angle: number): Float32Array {
+  if (mode === 'keep') return fileNormals(s);
   const arrays = s.primitives.map((p) => ({ idx: p.prim.getIndices()!.getArray()!, pos: p.prim.getAttribute('POSITION')!.getArray()! }));
   return cornerNormals(
     s.n * 3,
@@ -236,4 +243,24 @@ export function sourceNormals(s: Source, mode: 'smooth' | 'angle', angle: number
     mode,
     angle,
   );
+}
+
+/** Normales du fichier source (export Blender, « shade smooth »…), coin par coin. */
+function fileNormals(s: Source): Float32Array {
+  const out = new Float32Array(s.n * 9);
+  const arrays = s.primitives.map((p) => {
+    const normal = p.prim.getAttribute('NORMAL');
+    if (!normal) throw new Error('Le scan source n’a pas de normales : choisissez « Calculées »');
+    return { idx: p.prim.getIndices()!.getArray()!, nor: normal.getArray()! };
+  });
+  for (let t = 0; t < s.n; t++) {
+    const { idx, nor } = arrays[s.primOf[t]];
+    for (let j = 0; j < 3; j++) {
+      const v = idx[s.localOf[t] * 3 + j];
+      const x = nor[v * 3], y = nor[v * 3 + 1], z = nor[v * 3 + 2];
+      const l = Math.hypot(x, y, z) || 1;
+      out.set([x / l, y / l, z / l], t * 9 + j * 3);
+    }
+  }
+  return out;
 }

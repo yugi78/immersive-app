@@ -39,7 +39,7 @@ interface Output {
 interface Status {
   job: { running: boolean; started: number; count: number } | null;
   events: TilerEvent[];
-  sources: { file: string; mb: number }[];
+  sources: { file: string; mb: number; raw: boolean }[];
   outputs: Output[];
   tiled: { id: string; name: string; manifest?: string }[];
 }
@@ -118,6 +118,35 @@ export function ScanTiler({ dirty }: { dirty: boolean }) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
+  // Envoi d'un scan dans models/src/, tel quel (aucune optimisation, aucun objet ajouté à la
+  // scène) : XMLHttpRequest pour suivre la progression d'un fichier de plusieurs centaines de Mo.
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<number | null>(null);
+  function send(file: File) {
+    setError('');
+    setUpload(0);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API}?project=${encodeURIComponent(slug)}&action=upload&name=${encodeURIComponent(file.name)}`);
+    xhr.upload.onprogress = (e) => e.lengthComputable && setUpload(e.loaded / e.total);
+    xhr.onload = () => {
+      setUpload(null);
+      let out: { file?: string; error?: string } = {};
+      try {
+        out = JSON.parse(xhr.responseText);
+      } catch {
+        out = { error: 'Réponse invalide (serveur de dev à relancer ?)' };
+      }
+      if (xhr.status !== 200 || !out.file) return setError(out.error ?? `HTTP ${xhr.status}`);
+      set({ source: out.file });
+      poll().catch(() => {});
+    };
+    xhr.onerror = () => {
+      setUpload(null);
+      setError('Envoi interrompu');
+    };
+    xhr.send(file);
+  }
+
   async function use(output: string) {
     setError('');
     try {
@@ -199,16 +228,46 @@ export function ScanTiler({ dirty }: { dirty: boolean }) {
             <b>Source et sortie</b>
           </div>
           <label className="bo-cut__row">
-            <span>Scan source (models/)</span>
+            <span>Scan source</span>
             <select className="bo-input" value={o.source} onChange={(e) => set({ source: e.currentTarget.value })}>
               {!sources.some((s) => s.file === o.source) && <option value={o.source}>{o.source}</option>}
-              {sources.map((s) => (
-                <option key={s.file} value={s.file}>
-                  {s.file} · {s.mb} Mo
-                </option>
-              ))}
+              {[true, false].map((raw) =>
+                sources.some((s) => s.raw === raw) ? (
+                  <optgroup key={String(raw)} label={raw ? 'Fichiers d’origine (models/src, non optimisés)' : 'Modèles du projet (models/, déjà optimisés)'}>
+                    {sources
+                      .filter((s) => s.raw === raw)
+                      .map((s) => (
+                        <option key={s.file} value={s.file}>
+                          {s.file.replace(/^src\//, '')} · {s.mb} Mo
+                        </option>
+                      ))}
+                  </optgroup>
+                ) : null,
+              )}
             </select>
           </label>
+          <div className="bo-cut__row">
+            <span>Ou envoyer un scan (.glb, gardé tel quel dans models/src, hors Git)</span>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".glb"
+              hidden
+              onChange={(e) => {
+                const f = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (f) send(f);
+              }}
+            />
+            <Button disabled={upload !== null || running} onClick={() => fileInput.current?.click()}>
+              {upload === null ? 'Choisir un .glb' : `Envoi… ${Math.round(upload * 100)} %`}
+            </Button>
+          </div>
+          {!sources.find((s) => s.file === o.source)?.raw && (
+            <small className="bo-scn__hint">
+              Ce fichier a déjà été optimisé à l’import (géométrie quantifiée, textures recompressées) : le tuilage le recompresse une seconde fois. Préférez le fichier d’origine.
+            </small>
+          )}
           <label className="bo-cut__row">
             <span>Dossier de sortie (vidé puis rempli)</span>
             <input className="bo-input" value={o.output} onChange={(e) => set({ output: e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} />
@@ -316,14 +375,17 @@ export function ScanTiler({ dirty }: { dirty: boolean }) {
           <label className="bo-field">
             <span className="bo-field__label">Normales (éclairage)</span>
             <select className="bo-input" value={o.normals} onChange={(e) => set({ normals: e.currentTarget.value as TilerOptions['normals'] })}>
-              {NORMAL_MODES.filter((m) => m.id !== 'keep').map((m) => (
+              {NORMAL_MODES.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
               ))}
             </select>
           </label>
-          <small className="bo-scn__hint">{NORMAL_MODES.find((m) => m.id === o.normals)?.hint} Calculées sur le scan entier : pas de couture entre les tuiles.</small>
+          <small className="bo-scn__hint">
+            {NORMAL_MODES.find((m) => m.id === o.normals)?.hint}
+            {o.normals === 'smooth' || o.normals === 'angle' ? ' Calculées sur le scan entier : pas de couture entre les tuiles.' : ''}
+          </small>
           {o.normals === 'angle' && (
             <label className="bo-field">
               <span className="bo-field__label">

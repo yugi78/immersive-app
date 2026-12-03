@@ -10,7 +10,7 @@
  */
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import sharp from 'sharp';
 import { findKtx } from '../model-optimizer.ts';
@@ -31,6 +31,8 @@ async function main() {
   if (!SAFE_OUTPUT.test(o.output) || PROTECTED.has(o.output)) throw new Error(`Dossier de sortie refusé : « ${o.output} »`);
   if (!o.levels.length || o.levels.some((l) => l > o.width || o.width % l)) throw new Error('Chaque niveau doit diviser la largeur des tuiles');
   const file = resolve(modelsDir, o.source);
+  // Source : un GLB du dossier models/ du projet (ou de models/src/), rien au-dehors.
+  if (!file.startsWith(resolve(modelsDir) + sep) || !/\.glb$/i.test(file)) throw new Error(`Source refusée : « ${o.source} »`);
   const outDir = resolve(modelsDir, o.output);
   const previewDir = join(outDir, '_apercu');
   const t0 = performance.now();
