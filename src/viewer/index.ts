@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
+import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -123,6 +123,8 @@ export interface Viewer {
     setTransform(id: string, t: ObjectTransform): void;
     /** Réglage colorimétrique propre à l'objet, à chaud. */
     setColor(id: string, color: ObjectColor | undefined): void;
+    /** Présence de l'objet dans la carte (plan, vues), à chaud ; la mini-carte suit au rechargement. */
+    setMap(id: string, flags: MapFlags | undefined): void;
     /** L'objet est-il visé par le pointage (focus, points d'intérêt…), à chaud. */
     setPick(id: string, on: boolean): void;
   };
@@ -957,6 +959,17 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         const r = objectRoots.get(id);
         // Ensemble tuilé : placé par sa propre matrice (pas de déplacement depuis l'outliner).
         if (r && !(tiled && id === tiled.id)) applyTransform(r, t);
+      },
+      setMap(id, flags) {
+        const r = objectRoots.get(id);
+        if (!r) return;
+        // Calques de la carte (plan, vues) : pris en compte dès le prochain rendu de la carte.
+        r.traverse((x) => {
+          if (flags?.plan) x.layers.enable(LAYER_PLAN);
+          else x.layers.disable(LAYER_PLAN);
+          if (flags?.views) x.layers.enable(LAYER_WALLS);
+          else x.layers.disable(LAYER_WALLS);
+        });
       },
       setColor(id, color) {
         objectGrade.set(id, color);

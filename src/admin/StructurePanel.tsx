@@ -388,10 +388,20 @@ export function StructurePanel() {
                     const map = { ...selected.map, [k]: v || undefined };
                     const clean = Object.fromEntries(Object.entries(map).filter(([, x]) => x));
                     patchObject(selected.id, { map: Object.keys(clean).length ? clean : undefined });
+                    viewer?.objects.setMap(selected.id, clean);
                   }}
                 />
               ))}
+              <span className="bo-field__hint">Plan et vues : visibles tout de suite dans la carte. Mini-carte : redessinée après l’enregistrement.</span>
             </div>
+            {dirty && (
+              <div className="bo-insp__save">
+                <span>Modifications de la structure non enregistrées : elles seront perdues au rechargement.</span>
+                <Button variant="primary" icon={<Icon.upload size={15} />} disabled={status?.kind === 'busy'} onClick={save}>
+                  Enregistrer la structure
+                </Button>
+              </div>
+            )}
           </div>
         </Inspect>
       )}
