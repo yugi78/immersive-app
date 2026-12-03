@@ -6,7 +6,7 @@ import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneC
 import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
 import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
-import { checkbox, colorField, slider } from './fields';
+import { checkbox, colorField, slider, Slider } from './fields';
 import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
 import { imageField, WorkSummary } from './workFields';
@@ -78,6 +78,8 @@ type SceneProps = {
   scanContrast: number;
   scanShadows: number;
   scanHighlights: number;
+  /** Champ de vision vertical des caméras en perspective (degrés). */
+  lensFov: number;
   dofEnabled: boolean;
   dofAutoFocus: boolean;
   dofFocusDistance: number;
@@ -155,6 +157,7 @@ const SCENE_KEYS = [
   'scanContrast',
   'scanShadows',
   'scanHighlights',
+  'lensFov',
   'dofEnabled',
   'dofAutoFocus',
   'dofFocusDistance',
@@ -316,6 +319,7 @@ function ViewerPreview(props: SceneProps) {
     v.setClay(clayPatch(p));
     v.setScanGrade(scanGradePatch(p));
     v.setDof(dofPatch(p));
+    if (p.lensFov) v.setLens(p.lensFov);
     const tour = tourFromProps(p);
     v.setTour(tour);
     v.setUi(uiFromProps(p));
@@ -360,6 +364,28 @@ function ViewerPreview(props: SceneProps) {
   return <div ref={el} className="pantheon-viewer bo-viewer" />;
 }
 
+/**
+ * Focale des caméras en perspective (expérience, visite, parcours, vue de contrôle),
+ * en mm équivalent plein format (capteur 24 mm de haut) ; enregistrée en degrés de
+ * champ vertical. La carte, en projection orthogonale, n'est pas concernée.
+ */
+const SENSOR_H = 24;
+const mmOf = (fov: number) => SENSOR_H / 2 / Math.tan(((fov || 40) * Math.PI) / 360);
+const fovOf = (mm: number) => (2 * Math.atan(SENSOR_H / 2 / mm) * 180) / Math.PI;
+const lensField: CustomField<number> = {
+  type: 'custom',
+  label: 'Focale',
+  render: ({ value, onChange, readOnly }) => (
+    <div className="bo-field">
+      <Slider label="Focale (équivalent plein format)" min={12} max={135} step={1} unit="mm" value={Math.round(mmOf(value))} readOnly={readOnly} onChange={(mm) => onChange(Math.round(fovOf(mm) * 100) / 100)} />
+      <span className="bo-field__hint">
+        Champ de vision vertical : {Math.round((value || 40) * 10) / 10}° · court = grand angle, long = téléobjectif. S’applique à toutes les caméras sauf la
+        carte (vue orthogonale). Les cadrages déjà posés gardent leur position : vérifiez-les après un grand changement.
+      </span>
+    </div>
+  ),
+};
+
 /** Bouton d'aperçu de l'écran de démarrage (aucune valeur enregistrée). */
 const startPreviewField: CustomField<null> = {
   type: 'custom',
@@ -403,6 +429,7 @@ const config: Config<{}, Record<string, unknown>> = {
       scanContrast: slider('Scan — contraste', 0.5, 2, 0.01, null),
       scanShadows: slider('Scan — ombres (déboucher / assombrir)', -1, 1, 0.01, null),
       scanHighlights: slider('Scan — hautes lumières', -1, 1, 0.01, null),
+      lensFov: lensField,
       dofEnabled: checkbox('Flou de profondeur — activé'),
       dofAutoFocus: checkbox('Flou — mise au point auto sur le Panthéon'),
       dofFocusDistance: slider('Flou — distance de mise au point (si auto décoché)', 5, 1500, 5),
@@ -504,6 +531,9 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.scanShadows}
             {fields.scanHighlights}
           </FieldGroup>
+          <FieldGroup label="Caméra (focale)">
+            {fields.lensFov}
+          </FieldGroup>
           <FieldGroup label="Flou de profondeur de champ">
             {fields.dofEnabled}
             {fields.dofAutoFocus}
@@ -554,6 +584,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       scanContrast: scanGrade.contrast,
       scanShadows: scanGrade.shadows,
       scanHighlights: scanGrade.highlights,
+      lensFov: cfg.camera.fov,
       dofEnabled: dof.enabled,
       dofAutoFocus: dof.autoFocus,
       dofFocusDistance: dof.focusDistance,
@@ -619,6 +650,7 @@ export default function SceneEditor({ project }: { project: string }) {
           clay: clayPatch(p),
           scanGrade: scanGradePatch(p),
           dof: dofPatch(p),
+          lens: { fov: p.lensFov },
           tour: tourFromProps(p),
           ui: uiFromProps(p),
           scenario: p.scenario,

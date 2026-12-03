@@ -20,7 +20,10 @@ function merge(scene: Json, content: Json | undefined) {
   const name = (scene.project as { title?: string; name?: string } | undefined) ?? {};
   // Écran de démarrage : désactivé par défaut, titre du projet.
   const start = { enabled: false, title: name.title ?? name.name ?? '', description: '', image: '', button: 'Entrer', ...(all.start as object | undefined) };
-  return { ...all, scenario: normalizeScenario(all), start, cutaway: normalizeCutaway(all.cutaway as Parameters<typeof normalizeCutaway>[0]), design: normalizeDesign(all.design as Parameters<typeof normalizeDesign>[0]) } as unknown as SceneConfig;
+  // Focale réglée dans le contenu (Rendu › Caméra) : remplace celle de la structure.
+  const lens = rest.lens as { fov?: number } | undefined;
+  const camera = { ...(scene.camera as object), ...(typeof lens?.fov === 'number' ? { fov: lens.fov } : {}) };
+  return { ...all, camera, scenario: normalizeScenario(all), start, cutaway: normalizeCutaway(all.cutaway as Parameters<typeof normalizeCutaway>[0]), design: normalizeDesign(all.design as Parameters<typeof normalizeDesign>[0]) } as unknown as SceneConfig;
 }
 
 /** Configuration complète de chaque projet (structure + contenu), par identifiant (slug). */

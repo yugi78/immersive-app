@@ -14,6 +14,8 @@ const NUMBER_KEYS = {
   scanGrade: ['saturation', 'contrast', 'shadows', 'highlights'],
   dof: ['focusDistance', 'focusRange', 'aperture', 'maxBlur'],
   tour: ['cutFadeStart', 'resumeDelayMs', 'cubeResumeMs', 'loopSpeed', 'hotspotIntervalMs'],
+  /** Objectif des caméras en perspective (onglet Rendu) : champ de vision vertical, en degrés. */
+  lens: ['fov'],
 } as const;
 
 /** Cases à cocher, par section. */
@@ -583,6 +585,9 @@ const RULES: [Record<string, readonly string[]>, Check][] = [
 ];
 
 /** Ne garde que les clés autorisées, avec des valeurs valides. */
+/** Sections ajoutées après coup : créées à la première publication si content.json ne les a pas. */
+export const OPTIONAL_SECTIONS: readonly string[] = ['lens'];
+
 export function sanitize(body: unknown): Patch {
   if (!body || typeof body !== 'object') throw new Error('Corps JSON attendu');
   const src = body as Patch;

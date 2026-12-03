@@ -64,6 +64,8 @@ export interface Viewer {
   setScanGrade(patch: Partial<ScanGradeSettings>): void;
   /** Modifie le flou de profondeur de champ à chaud (dont l'activation). */
   setDof(patch: Partial<DofSettings>): void;
+  /** Champ de vision vertical (degrés) des caméras en perspective, à chaud. */
+  setLens(fov: number): void;
   /** Remplace le design de l'interface à chaud (back-office). */
   setDesign(design: DesignConfig): void;
   /** Remplace les réglages de l'écran de démarrage à chaud (back-office). */
@@ -537,6 +539,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let dofAmount = 1;
   const dof = createDof(renderer, cfg.dof, isMobile() ? 16 : 32);
 
+  /** Champ de vision vertical de référence (Rendu › Caméra), modifiable à chaud. */
+  let baseFov = cfg.camera.fov;
   function resize() {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -544,8 +548,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // En portrait, on conserve le champ horizontal de `fov` pour garder le Panthéon cadré.
     camera.fov =
       camera.aspect < 1
-        ? MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(cfg.camera.fov) / 2) / camera.aspect))
-        : cfg.camera.fov;
+        ? MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(baseFov) / 2) / camera.aspect))
+        : baseFov;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   }
@@ -804,6 +808,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     setMist(patch) {
       mist.set(patch);
       background.set(mist.settings.color);
+    },
+    setLens(fov) {
+      // Caméras en perspective seulement (la carte, orthographique, n'a pas de focale).
+      const next = MathUtils.clamp(Number(fov) || baseFov, 5, 120);
+      if (next === baseFov) return;
+      baseFov = next;
+      resize();
     },
     setDof(patch) {
       dof.set(patch);
