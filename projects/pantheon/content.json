@@ -1013,6 +1013,247 @@
               "t": 0.865
             }
           ]
+        },
+        {
+          "id": "z-hczomz",
+          "name": "La coupole intermédiaire",
+          "image": "/projects/pantheon/media/zone-z-hczomz-mx6w7zm0.webp",
+          "shots": [
+            {
+              "id": "p-swgb47",
+              "name": "Plan 1",
+              "points": [
+                {
+                  "position": [
+                    16.51,
+                    101.84,
+                    119.78
+                  ],
+                  "target": [
+                    16.84,
+                    121.77,
+                    118.1
+                  ]
+                },
+                {
+                  "position": [
+                    14.12,
+                    108.75,
+                    120.63
+                  ],
+                  "target": [
+                    15.94,
+                    128.5,
+                    118.07
+                  ]
+                },
+                {
+                  "position": [
+                    13.19,
+                    112.86,
+                    117.87
+                  ],
+                  "target": [
+                    16.39,
+                    132.58,
+                    116.98
+                  ]
+                },
+                {
+                  "position": [
+                    13.68,
+                    114.25,
+                    116.94
+                  ],
+                  "target": [
+                    18.62,
+                    133.49,
+                    119.32
+                  ]
+                },
+                {
+                  "position": [
+                    13.31,
+                    116.87,
+                    113.71
+                  ],
+                  "target": [
+                    18.46,
+                    133.32,
+                    123.84
+                  ]
+                },
+                {
+                  "position": [
+                    13.31,
+                    119.59,
+                    113.71
+                  ],
+                  "target": [
+                    16.84,
+                    134,
+                    127.13
+                  ]
+                },
+                {
+                  "position": [
+                    13.72,
+                    121.39,
+                    115.29
+                  ],
+                  "target": [
+                    16.83,
+                    135.54,
+                    129.07
+                  ]
+                },
+                {
+                  "position": [
+                    14.55,
+                    119.62,
+                    113.04
+                  ],
+                  "target": [
+                    14.88,
+                    133.52,
+                    127.42
+                  ]
+                },
+                {
+                  "position": [
+                    17.49,
+                    115.04,
+                    112.32
+                  ],
+                  "target": [
+                    14.1,
+                    130.64,
+                    124.38
+                  ]
+                },
+                {
+                  "position": [
+                    19.83,
+                    112.54,
+                    112.62
+                  ],
+                  "target": [
+                    13.54,
+                    129,
+                    122.09
+                  ]
+                },
+                {
+                  "position": [
+                    20.12,
+                    115.99,
+                    115.23
+                  ],
+                  "target": [
+                    12.28,
+                    132.91,
+                    122.47
+                  ]
+                },
+                {
+                  "position": [
+                    20.18,
+                    119.24,
+                    117.42
+                  ],
+                  "target": [
+                    9.46,
+                    135.73,
+                    121.06
+                  ]
+                },
+                {
+                  "position": [
+                    21.49,
+                    114.65,
+                    118.93
+                  ],
+                  "target": [
+                    11.09,
+                    131.73,
+                    119.37
+                  ]
+                },
+                {
+                  "position": [
+                    20.7,
+                    111.6,
+                    122.37
+                  ],
+                  "target": [
+                    12.83,
+                    129.12,
+                    116.82
+                  ]
+                },
+                {
+                  "position": [
+                    17.84,
+                    113.06,
+                    123.48
+                  ],
+                  "target": [
+                    13.12,
+                    131.23,
+                    116.59
+                  ]
+                },
+                {
+                  "position": [
+                    15.41,
+                    115.95,
+                    123.1
+                  ],
+                  "target": [
+                    13.59,
+                    134.62,
+                    116.15
+                  ]
+                },
+                {
+                  "position": [
+                    12.87,
+                    112.8,
+                    124.87
+                  ],
+                  "target": [
+                    15.49,
+                    130.33,
+                    115.6
+                  ]
+                },
+                {
+                  "position": [
+                    11.22,
+                    117.17,
+                    120.71
+                  ],
+                  "target": [
+                    17.85,
+                    135,
+                    114.55
+                  ]
+                }
+              ],
+              "durationMs": 76400,
+              "ease": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "enter": "cut",
+              "closed": false,
+              "cut": [],
+              "ownCut": false
+            }
+          ],
+          "markers": []
         }
       ],
       "repeat": true,
@@ -1233,6 +1474,7 @@
     "works": [
       {
         "id": "w-exemple1",
+        "externalId": "PAN-001",
         "title": "La Gloire",
         "author": "François Gérard",
         "thumbnail": "/projects/pantheon/media/oeuvre-1-mwtlfye0.webp",
@@ -1312,11 +1554,11 @@
               "html": "<p>Au cœur de la composition, la Gloire, couronnée de rayons, est étreinte par Napoléon Ier. Autour d'eux, d'autres figures allégoriques accompagnent la scène ; les mots-clés de l'étude préparatoire du Louvre évoquent la Victoire, la Religion, la Vérité et l'Armée.</p><p>Ce retour de l'Empereur est un geste politique. Gros avait dû renoncer à le représenter dans la coupole après 1814 ; c'est sous la monarchie de Juillet, après 1830, que Gérard peut le réintroduire dans le décor.</p>"
             }
           ]
-        },
-        "externalId": "PAN-001"
+        }
       },
       {
         "id": "w-exemple2",
+        "externalId": "PAN-002",
         "title": "La Patrie",
         "author": "François Gérard",
         "thumbnail": "/projects/pantheon/media/oeuvre-2-mwtlfb3a.webp",
@@ -1401,11 +1643,11 @@
               "html": "<p>Debout au centre, casquée et armée, la Patrie domine la scène. Des citoyens en armes se rassemblent autour d'elle, tandis qu'en haut à droite une figure ailée vêtue de rouge s'avance vers elle.</p><p>L'allégorie célèbre le dévouement des citoyens envers la nation, un thème en écho à la devise du fronton : « Aux grands hommes, la patrie reconnaissante ».</p>"
             }
           ]
-        },
-        "externalId": "PAN-002"
+        }
       },
       {
         "id": "w-dzhw0gg0n",
+        "externalId": "PAN-003",
         "title": "La Justice",
         "author": "François Gérard",
         "thumbnail": "/projects/pantheon/media/oeuvre-3-mwtlesbv.webp",
@@ -1485,11 +1727,11 @@
               "html": "<p>La Justice, drapée à l'antique, se tient au centre, glaive en main. Derrière elle, Gérard a représenté le Panthéon lui-même.</p><p>Dans le registre inférieur, les vices sont renversés. Une étude du Louvre en donne les noms, inscrits par l'artiste le long du cadre : la Violence, la Fourberie, la Vanité, la Calomnie et l'Envie. Une étude du Petit Palais, vers 1830, porte le titre « la Loi ».</p>"
             }
           ]
-        },
-        "externalId": "PAN-003"
+        }
       },
       {
         "id": "w-r7bhpgb20",
+        "externalId": "PAN-004",
         "title": "La Mort",
         "author": "François Gérard",
         "thumbnail": "/projects/pantheon/media/oeuvre-4-mwxqpwpc.webp",
@@ -1565,11 +1807,11 @@
         ],
         "content": {
           "blocks": []
-        },
-        "externalId": "PAN-004"
+        }
       },
       {
         "id": "w-9timywkx1",
+        "externalId": "PAN-005",
         "title": "Mosaïque de l'abside",
         "author": "Ernest Hébert",
         "thumbnail": "/projects/pantheon/media/oeuvre-4-mwxq61tc.webp",
@@ -1696,11 +1938,11 @@
               "html": "ANGELUM GALLIÆ CUSTODEM CHRISTUS PATRIÆ FATA DOCET&nbsp; &nbsp;<div><br></div><div>« Le Christ enseigne à l'ange gardien de la France les destins de la patrie. »</div>"
             }
           ]
-        },
-        "externalId": "PAN-005"
+        }
       },
       {
         "id": "w-4ff0a3mke",
+        "externalId": "PAN-006",
         "title": "La Gloire pénètre dans le temple",
         "author": "Hector d'Espouy",
         "thumbnail": "/projects/pantheon/media/oeuvre-6-mx3spdw0.webp",
@@ -1799,11 +2041,11 @@
               "html": "Peinte par l'architecte et peintre français <u><i>Hector d'Espouy</i></u>, elle s'inscrit dans le vaste programme décoratif entrepris sous la Troisième République pour magnifier l'histoire et les valeurs républicaines du monument."
             }
           ]
-        },
-        "externalId": "PAN-006"
+        }
       },
       {
         "id": "w-ixgb9lfh1",
+        "externalId": "PAN-007",
         "title": "La Vie de Saint Louis",
         "author": "Alexandre Cabanel",
         "thumbnail": "/projects/pantheon/media/oeuvre-7-mx4mtptl.webp",
@@ -1880,11 +2122,11 @@
               "html": "Cette frise de Cabanel, au Panthéon de Paris, représente un cortège qui s'étire sur quatre panneaux, devant un fond d'or à motifs géométriques et sous une bordure végétale ornée du monogramme « SL » (Saint Louis) et le « SG » (Sainte Geneviève). La scène correspond très probablement à la translation de la Couronne d'épines (1239-1241), que Louis IX fit transporter jusqu'à Paris avant de construire la Sainte-Chapelle pour l'abriter."
             }
           ]
-        },
-        "externalId": "PAN-007"
+        }
       },
       {
         "id": "w-aquspqjbl",
+        "externalId": "PAN-008",
         "title": "Procession des saints martyrs",
         "author": "Delaunay, Jules Élie (1828-1891)",
         "thumbnail": "/projects/pantheon/media/oeuvre-8-mx4p452i.webp",
@@ -1956,11 +2198,11 @@
               "html": "Un cortège de saints et saintes martyrs de la Gaule défile sur fond d'or, des reines et vierges du premier panneau aux évêques et soldats du deuxième, jusqu'aux martyrs du dernier panneau, qui avancent sur les nuées. Une œuvre inachevée, encadrée du monogramme de Sainte Geneviève."
             }
           ]
-        },
-        "externalId": "PAN-008"
+        }
       },
       {
         "id": "w-josagjamt",
+        "externalId": "PAN-009",
         "title": "Procession des saints de l'ancienne France",
         "author": "Puvis de Chavannes, Pierre (1824-1898)",
         "thumbnail": "/projects/pantheon/media/oeuvre-9-mx4riecl.webp",
@@ -2036,11 +2278,11 @@
               "html": "Bibliographie :<div><a href=\"https://www.universalis.fr/encyclopedie/les-peintures-decoratives-de-pierre-puvis-de-chavannes-reperes-chronologiques/\" target=\"_blank\" rel=\"noopener\">https://www.universalis.fr/encyclopedie/les-peintures-decoratives-de-pierre-puvis-de-chavannes-reperes-chronologiques/</a><br></div>"
             }
           ]
-        },
-        "externalId": "PAN-009"
+        }
       },
       {
         "id": "w-k5l2gipj6",
+        "externalId": "PAN-010",
         "title": "Procession carolingienne",
         "author": "Lévy, Henri Léopold (1840-1904)",
         "thumbnail": "/projects/pantheon/media/oeuvre-10-mx4uh7n8.webp",
@@ -2113,11 +2355,11 @@
               "alt": "regards.monuments-nationaux.fr Cote du cliché : HLW17-0023"
             }
           ]
-        },
-        "externalId": "PAN-010"
+        }
       },
       {
         "id": "w-ubawidnw8",
+        "externalId": "PAN-011",
         "title": "La Foi entraînant Clovis...",
         "author": "Blanc, Paul-Joseph (1846-1904)",
         "thumbnail": "/projects/pantheon/media/oeuvre-11-mx4wb4j8.webp",
@@ -2189,11 +2431,11 @@
               "html": "Contexte : Réalisée pour le grand décor du Panthéon sous la Troisième République, cette frise en trois parties surmonte La Bataille de Tolbiac dans le bras sud du transept. Elle illustre la christianisation des Francs, en représentant le roi Clovis guidé par la Foi vers le baptême, accompagné de la reine Clotilde, de ses enfants, des grands saints protecteurs de la Gaule et de ses guerriers."
             }
           ]
-        },
-        "externalId": "PAN-011"
+        }
       },
       {
         "id": "w-cs7mvzum1",
+        "externalId": "PAN-012",
         "title": "Procession (Jean-Paul Laurens)",
         "author": "Jean-Paul Laurens (1838-1921)",
         "thumbnail": "/projects/pantheon/media/oeuvre-12-mx4wpq3k.webp",
@@ -2265,11 +2507,11 @@
               "html": "Contexte : Réalisée dans le cadre du programme décoratif du Panthéon sous la Troisième République, cette frise en trois panneaux surmonte La Mort de sainte Geneviève sur le mur sud du chœur. Elle représente un cortège funèbre et guerrier de l'époque mérovingienne (les funérailles ou le cortège accompagnant les restes de sainte Geneviève et des rois francs, dans un style archéologique et réaliste caractéristique de l'artiste)."
             }
           ]
-        },
-        "externalId": "PAN-012"
+        }
       },
       {
         "id": "w-pr1rie0pq",
+        "externalId": "PAN-013",
         "title": "Procession (Puvis de Chavannes)",
         "author": "Pierre Puvis de Chavannes (1824–1898)",
         "thumbnail": "/projects/pantheon/media/oeuvre-13-mx4xbls2.webp",
@@ -2341,11 +2583,11 @@
               "html": "Contexte : Réalisée dans le cadre du programme décoratif de la Troisième République pour le Panthéon, cette frise en trois panneaux surmonte Sainte Geneviève ravitaillant Paris sur le mur nord du chœur. Elle rassemble plusieurs figures saintes majeures de l'histoire chrétienne de la Gaule et de la France autour de scènes d'apostolat, de conversion et de charité."
             }
           ]
-        },
-        "externalId": "PAN-013"
+        }
       },
       {
         "id": "w-xaoy0sfkk",
+        "externalId": "PAN-014",
         "title": "La vie de Jeanne d'Arc",
         "author": "Jules-Eugène Lenepveu (1819–1898)",
         "thumbnail": "/projects/pantheon/media/oeuvre-14-mx4xqgc0.webp",
@@ -2426,8 +2668,50 @@
               "html": "Contexte : Réalisée dans le cadre du grand décor du Panthéon sous la Troisième République, cette frise en quatre panneaux couronne le cycle monumental consacré à La vie de Jeanne d'Arc. Punctuée de médaillons marqués d'un « J » et de cartouches inscrits à sa base, elle retrace en quatre épisodes clés la mission, les combats, le triomphe et l'arrestation de l'héroïne."
             }
           ]
-        },
-        "externalId": "PAN-014"
+        }
+      },
+      {
+        "id": "w-96t8vdjvf",
+        "title": "L'Apothéose de sainte Geneviève",
+        "author": "Antoine-Jean Gros",
+        "thumbnail": "/projects/pantheon/media/oeuvre-15-mx6z948x.webp",
+        "slug": "l-apotheose-de-sainte-genevieve",
+        "focus": [
+          15.21,
+          130.32,
+          118.52
+        ],
+        "cameraPoints": [
+          [
+            6.63,
+            108.39,
+            118.62
+          ],
+          [
+            10.49,
+            114.95,
+            115.37
+          ],
+          [
+            13.77,
+            118.9,
+            114.26
+          ],
+          [
+            17.75,
+            122.83,
+            115.54
+          ],
+          [
+            17.02,
+            116.05,
+            112.94
+          ]
+        ],
+        "hotspots": [],
+        "content": {
+          "blocks": []
+        }
       }
     ]
   },
@@ -2793,5 +3077,8 @@
       ],
       "strip": []
     }
+  },
+  "lens": {
+    "fov": 67.38
   }
 }

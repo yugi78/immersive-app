@@ -82,6 +82,23 @@
         "lodBias": 1,
         "downgradeDelayMs": 1000
       }
+    },
+    {
+      "id": "oculus_final",
+      "name": "oculus_final",
+      "material": "clay-coupe",
+      "map": {
+        "views": true
+      },
+      "color": {
+        "saturation": 1.58,
+        "brightness": -0.03,
+        "gamma": 0.92,
+        "shadows": -0.45,
+        "highlights": 0.14,
+        "contrast": 0.98
+      },
+      "file": "/projects/pantheon/models/oculus_final.glb"
     }
   ],
   "materials": {
