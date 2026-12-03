@@ -3,7 +3,8 @@
  * Après `astro build` : retire de dist/ ce qui ne doit pas être mis en ligne.
  *
  * - Les modèles SOURCE (non optimisés) : ils servent aux scripts d'optimisation en
- *   local ; le site ne charge que models/opt/ et le tuilage du scan utilisé par la scène
+ *   local ; le site ne charge que models/opt/, les fichiers que la scène utilise
+ *   (scene.json) et le tuilage du scan utilisé par la scène
  *   (les autres tuilages et les aperçus des UV sont retirés).
  * - Avec `--sans-admin` : l'espace client et la page de connexion, pour un hébergeur
  *   sans fonctions serveur (GitHub Pages) où ils ne pourraient pas être protégés.
@@ -36,8 +37,22 @@ try {
 }
 for (const slug of slugs) {
   const models = `projects/${slug}/models`;
+  let scene = '';
   try {
-    for (const f of readdirSync(join(dist, models))) if (f.endsWith('.glb')) rm(`${models}/${f}`);
+    scene = readFileSync(fileURLToPath(new URL(`../projects/${slug}/scene.json`, import.meta.url)), 'utf8');
+  } catch {
+    scene = '';
+  }
+  // Fichiers 3D utilisés par la scène (« file » des objets) : toujours publiés, même posés
+  // à la racine de models/ (c'est là que l'import du back-office écrit la version optimisée).
+  const used = new Set();
+  try {
+    for (const o of JSON.parse(scene).objects ?? []) if (typeof o.file === 'string') used.add(o.file.replace(/^\/+/, ''));
+  } catch {
+    // scene.json illisible : seuls les modèles optimisés (opt/) restent.
+  }
+  try {
+    for (const f of readdirSync(join(dist, models))) if (f.endsWith('.glb') && !used.has(`${models}/${f}`)) rm(`${models}/${f}`);
   } catch {
     continue;
   }
@@ -47,12 +62,6 @@ for (const slug of slugs) {
   rm(`${models}/src`);
   // Tuilages du scan (dossiers avec manifest.json) : seul celui que la scène utilise est
   // publié, sans ses aperçus des UV.
-  let scene = '';
-  try {
-    scene = readFileSync(fileURLToPath(new URL(`../projects/${slug}/scene.json`, import.meta.url)), 'utf8');
-  } catch {
-    scene = '';
-  }
   for (const d of readdirSync(join(dist, models))) {
     try {
       statSync(join(dist, models, d, 'manifest.json'));
