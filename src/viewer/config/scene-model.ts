@@ -61,9 +61,28 @@ interface ObjectBase {
   /** Objet de référence : sa boîte englobante donne le centre, le sol et le focus. */
   reference?: boolean;
   map?: MapFlags;
-  /** Le pointage du back-office (« Pointer sur le scan ») vise cet objet. */
+  /** Le pointage du back-office (focus, points d'intérêt, points caméra) vise cet objet. */
   pick?: boolean;
+  /** Réglage colorimétrique propre à l'objet, après celui de son matériau. Absent : neutre. */
+  color?: ObjectColor;
 }
+
+/** Réglage colorimétrique d'un objet (toutes les valeurs facultatives). */
+export interface ObjectColor {
+  /** Rotation de teinte, en degrés (−180 à 180). */
+  hue?: number;
+  saturation?: number;
+  contrast?: number;
+  /** Décalage de luminosité (−0.5 à 0.5). */
+  brightness?: number;
+  gamma?: number;
+  /** Déboucher (+) ou assombrir (−) les tons sombres (−1 à 1). */
+  shadows?: number;
+  /** Éclaircir (+) ou baisser (−) les tons clairs (−1 à 1). */
+  highlights?: number;
+}
+
+export const NEUTRAL_COLOR: Required<ObjectColor> = { hue: 0, saturation: 1, contrast: 1, brightness: 0, gamma: 1, shadows: 0, highlights: 0 };
 
 /** Fichier GLB unique. */
 export interface GlbObject extends ObjectBase {

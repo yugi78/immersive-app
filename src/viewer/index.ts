@@ -1,11 +1,12 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectTransform, type SceneObject } from './config/scene-model';
+import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
+import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
@@ -120,6 +121,10 @@ export interface Viewer {
     root(id: string): Object3D | null;
     setVisible(id: string, visible: boolean): void;
     setTransform(id: string, t: ObjectTransform): void;
+    /** Réglage colorimétrique propre à l'objet, à chaud. */
+    setColor(id: string, color: ObjectColor | undefined): void;
+    /** L'objet est-il visé par le pointage (focus, points d'intérêt…), à chaud. */
+    setPick(id: string, on: boolean): void;
   };
   /** Outils d'édition (option `editor`), sinon null. */
   editor: EditorTools | null;
@@ -290,6 +295,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (m.grade === 'clay') clayGrade.apply(root);
     else if (m.grade === 'scan') scanGrade.apply(root);
   };
+  // Réglage propre à chaque objet (outliner) : appliqué avant celui du matériau, il
+  // passe après lui dans le shader. Pas sur le remplissage de coupe (matériau partagé, sans texture).
+  const objectGrade = createObjectGrade();
+  for (const a of assets) if (matOf(objOf(a)).fill !== 'coupe') objectGrade.apply(a.root, objOf(a).id, objOf(a).color);
   for (const a of assets) applyGrade(a.root, matOf(objOf(a)));
 
   // Brume d'arrière-plan centrée sur la référence (distance horizontale au centre
@@ -339,6 +348,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const m = matOf(tiled);
     if (m.cutaway) cutaway.apply(scan.root, m.cuts ?? null);
     applyMapLayers(scan.root, tiled);
+    objectGrade.apply(scan.root, tiled.id, tiled.color);
     applyGrade(scan.root, m);
     if (m.mist !== false) mist.apply(scan.root);
     if (tiled.visible === false) scan.root.visible = false;
@@ -359,6 +369,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     ...assets.filter((a) => pred(objOf(a))).map((a) => a.root),
     ...(scan && tiled && pred(tiled) ? [scan.root] : []),
   ];
+
+  /** Objets visés par le pointage (focus, points d'intérêt…) ; modifiable à chaud (outliner). */
+  const pickTargets = rootsWhere((o) => !!o.pick);
+  const pickIds = new Set(model.objects.filter((o) => o.pick).map((o) => o.id));
 
   // Debug : compteur des niveaux de texture chargés.
   if (debug && scan) {
@@ -402,7 +416,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         controls: orbit.controls,
         tour,
         reference,
-        pickTargets: rootsWhere((o) => !!o.pick),
+        pickTargets,
         // Vue de contrôle : l'expérience continue sans recevoir les gestes (la souris
         // pilote l'autre caméra) ; de retour sur l'expérience, ses commandes reviennent.
         onViewMode: (m) => {
@@ -456,7 +470,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const dir = new Vector3();
     let targets: Object3D[] | null = null;
     return (from: Vector3, to: Vector3) => {
-      targets ??= rootsWhere((x) => !!x.pick);
+      targets ??= pickTargets;
       dir.subVectors(to, from);
       const d = dir.length();
       if (d < 0.5) return true;
@@ -943,6 +957,21 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         const r = objectRoots.get(id);
         // Ensemble tuilé : placé par sa propre matrice (pas de déplacement depuis l'outliner).
         if (r && !(tiled && id === tiled.id)) applyTransform(r, t);
+      },
+      setColor(id, color) {
+        objectGrade.set(id, color);
+      },
+      setPick(id, on) {
+        const r = objectRoots.get(id);
+        if (!r || on === pickIds.has(id)) return;
+        if (on) {
+          pickIds.add(id);
+          pickTargets.push(r);
+        } else {
+          pickIds.delete(id);
+          const k = pickTargets.indexOf(r);
+          if (k >= 0) pickTargets.splice(k, 1);
+        }
       },
     },
     editor: editorTools,

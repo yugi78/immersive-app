@@ -71,6 +71,29 @@ export function sanitizeStructure(body: unknown) {
     materials[key] = material(m, `materials.${key}`);
   }
 
+  /** Réglage couleur d'un objet : bornes des curseurs ; valeurs neutres retirées. */
+  function objectColor(v: unknown, at: string) {
+    if (v === undefined || v === null) return undefined;
+    if (!isObj(v)) throw new Error(`${at} : objet attendu`);
+    const RANGES: Record<string, [number, number, number]> = {
+      hue: [-180, 180, 0],
+      saturation: [0, 3, 1],
+      contrast: [0, 3, 1],
+      brightness: [-1, 1, 0],
+      gamma: [0.1, 5, 1],
+      shadows: [-1, 1, 0],
+      highlights: [-1, 1, 0],
+    };
+    const out: Record<string, number> = {};
+    for (const [k, x] of Object.entries(v)) {
+      const r = RANGES[k];
+      if (!r) throw new Error(`${at}.${k} : réglage inconnu`);
+      if (typeof x !== 'number' || !Number.isFinite(x) || x < r[0] || x > r[1]) throw new Error(`${at}.${k} : nombre entre ${r[0]} et ${r[1]} attendu`);
+      if (x !== r[2]) out[k] = x;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
   const ids = new Set<string>();
   let references = 0;
   const objects = body.objects.map((o: unknown, i: number) => {
@@ -90,6 +113,7 @@ export function sanitizeStructure(body: unknown) {
       reference: o.reference ? true : undefined,
       map: mapFlags(o.map, `${n}.map`),
       pick: o.pick ? true : undefined,
+      color: objectColor(o.color, `${n}.color`),
     };
     if (o.type === 'tiled') {
       // Ensemble tuilé : ses paramètres techniques (manifeste, matrice, LOD) sont repris tels quels.

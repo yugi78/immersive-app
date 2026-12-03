@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IDENTITY, isTiled, normalizeScene, type MaterialDef, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
 import { activeProject } from './project';
@@ -7,6 +7,7 @@ import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
+import { Slider } from './fields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { WorksSync } from './WorksSync';
@@ -83,6 +84,51 @@ function Section({ title, icon, children, actions }: { title: string; icon: Reac
       </header>
       {children}
     </section>
+  );
+}
+
+const COLOR_SLIDERS: { key: keyof ObjectColor; label: string; min: number; max: number; step: number; unit: string | null }[] = [
+  { key: 'hue', label: 'Teinte', min: -180, max: 180, step: 1, unit: '°' },
+  { key: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, unit: null },
+  { key: 'contrast', label: 'Contraste', min: 0, max: 2, step: 0.01, unit: null },
+  { key: 'brightness', label: 'Luminosité', min: -0.5, max: 0.5, step: 0.01, unit: null },
+  { key: 'gamma', label: 'Gamma', min: 0.2, max: 3, step: 0.01, unit: null },
+  { key: 'shadows', label: 'Ombres (déboucher / assombrir)', min: -1, max: 1, step: 0.01, unit: null },
+  { key: 'highlights', label: 'Hautes lumières', min: -1, max: 1, step: 0.01, unit: null },
+];
+
+/**
+ * Réglage colorimétrique propre à un objet, en plus de celui de son matériau (onglet
+ * Rendu : clay ou scan). Visible tout de suite ; enregistré avec la structure.
+ */
+function ColorSection({ object, disabled, onChange }: { object: SceneObject; disabled: boolean; onChange: (c: ObjectColor | undefined) => void }) {
+  const c = { ...NEUTRAL_COLOR, ...object.color };
+  const changed = !!object.color && Object.entries(object.color).some(([k, v]) => v !== NEUTRAL_COLOR[k as keyof ObjectColor]);
+  const set = (k: keyof ObjectColor, v: number) => {
+    const next = { ...object.color, [k]: v };
+    // Valeurs neutres retirées : un objet sans réglage n'a pas de clé « color ».
+    const clean = Object.fromEntries(Object.entries(next).filter(([key, x]) => x !== NEUTRAL_COLOR[key as keyof ObjectColor])) as ObjectColor;
+    onChange(Object.keys(clean).length ? clean : undefined);
+  };
+  return (
+    <div className="bo-field bo-objcolor">
+      <span className="bo-field__row">
+        <span className="bo-field__label">Couleur de l’objet</span>
+        <Button variant="ghost" icon={<Icon.undo size={14} />} disabled={disabled || !changed} title="Revenir aux valeurs neutres" onClick={() => onChange(undefined)}>
+          Neutre
+        </Button>
+      </span>
+      {disabled ? (
+        <span className="bo-field__hint">Remplissage de coupe : couleur unie réglée dans Rendu › Découpes.</span>
+      ) : (
+        <>
+          <span className="bo-field__hint">S’ajoute au réglage de son matériau (Rendu › couleur clay ou scan) ; seul cet objet change.</span>
+          {COLOR_SLIDERS.map((x) => (
+            <Slider key={x.key} label={x.label} min={x.min} max={x.max} step={x.step} unit={x.unit} value={c[x.key]} onChange={(v) => set(x.key, v)} />
+          ))}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -299,7 +345,15 @@ export function StructurePanel() {
                 checked={!!selected.reference}
                 onChange={(v) => v && setObjects((list) => list.map((o) => ({ ...o, reference: o.id === selected.id ? true : undefined })))}
               />
-              <Toggle label="Pointage" hint="« Pointer sur le scan » vise cet objet" checked={!!selected.pick} onChange={(v) => patchObject(selected.id, { pick: v || undefined })} />
+              <Toggle
+                label="Pointage"
+                hint="Les boutons « Pointer » (focus, points d’intérêt, points caméra) peuvent viser cet objet ; sinon le rayon le traverse"
+                checked={!!selected.pick}
+                onChange={(v) => {
+                  patchObject(selected.id, { pick: v || undefined });
+                  viewer?.objects.setPick(selected.id, v);
+                }}
+              />
               {!isTiled(selected) && (
                 <Toggle
                   label="Fusionner les maillages"
@@ -309,6 +363,14 @@ export function StructurePanel() {
                 />
               )}
             </div>
+            <ColorSection
+              object={selected}
+              disabled={materials[selected.material]?.fill === 'coupe'}
+              onChange={(color) => {
+                patchObject(selected.id, { color });
+                viewer?.objects.setColor(selected.id, color);
+              }}
+            />
             <div className="bo-field">
               <span className="bo-field__label">Carte</span>
               {(
