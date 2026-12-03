@@ -439,15 +439,11 @@ export default function sceneConfigApi(): AstroIntegration {
             let raw = '';
             for await (const chunk of req) raw += chunk;
             // Chargé via Vite à chaque requête : toujours la version à jour du fichier.
-            const { sanitize, OPTIONAL_SECTIONS } = (await server.ssrLoadModule(schema)) as typeof import('./scene-config-schema');
+            const { sanitize, applyPatch } = (await server.ssrLoadModule(schema)) as typeof import('./scene-config-schema');
             const patch = sanitize(JSON.parse(raw));
             const { content: file, slug } = await projectOf(req.originalUrl ?? req.url);
             const config = JSON.parse(await readFile(file, 'utf8'));
-            for (const [section, values] of Object.entries(patch)) {
-              // Garde-fou : seules les sections déjà présentes dans content.json sont modifiables.
-              if (!(section in config) && !OPTIONAL_SECTIONS.includes(section)) throw new Error(`Section hors contenu : ${section}`);
-              config[section] = { ...config[section], ...values };
-            }
+            applyPatch(config, patch);
             await writeFile(file, JSON.stringify(config, null, 2) + '\n', 'utf8');
             logger.info(`${slug}/content.json mis à jour : ${Object.keys(patch).join(', ')}`);
             send(200, { ok: true, config });

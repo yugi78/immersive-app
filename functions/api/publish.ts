@@ -1,4 +1,4 @@
-import { OPTIONAL_SECTIONS, sanitize } from '../../integrations/scene-config-schema';
+import { applyPatch, sanitize } from '../../integrations/scene-config-schema';
 import { canEdit, json, sameOrigin, session, type Ctx } from '../_lib/auth';
 import { GitHubError, readFile, writeFile } from '../_lib/github';
 import { SLUG } from '../_lib/project';
@@ -25,10 +25,7 @@ export async function onRequestPost({ request, env }: Ctx) {
     const current = env.PUBLISH_DRY_RUN === '1' ? null : await readFile(env, CONTENT);
     if (!current && env.PUBLISH_DRY_RUN !== '1') return json(404, { error: `Projet introuvable dans le dépôt : ${project}` });
     const content = current ? JSON.parse(current.text) : {};
-    for (const [section, values] of Object.entries(patch)) {
-      if (current && !(section in content) && !OPTIONAL_SECTIONS.includes(section)) throw new Error(`Section hors contenu : ${section}`);
-      content[section] = { ...content[section], ...values };
-    }
+    applyPatch(content, patch, !!current);
     if (env.PUBLISH_DRY_RUN === '1') return json(200, { ok: true, dryRun: true, sections: Object.keys(patch) });
     // Même mise en forme que le serveur de dev (diffs lisibles dans GitHub).
     const text = JSON.stringify(content, null, 2) + '\n';

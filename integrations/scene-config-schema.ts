@@ -588,6 +588,19 @@ const RULES: [Record<string, readonly string[]>, Check][] = [
 /** Sections ajoutées après coup : créées à la première publication si content.json ne les a pas. */
 export const OPTIONAL_SECTIONS: readonly string[] = ['lens'];
 
+/**
+ * Fusionne des réglages validés dans content.json (sur place). Seules les sections déjà
+ * présentes, ou ajoutées après coup (OPTIONAL_SECTIONS), sont acceptées : la structure
+ * de la scène reste hors d'atteinte. Ici plutôt que dans la route : rechargé à chaque requête.
+ */
+export function applyPatch(content: Record<string, unknown>, patch: Patch, strict = true) {
+  for (const [section, values] of Object.entries(patch)) {
+    if (strict && !(section in content) && !OPTIONAL_SECTIONS.includes(section)) throw new Error(`Section hors contenu : ${section}`);
+    content[section] = { ...(content[section] as object | undefined), ...values };
+  }
+  return content;
+}
+
 export function sanitize(body: unknown): Patch {
   if (!body || typeof body !== 'object') throw new Error('Corps JSON attendu');
   const src = body as Patch;
