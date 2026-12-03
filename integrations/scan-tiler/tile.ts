@@ -39,7 +39,7 @@ export interface TileResult {
 /** Pas de la hauteur : chaque niveau garde des dimensions multiples de 4 (blocs KTX2). */
 export const heightStep = (o: TilerOptions) => Math.max(4, (4 * o.width) / Math.min(...o.levels));
 
-export async function buildTile(s: Source, atlases: Atlas[], tris: Uint32Array, index: number, o: TilerOptions, outDir: string, previewDir: string, ktxBin: string | null): Promise<TileResult> {
+export async function buildTile(s: Source, atlases: Atlas[], tris: Uint32Array, index: number, o: TilerOptions, outDir: string, previewDir: string, ktxBin: string | null, normals: Float32Array | null = null): Promise<TileResult> {
   const id = `t${String(index).padStart(2, '0')}`;
   const step = heightStep(o);
   const pack = packTile(s, tris, { margin: o.margin, cell: o.cell, maxSize: o.width, rotate: o.rotate, step, minSize: step, widths: [o.width] });
@@ -73,7 +73,7 @@ export async function buildTile(s: Source, atlases: Atlas[], tris: Uint32Array, 
   await writePreview(s, img, W, H, pack.placements, join(previewDir, `${id}.jpg`));
 
   // 5. Géométrie : sommets d'origine (repère local du scan), UV de la tuile.
-  const geo = await writeGeometry(s, pack.placements, W, H, o.meshopt, join(outDir, `${id}.glb`));
+  const geo = await writeGeometry(s, pack.placements, W, H, o.meshopt, normals, join(outDir, `${id}.glb`));
   bytes += geo.bytes;
 
   return { id, geometry: `${id}.glb`, bbox: geo.bbox, triangles: tris.length, vertices: geo.vertices, islands: pack.placements.length, fill: Math.round(pack.fill * 1000) / 1000, width: W, height: H, textures, bytes };
@@ -202,8 +202,9 @@ async function writePreview(s: Source, img: Uint8Array, W: number, H: number, pl
   await sharp(small, { raw: { width: pw, height: ph, channels: 3 } }).jpeg({ quality: 82 }).toFile(file);
 }
 
-async function writeGeometry(s: Source, placements: Placement[], W: number, H: number, compress: boolean, file: string) {
+async function writeGeometry(s: Source, placements: Placement[], W: number, H: number, compress: boolean, normals: Float32Array | null, file: string) {
   const positions: number[] = [];
+  const norms: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   const min = [Infinity, Infinity, Infinity];
@@ -213,15 +214,18 @@ async function writeGeometry(s: Source, placements: Placement[], W: number, H: n
     const idx = prim.getIndices()!.getArray()!;
     const pos = prim.getAttribute('POSITION')!.getArray()!;
     // Sommets soudés à l'intérieur d'un îlot (même sommet source → même sommet tuile).
+    // Avec normales : un sommet par coin (normales propres à chaque coin), weld() ressoude.
     const map = new Map<number, number>();
     for (const t of p.tris) {
       const local = s.localOf[t];
       for (let j = 0; j < 3; j++) {
         const v = idx[local * 3 + j];
-        let n = map.get(v);
+        const key = normals ? t * 3 + j : v;
+        let n = map.get(key);
         if (n === undefined) {
           n = positions.length / 3;
-          map.set(v, n);
+          map.set(key, n);
+          if (normals) norms.push(normals[t * 9 + j * 3], normals[t * 9 + j * 3 + 1], normals[t * 9 + j * 3 + 2]);
           for (let a = 0; a < 3; a++) {
             const c = pos[v * 3 + a];
             positions.push(c);
@@ -242,6 +246,7 @@ async function writeGeometry(s: Source, placements: Placement[], W: number, H: n
     .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
     .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(uvs)).setBuffer(buffer))
     .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(indices)).setBuffer(buffer));
+  if (normals) prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(norms)).setBuffer(buffer));
   const mesh = doc.createMesh('tuile').addPrimitive(prim);
   doc.createScene().addChild(doc.createNode('tuile').setMesh(mesh));
   // Le scan source ne partage aucun sommet : on soude ceux qui ont même position et même UV.

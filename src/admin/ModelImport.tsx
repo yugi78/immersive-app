@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { activeProject } from './project';
 import { Icon } from './icons';
 import { Button } from './tourFields';
+import { DEFAULT_NORMAL_ANGLE, NORMAL_MODES, type NormalMode } from '../../integrations/normals';
 
 /**
  * Import d'un modèle 3D (GLB) dans le projet — back-office LOCAL uniquement : le fichier
  * est envoyé au serveur de dev, qui garde la source (models/src/, hors Git), en écrit
  * une version optimisée (models/) et ajoute l'objet à la scène (ou remplace le fichier
- * d'un objet existant). Réglages : géométrie (meshopt), textures (garder, JPEG, WebP,
+ * d'un objet existant). Réglages : géométrie (normales, meshopt), textures (garder, JPEG, WebP,
  * KTX2 ETC1S / UASTC), qualité, taille maximale, encodeur KTX2.
  */
 type TextureMode = 'keep' | 'jpeg' | 'webp' | 'etc1s' | 'uastc';
@@ -15,6 +16,8 @@ interface Settings {
   meshopt: boolean;
   quantizePosition: number;
   stripUnused: boolean;
+  normals: NormalMode;
+  normalAngle: number;
   textures: TextureMode;
   quality: Record<TextureMode, number>;
   effort: number;
@@ -25,6 +28,8 @@ const DEFAULTS: Settings = {
   meshopt: true,
   quantizePosition: 16,
   stripUnused: true,
+  normals: 'angle',
+  normalAngle: DEFAULT_NORMAL_ANGLE,
   textures: 'webp',
   quality: { keep: 0, jpeg: 90, webp: 90, etc1s: 255, uastc: 2 },
   effort: 5,
@@ -116,6 +121,8 @@ export function ModelImport({ objects, materials, dirty }: { objects: { id: stri
         meshopt: s.meshopt,
         quantizePosition: s.quantizePosition,
         stripUnused: s.stripUnused,
+        normals: s.normals,
+        normalAngle: s.normalAngle,
         textures: s.textures,
         quality: s.quality[s.textures],
         effort: s.effort,
@@ -254,8 +261,27 @@ export function ModelImport({ objects, materials, dirty }: { objects: { id: stri
               </select>
             </label>
           )}
+          <label className="bo-field">
+            <span className="bo-field__label">Normales (éclairage)</span>
+            <select className="bo-input" value={s.normals} onChange={(e) => set({ normals: e.currentTarget.value as NormalMode })}>
+              {NORMAL_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small className="bo-scn__hint">{NORMAL_MODES.find((m) => m.id === s.normals)?.hint}</small>
+          {s.normals === 'angle' && (
+            <label className="bo-field">
+              <span className="bo-field__label">
+                Seuil des arêtes vives : <b>{s.normalAngle}°</b>
+              </span>
+              <input type="range" min={10} max={90} step={5} value={s.normalAngle} onChange={(e) => set({ normalAngle: Number(e.currentTarget.value) })} />
+            </label>
+          )}
           <label className="bo-cut__row">
-            <span>Retirer normales, couleurs de sommet et UV inutiles (affichage sans lumière)</span>
+            <span>Retirer couleurs de sommet, tangentes et UV inutiles</span>
             <input type="checkbox" checked={s.stripUnused} onChange={(e) => set({ stripUnused: e.currentTarget.checked })} />
           </label>
 

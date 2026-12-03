@@ -1,7 +1,9 @@
 /**
  * Réglages du tuilage du scan (partagés entre le back-office, l'API et le calcul).
- * Aucun import : ce fichier est aussi lu par l'interface du navigateur.
+ * Seul import : normals.ts (sans dépendance), ce fichier est aussi lu par le navigateur.
  */
+import { DEFAULT_NORMAL_ANGLE, type NormalMode } from '../normals.ts';
+
 export type TileTextureMode = 'jpeg' | 'webp' | 'etc1s' | 'uastc';
 
 export interface TilerOptions {
@@ -30,6 +32,10 @@ export interface TilerOptions {
   effort: number;
   /** Compression meshopt de la géométrie. */
   meshopt: boolean;
+  /** Normales (éclairage), calculées sur le scan entier avant découpe : pas de couture entre tuiles. */
+  normals: Exclude<NormalMode, 'keep'>;
+  /** Mode « angle » : seuil (degrés) au-delà duquel une arête reste vive. */
+  normalAngle: number;
   /** Calculs en parallèle (0 = tous les cœurs). */
   jobs: number;
 }
@@ -48,6 +54,8 @@ export const DEFAULT_TILER: TilerOptions = {
   quality: 192,
   effort: 4,
   meshopt: true,
+  normals: 'smooth',
+  normalAngle: DEFAULT_NORMAL_ANGLE,
   jobs: 0,
 };
 

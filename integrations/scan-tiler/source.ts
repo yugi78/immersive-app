@@ -8,6 +8,7 @@
  */
 import { NodeIO, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { cornerNormals } from '../normals.ts';
 
 export interface SourcePrimitive {
   prim: Primitive;
@@ -214,4 +215,25 @@ export function kdSplit(s: Source, tiles: number, pad: number): Uint32Array[] {
   };
   rec(all, tiles);
   return out;
+}
+
+/**
+ * Normales de tous les coins du scan ([t*9 + j*3 + axe]), calculées sur le scan ENTIER :
+ * chaque tuile reprend les siennes, identiques de part et d'autre d'un bord de tuile.
+ */
+export function sourceNormals(s: Source, mode: 'smooth' | 'angle', angle: number): Float32Array {
+  const arrays = s.primitives.map((p) => ({ idx: p.prim.getIndices()!.getArray()!, pos: p.prim.getAttribute('POSITION')!.getArray()! }));
+  return cornerNormals(
+    s.n * 3,
+    (c, out) => {
+      const t = (c / 3) | 0;
+      const { idx, pos } = arrays[s.primOf[t]];
+      const v = idx[s.localOf[t] * 3 + (c % 3)];
+      out[0] = pos[v * 3];
+      out[1] = pos[v * 3 + 1];
+      out[2] = pos[v * 3 + 2];
+    },
+    mode,
+    angle,
+  );
 }

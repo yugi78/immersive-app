@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { NORMAL_MODES } from '../../integrations/normals';
 import { DEFAULT_TILER, type TileTextureMode, type TilerEvent, type TilerOptions, type TilerSummary } from '../../integrations/scan-tiler/options';
 import { activeProject } from './project';
 import { Icon } from './icons';
@@ -312,6 +313,25 @@ export function ScanTiler({ dirty }: { dirty: boolean }) {
             <span>Géométrie compressée (meshopt)</span>
             <input type="checkbox" checked={o.meshopt} onChange={(e) => set({ meshopt: e.currentTarget.checked })} />
           </label>
+          <label className="bo-field">
+            <span className="bo-field__label">Normales (éclairage)</span>
+            <select className="bo-input" value={o.normals} onChange={(e) => set({ normals: e.currentTarget.value as TilerOptions['normals'] })}>
+              {NORMAL_MODES.filter((m) => m.id !== 'keep').map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small className="bo-scn__hint">{NORMAL_MODES.find((m) => m.id === o.normals)?.hint} Calculées sur le scan entier : pas de couture entre les tuiles.</small>
+          {o.normals === 'angle' && (
+            <label className="bo-field">
+              <span className="bo-field__label">
+                Seuil des arêtes vives : <b>{o.normalAngle}°</b>
+              </span>
+              <input type="range" min={10} max={90} step={5} value={o.normalAngle} onChange={(e) => set({ normalAngle: Number(e.currentTarget.value) })} />
+            </label>
+          )}
           <label className="bo-cut__row">
             <span>Calculs en parallèle</span>
             <select className="bo-input" value={o.jobs} onChange={(e) => set({ jobs: Number(e.currentTarget.value) })}>

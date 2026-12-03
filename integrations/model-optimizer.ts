@@ -2,8 +2,9 @@
  * Optimisation d'un modèle GLB pour le web (serveur de dev uniquement : import depuis le
  * back-office local). Tout passe par des paquets npm, aucun outil à installer :
  *
- *   géométrie : attributs inutiles au viewer retirés (affichage unlit : NORMAL, TANGENT,
- *               COLOR_n, UV non lues par une texture), nœuds et données en double
+ *   géométrie : normales calculées pour l'éclairage (arêtes vives ou lissées), gardées
+ *               ou retirées ; attributs inutiles retirés (TANGENT, COLOR_n, UV non lues
+ *               par une texture), nœuds et données en double
  *               supprimés, sommets identiques fusionnés, quantification + compression
  *               meshopt (EXT_meshopt_compression), au choix.
  *   textures  : gardées telles quelles, ou JPEG / WebP (sharp), ou KTX2 ETC1S / UASTC
@@ -13,7 +14,7 @@
  */
 import { NodeIO, type Document, type Texture } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP, KHRTextureBasisu } from '@gltf-transform/extensions';
-import { dedup, meshopt, prune, weld } from '@gltf-transform/functions';
+import { dedup, meshopt, prune, unweld, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -21,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
+import { cornerNormals, DEFAULT_NORMAL_ANGLE, type NormalMode } from './normals.ts';
 
 const run = promisify(execFile);
 
@@ -30,8 +32,12 @@ export interface OptimizeOptions {
   meshopt: boolean;
   /** Bits de quantification des positions (meshopt) : 14 (plus léger) à 16 (plus précis). */
   quantizePosition: number;
-  /** Retire NORMAL, TANGENT, COLOR_n et les UV non utilisées (affichage unlit). */
+  /** Retire TANGENT, COLOR_n et les UV non lues par une texture. */
   stripUnused: boolean;
+  /** Normales (éclairage) : calculées (arêtes vives ou lissées), celles du fichier, ou aucune. */
+  normals: NormalMode;
+  /** Mode « angle » : seuil (degrés) au-delà duquel une arête reste vive. */
+  normalAngle: number;
   textures: TextureMode;
   /**
    * Qualité, selon le mode : JPEG / WebP 1–100 (WebP 100 : sans perte) ; ETC1S 1–255 ;
@@ -49,6 +55,8 @@ export const DEFAULT_OPTIONS: OptimizeOptions = {
   meshopt: true,
   quantizePosition: 16,
   stripUnused: true,
+  normals: 'angle',
+  normalAngle: DEFAULT_NORMAL_ANGLE,
   textures: 'webp',
   quality: 90,
   effort: 5,
@@ -93,7 +101,15 @@ export async function optimizeGlb(input: Uint8Array, options: Partial<OptimizeOp
   const doc = await io.readBinary(input);
   const root = doc.getRoot();
 
-  if (o.stripUnused) stripAttributes(doc);
+  if (o.stripUnused) stripAttributes(doc, o.normals === 'strip');
+  else if (o.normals === 'strip') stripNormals(doc);
+  if (o.normals === 'smooth' || o.normals === 'angle') {
+    // Triangles à plat, normales par coin, puis weld() ressoude les sommets identiques
+    // (une arête vive garde deux sommets : mêmes positions, normales différentes).
+    await doc.transform(unweld());
+    computeNormals(doc, o.normals, o.normalAngle);
+    log(`normales calculées (${o.normals === 'angle' ? `arêtes vives au-delà de ${o.normalAngle}°` : 'lissées'})`);
+  }
   const steps = [prune(), dedup(), weld()];
   if (o.meshopt) steps.push(meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: o.quantizePosition, quantizeTexcoord: 16 }));
   await doc.transform(...steps);
@@ -152,8 +168,8 @@ export async function optimizeGlb(input: Uint8Array, options: Partial<OptimizeOp
 const clamp = (v: number, a: number, b: number) => Math.min(Math.max(Math.round(v), a), b);
 const mo = (n: number) => (n / 1e6).toFixed(2);
 
-/** Affichage unlit : normales, tangentes, couleurs de sommet et UV non lues sont inutiles. */
-function stripAttributes(doc: Document) {
+/** Tangentes, couleurs de sommet et UV non lues sont inutiles au viewer ; normales selon `normals`. */
+function stripAttributes(doc: Document, normals: boolean) {
   const root = doc.getRoot();
   const usedUv = new Set<number>();
   for (const mat of root.listMaterials()) {
@@ -165,8 +181,27 @@ function stripAttributes(doc: Document) {
     for (const prim of mesh.listPrimitives()) {
       for (const s of prim.listSemantics()) {
         const uv = /^TEXCOORD_(\d+)$/.exec(s);
-        if (s === 'NORMAL' || s === 'TANGENT' || s.startsWith('COLOR_') || (uv && !usedUv.has(Number(uv[1])))) prim.setAttribute(s, null);
+        if ((normals && s === 'NORMAL') || s === 'TANGENT' || s.startsWith('COLOR_') || (uv && !usedUv.has(Number(uv[1])))) prim.setAttribute(s, null);
       }
+    }
+  }
+}
+
+function stripNormals(doc: Document) {
+  for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) prim.setAttribute('NORMAL', null);
+}
+
+/** Normales calculées sur chaque primitive triangulée (après unweld : sommets non partagés). */
+function computeNormals(doc: Document, mode: 'smooth' | 'angle', angle: number) {
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      // Triangles seulement (mode 4) ; points et lignes n'ont pas de normales.
+      if (prim.getMode() !== 4) continue;
+      const position = prim.getAttribute('POSITION');
+      if (!position) continue;
+      const normals = cornerNormals(position.getCount(), (c, out) => position.getElement(c, out), mode, angle);
+      const accessor = doc.createAccessor().setType('VEC3').setArray(normals).setBuffer(position.getBuffer());
+      prim.setAttribute('NORMAL', accessor);
     }
   }
 }
