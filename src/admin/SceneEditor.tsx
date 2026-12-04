@@ -364,8 +364,9 @@ function ViewerPreview(props: SceneProps) {
     v.setDof(dofPatch(p));
     if (p.lensFov) v.setLens(p.lensFov);
     v.setPost(postPatch(p));
-    // Exposition, bloom et brume pilotés par une timeline jour / nuit : elle garde la main.
-    v.time.invalidate();
+    // Exposition, bloom et brume pilotés par une timeline jour / nuit : elle garde la main
+    // (seulement eux : l'environnement ou le soleil en cours de réglage ne sont pas écrasés).
+    v.time.invalidate('render');
     const tour = tourFromProps(p);
     v.setTour(tour);
     v.setUi(uiFromProps(p));

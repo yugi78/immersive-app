@@ -110,10 +110,14 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
   /** Timeline qui pilote un élément (la première qui le déclare). */
   const driverOf = (target: TimelineTarget) => timelines.find((t) => t.targets.includes(target)) ?? null;
 
-  function apply() {
-    dirty = false;
+  /** Éléments à réappliquer seuls à la prochaine image (sans toucher aux autres). */
+  const partial = new Set<TimelineTarget>();
+
+  function apply(only?: ReadonlySet<TimelineTarget>) {
+    if (!only) dirty = false;
     for (const tl of timelines)
       for (const target of tl.targets) {
+        if (only && !only.has(target)) continue;
         if (driverOf(target) !== tl) continue;
         const v = evaluate(tl, target, hour);
         if (!v) continue;
@@ -125,7 +129,7 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
         sinks.write(target, v);
       }
     // Soleil sur son cycle : la direction suit l'heure.
-    if (cycle) sinks.write('sun', cycleSun(cycle, hour));
+    if (cycle && (!only || only.has('sun'))) sinks.write('sun', cycleSun(cycle, hour));
   }
 
   return {
@@ -184,9 +188,13 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
       const keep = DRIVEN[kindOf(target)] ?? [];
       return Object.fromEntries(Object.entries(v).filter(([k, x]) => keep.includes(k) && x !== undefined));
     },
-    /** Réapplique les timelines à la prochaine image (après un changement de réglage). */
-    invalidate() {
-      dirty = true;
+    /**
+     * Réapplique les timelines à la prochaine image (après un changement de réglage) : toutes,
+     * ou seulement celle d'un élément (les réglages en cours des autres ne sont pas écrasés).
+     */
+    invalidate(target?: TimelineTarget) {
+      if (target) partial.add(target);
+      else dirty = true;
     },
     onChange(l: (h: number) => void) {
       listeners.add(l);
@@ -208,7 +216,14 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
         dirty = true;
         if (cycleAnim.t >= 1) cycleAnim = null;
       }
-      if (!dirty) return;
+      if (!dirty) {
+        if (partial.size) {
+          apply(partial);
+          partial.clear();
+        }
+        return;
+      }
+      partial.clear();
       apply();
       for (const l of listeners) l(hour);
     },

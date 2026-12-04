@@ -211,7 +211,7 @@ export interface Viewer {
     /** Timeline qui pilote un élément, ou null. */
     driverOf(target: TimelineTarget): string | null;
     /** Réapplique les timelines (après un changement de réglage). */
-    invalidate(): void;
+    invalidate(target?: TimelineTarget): void;
     onChange(l: (hour: number) => void): () => void;
   };
   /** Aspect des matériaux (exposition, auto-illumination), à chaud. */
@@ -1337,7 +1337,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       cycleFromObject: () => cycleHelper.rotation(),
       capture: (target) => timeOfDay.capture(target),
       driverOf: (target) => timeOfDay.driverOf(target)?.id ?? null,
-      invalidate: () => timeOfDay.invalidate(),
+      invalidate: (target) => timeOfDay.invalidate(target),
       onChange: (l) => timeOfDay.onChange(l),
     },
     materials: { setLook: (key, look) => materialLook.set(key, look) },
