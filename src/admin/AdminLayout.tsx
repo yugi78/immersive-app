@@ -51,7 +51,7 @@ const TABS: { tab: string; label: string; icon: ReactNode; bottom?: boolean }[] 
 const SUBTITLES: Record<string, string> = {
   Expérience: 'Intro, boucle d’attente, modes, passages, vue de contrôle',
   [INTERFACE_TAB]: 'Chaque écran : ses contenus et ses éléments ; Styles : la bibliothèque commune',
-  Rendu: 'Découpes, brume, couleurs, flou',
+  Rendu: 'Découpes, brume, couleurs, flou, exposition, bloom',
   [TOOLS_TAB]: isFull ? 'Objets 3D et matériaux (en local), repères' : 'Repères (outils d’édition)',
 };
 

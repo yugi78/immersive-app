@@ -16,12 +16,15 @@ const NUMBER_KEYS = {
   tour: ['cutFadeStart', 'resumeDelayMs', 'cubeResumeMs', 'loopSpeed', 'hotspotIntervalMs'],
   /** Objectif des caméras en perspective (onglet Rendu) : champ de vision vertical, en degrés. */
   lens: ['fov'],
+  /** Post-traitement (onglet Rendu) : exposition, bloom, occlusion ambiante. */
+  post: ['exposure', 'bloomThreshold', 'bloomStrength', 'bloomRadius', 'aoIntensity', 'aoRadius'],
 } as const;
 
 /** Cases à cocher, par section. */
 const BOOL_KEYS = {
   dof: ['enabled', 'autoFocus'],
   tour: ['viaHub'],
+  post: ['bloomEnabled', 'aoEnabled'],
 } as const;
 
 /** Couleurs #rrggbb autorisées, par section. */
@@ -386,6 +389,11 @@ OBJECT_KEYS.scenario = {
 
 // Découpes : formes nommées et découpe de chaque moment.
 const CUT_MOMENTS = ['work', 'transit'] as const;
+OBJECT_KEYS.post = {
+  toneMapping: (v, n) => str(v, n, /^(none|aces|agx|neutral|reinhard)$/),
+  quality: (v, n) => str(v, n, /^(auto|high|low)$/),
+};
+
 OBJECT_KEYS.cutaway = {
   presets: (v, n) => {
     if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
@@ -586,7 +594,7 @@ const RULES: [Record<string, readonly string[]>, Check][] = [
 
 /** Ne garde que les clés autorisées, avec des valeurs valides. */
 /** Sections ajoutées après coup : créées à la première publication si content.json ne les a pas. */
-export const OPTIONAL_SECTIONS: readonly string[] = ['lens'];
+export const OPTIONAL_SECTIONS: readonly string[] = ['lens', 'post'];
 
 /**
  * Fusionne des réglages validés dans content.json (sur place). Seules les sections déjà

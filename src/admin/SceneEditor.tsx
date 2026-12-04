@@ -6,7 +6,9 @@ import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneC
 import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
 import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
-import { checkbox, colorField, slider, Slider } from './fields';
+import { checkbox, colorField, selectField, slider, Slider } from './fields';
+import { normalizePost, QUALITIES, TONE_MAPPINGS, type PostConfig, type QualityId, type ToneMappingId } from '../viewer/config/post';
+import { RenderDrive } from './renderDrive';
 import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
 import { imageField, WorkSummary } from './workFields';
@@ -88,6 +90,17 @@ type SceneProps = {
   dofFocusRange: number;
   dofAperture: number;
   dofMaxBlur: number;
+  // Post-traitement (content.json → post).
+  postExposure: number;
+  postToneMapping: ToneMappingId;
+  bloomEnabled: boolean;
+  bloomThreshold: number;
+  bloomStrength: number;
+  bloomRadius: number;
+  aoEnabled: boolean;
+  aoIntensity: number;
+  aoRadius: number;
+  quality: QualityId;
   // Visite guidée (durées en secondes dans Puck, en ms dans content.json).
   tourEnterS: number;
   tourBetweenS: number;
@@ -166,6 +179,16 @@ const SCENE_KEYS = [
   'dofFocusRange',
   'dofAperture',
   'dofMaxBlur',
+  'postExposure',
+  'postToneMapping',
+  'bloomEnabled',
+  'bloomThreshold',
+  'bloomStrength',
+  'bloomRadius',
+  'aoEnabled',
+  'aoIntensity',
+  'aoRadius',
+  'quality',
   'tourEnterS',
   'tourBetweenS',
   'tourExitS',
@@ -229,6 +252,22 @@ function dofPatch(p: SceneProps) {
     aperture: p.dofAperture,
     maxBlur: p.dofMaxBlur,
   };
+}
+
+/** Post-traitement : exposition, tone mapping, bloom, AO, qualité. */
+function postPatch(p: SceneProps): PostConfig {
+  return normalizePost({
+    exposure: p.postExposure,
+    toneMapping: p.postToneMapping,
+    bloomEnabled: p.bloomEnabled,
+    bloomThreshold: p.bloomThreshold,
+    bloomStrength: p.bloomStrength,
+    bloomRadius: p.bloomRadius,
+    aoEnabled: p.aoEnabled,
+    aoIntensity: p.aoIntensity,
+    aoRadius: p.aoRadius,
+    quality: p.quality,
+  });
 }
 
 /** Données de la visite au format de content.json (slugs dérivés des titres, uniques). */
@@ -322,6 +361,9 @@ function ViewerPreview(props: SceneProps) {
     v.setScanGrade(scanGradePatch(p));
     v.setDof(dofPatch(p));
     if (p.lensFov) v.setLens(p.lensFov);
+    v.setPost(postPatch(p));
+    // Exposition, bloom et brume pilotés par une timeline jour / nuit : elle garde la main.
+    v.time.invalidate();
     const tour = tourFromProps(p);
     v.setTour(tour);
     v.setUi(uiFromProps(p));
@@ -438,6 +480,16 @@ const config: Config<{}, Record<string, unknown>> = {
       dofFocusRange: slider('Flou — profondeur de la zone nette', 0, 300, 1),
       dofAperture: slider('Flou — ouverture (intensité)', 0, 10, 0.1, null),
       dofMaxBlur: slider('Flou — rayon maximal', 0, 30, 0.5, 'px'),
+      postExposure: slider('Exposition', 0.1, 4, 0.01, null),
+      postToneMapping: selectField('Tone mapping', TONE_MAPPINGS, 'Compresse les hautes lumières (lampes, vitres) sans les brûler. « Aucun » garde le rendu actuel.'),
+      bloomEnabled: checkbox('Bloom (halo des lumières)', 'Les zones très lumineuses débordent en halo : lampes et vitres la nuit'),
+      bloomThreshold: slider('Bloom — seuil', 0, 4, 0.01, null),
+      bloomStrength: slider('Bloom — force', 0, 3, 0.01, null),
+      bloomRadius: slider('Bloom — rayon', 0, 1, 0.01, null),
+      aoEnabled: checkbox('Occlusion ambiante (AO)', 'Assombrit coins et contacts. Désactivée par défaut : la texture du scan en contient déjà'),
+      aoIntensity: slider('AO — intensité', 0, 1, 0.01, null),
+      aoRadius: slider('AO — rayon', 0.2, 5, 0.1),
+      quality: selectField('Qualité', QUALITIES, 'Basse : bloom simplifié, sans AO, ombres plus légères, 4 lumières au plus. Ombres et lumières : appliqué au rechargement de l’aperçu.'),
       tourEnterS: slider('Entrée (orbite → première œuvre)', 0.5, 15, 0.1, 's'),
       tourBetweenS: slider('Entre deux œuvres', 0.5, 15, 0.1, 's'),
       tourExitS: slider('Sortie (retour à l’orbite)', 0.5, 15, 0.1, 's'),
@@ -549,6 +601,29 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.dofAperture}
             {fields.dofMaxBlur}
           </FieldGroup>
+          <FieldGroup label="Exposition et tone mapping">
+            {fields.postExposure}
+            {fields.postToneMapping}
+          </FieldGroup>
+          <FieldGroup label="Bloom">
+            {fields.bloomEnabled}
+            {fields.bloomThreshold}
+            {fields.bloomStrength}
+            {fields.bloomRadius}
+          </FieldGroup>
+          <FieldGroup label="Occlusion ambiante (AO)">
+            {fields.aoEnabled}
+            {fields.aoIntensity}
+            {fields.aoRadius}
+          </FieldGroup>
+          <FieldGroup label="Qualité">
+            {fields.quality}
+          </FieldGroup>
+          {isFull && (
+            <FieldGroup label="Jour / nuit (en local)">
+              <RenderDrive />
+            </FieldGroup>
+          )}
         </FieldTab>
         <FieldTab label="Outils">
           <FieldGroup label="Repères" defaultExpanded>
@@ -566,6 +641,7 @@ const config: Config<{}, Record<string, unknown>> = {
 /** Données initiales de Puck : réglages du projet ouvert. */
 function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
   const { focus, cutaway, mist, clay, scanGrade, dof, tour, ui, scenario } = cfg;
+  const post = normalizePost((cfg as { post?: Partial<PostConfig> }).post);
   return {
   root: {
     props: {
@@ -598,6 +674,16 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       dofFocusRange: dof.focusRange,
       dofAperture: dof.aperture,
       dofMaxBlur: dof.maxBlur,
+      postExposure: post.exposure,
+      postToneMapping: post.toneMapping,
+      bloomEnabled: post.bloomEnabled,
+      bloomThreshold: post.bloomThreshold,
+      bloomStrength: post.bloomStrength,
+      bloomRadius: post.bloomRadius,
+      aoEnabled: post.aoEnabled,
+      aoIntensity: post.aoIntensity,
+      aoRadius: post.aoRadius,
+      quality: post.quality,
       tourEnterS: tour.durations.enterMs / 1000,
       tourBetweenS: tour.durations.betweenMs / 1000,
       tourExitS: tour.durations.exitMs / 1000,
@@ -661,6 +747,7 @@ export default function SceneEditor({ project }: { project: string }) {
           scanGrade: scanGradePatch(p),
           dof: dofPatch(p),
           lens: { fov: p.lensFov },
+          post: postPatch(p),
           tour: tourFromProps(p),
           ui: uiFromProps(p),
           scenario: p.scenario,

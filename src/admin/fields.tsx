@@ -108,3 +108,24 @@ export function colorField(label: string): CustomField<string> {
     ),
   };
 }
+
+/** Champ Puck « liste déroulante » (options : [valeur, libellé]). */
+export function selectField<T extends string>(label: string, options: readonly (readonly [T, string])[], hint?: string): CustomField<T> {
+  return {
+    type: 'custom',
+    label,
+    render: ({ value, onChange, readOnly, id }) => (
+      <label htmlFor={id} className="bo-field">
+        <span className="bo-field__label">{label}</span>
+        {hint && <span className="bo-field__hint">{hint}</span>}
+        <select id={id} className="bo-input" value={value} disabled={readOnly} onChange={(e) => onChange(e.currentTarget.value as T)}>
+          {options.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+    ),
+  };
+}
