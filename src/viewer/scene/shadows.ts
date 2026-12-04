@@ -366,8 +366,9 @@ export function createShadows(opts: ShadowsOptions) {
   let dirty = true;
   let updates = 0;
   // Cadence maximale des recalculs (heure qui défile, gizmo) : le dernier état est
-  // toujours calculé, avec au plus ce retard.
-  const minInterval = mobile ? 200 : 66;
+  // toujours calculé, avec au plus ce retard. Ordinateur : à chaque image (≈ 1 à 1,5 ms),
+  // sinon les ombres avancent par à-coups quand le soleil défile. Mobile : 15 par seconde.
+  const minInterval = mobile ? 66 : 0;
   let lastUpdate = -Infinity;
   function invalidate() {
     dirty = true;
