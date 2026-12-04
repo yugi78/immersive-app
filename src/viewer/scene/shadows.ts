@@ -429,6 +429,11 @@ export function createShadows(opts: ShadowsOptions) {
       return { azimuth: r1(MathUtils.radToDeg(Math.atan2(d.x, d.z))), elevation: r1(MathUtils.radToDeg(Math.asin(MathUtils.clamp(d.y, -1, 1)))) };
     },
     sunHandle,
+    /** Centre de la scène et distance de la poignée du soleil (repère du cycle). */
+    center,
+    get handleDistance() {
+      return handleDist;
+    },
     get volumes(): readonly CullVolumeDef[] {
       return volumes;
     },

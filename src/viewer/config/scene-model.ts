@@ -300,42 +300,68 @@ export interface TimelineDef {
 }
 
 /**
- * Heure de la scène dans l'expérience (réglages locaux) : heure au démarrage, heure de
- * chaque mode, des œuvres et des zones du parcours ; changements d'heure en douceur.
+ * CYCLE DU SOLEIL : trajectoire toujours logique sur 24 h (lever, midi au plus haut,
+ * coucher, sous l'horizon la nuit où la lune prend le relais), orientée dans la scène.
+ * Ce n'est pas une position par état : on oriente la trajectoire entière, et l'heure place
+ * le soleil dessus. Chaque mode, œuvre ou zone peut avoir son propre cycle ; le passage de
+ * l'un à l'autre est interpolé.
  */
-/**
- * Course du soleil sur 24 h, calculée comme le vrai soleil : il fait le tour complet du
- * ciel (est → sud → ouest → sous l'horizon) en un jour. Sa hauteur et ses heures de
- * lever / coucher dépendent de la latitude et de la date (été haut et long, hiver bas et
- * court ; près des pôles, soleil de minuit ou nuit polaire). Heure solaire : midi = au
- * plus haut. Remplace l'azimut et la hauteur du soleil (timelines comprises) ; couleur et
- * intensité restent réglables et pilotables.
- */
-export interface SunPathDef {
-  enabled: boolean;
-  /** Direction du nord dans la scène (azimut, °). */
-  north: number;
-  /** Latitude du lieu (°, positive au nord ; Paris 48,85). */
-  latitude: number;
-  /** Jour de l'année (1 = 1er janvier ; 172 ≈ 21 juin). */
-  day: number;
+export interface SunCycleDef {
+  /**
+   * Orientation de la trajectoire (°, ordre Y puis X puis Z) : Y = côté du lever et du
+   * coucher, X = hauteur de la course, Z = bascule entre matin et soir.
+   */
+  rotation: [number, number, number];
+  /** Durée du jour : −1 (courte, soleil bas) … 1 (longue, soleil haut). */
+  season: number;
+  /** Décalage d'heure (h) : avance ou retarde le lever et le coucher. */
+  offset: number;
 }
-export const DEFAULT_SUN_PATH: SunPathDef = { enabled: false, north: 0, latitude: 48.85, day: 172 };
+export const DEFAULT_SUN_CYCLE: SunCycleDef = { rotation: [-40, 180, 0], season: 0.5, offset: 0 };
 
+/** Moment de l'expérience : heure et, au besoin, cycle propre. */
+export interface TimeMoment {
+  hour?: number;
+  cycle?: SunCycleDef;
+}
+
+/** Heure qui avance seule : figée à l'arrivée (holdMs), puis défile (speed, heures par minute). */
+export interface TimeFlowDef {
+  speed: number;
+  holdMs: number;
+}
+export const DEFAULT_TIME_FLOW: TimeFlowDef = { speed: 0, holdMs: 4000 };
+
+/**
+ * Heure de la scène dans l'expérience (réglages locaux) : heure et cycle du soleil au
+ * démarrage, de chaque mode, des œuvres et des zones du parcours ; transitions en douceur ;
+ * heure qui avance seule.
+ */
 export interface TimeDef {
-  sunPath?: SunPathDef;
+  /** Soleil sur son cycle (absent ou faux : position fixe réglée à la main). */
+  cycleOn?: boolean;
+  /** Cycle par défaut (démarrage, vue extérieure, et partout sans cycle propre). */
+  cycle?: SunCycleDef;
   /** Heure au démarrage et de la vue extérieure (défaut : midi). */
   startHour?: number;
   /** Heure de la visite guidée hors œuvre réglée (absent : inchangée). */
   tourHour?: number;
+  /** Cycle de la visite guidée hors œuvre réglée (absent : cycle par défaut). */
+  tourCycle?: SunCycleDef;
   /** Heure du parcours animé hors zone réglée (absent : inchangée). */
   motionHour?: number;
+  motionCycle?: SunCycleDef;
   /** Heure de certaines œuvres (identifiant d'œuvre → heure). */
   works?: Record<string, number>;
+  /** Cycle propre de certaines œuvres. */
+  workCycles?: Record<string, SunCycleDef>;
   /** Heure de certaines zones du parcours animé (identifiant de zone → heure). */
   zones?: Record<string, number>;
+  zoneCycles?: Record<string, SunCycleDef>;
   /** Durée d'un changement d'heure dans l'expérience (ms). */
   transitionMs?: number;
+  /** Heure qui avance seule (absent : figée). */
+  flow?: TimeFlowDef;
   /** Carte interactive : tirette de l'heure et bouton « sans éclairage » pour le visiteur. */
   mapControls?: boolean;
 }

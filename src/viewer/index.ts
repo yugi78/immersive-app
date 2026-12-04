@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
+import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -13,6 +13,7 @@ import { createShadows } from './scene/shadows';
 import { createPointLights } from './scene/pointLights';
 import { createMaterialLook } from './scene/materialLook';
 import { createTimeOfDay, patchPointLight, type TimeOfDay } from './scene/timeOfDay';
+import { createCycleHelper, fullCycle, sameCycle } from './scene/sunCycle';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
@@ -181,6 +182,14 @@ export interface Viewer {
     setTimelines(list: TimelineDef[]): void;
     readonly config: typeof DEFAULT_TIME & TimeDef;
     setConfig(def: TimeDef): void;
+    /** Cycle du soleil actuel (null : position fixe). */
+    readonly cycle: Readonly<SunCycleDef> | null;
+    /** Cycle du soleil, immédiatement ou en douceur (ms) ; null : position fixe. */
+    setCycle(c: SunCycleDef | null, ms?: number): void;
+    /** Trajectoire dessinée dans l'aperçu (cible du gizmo de rotation). */
+    cycleObject: Object3D;
+    /** Orientation de la trajectoire après un geste au gizmo (° X, Y, Z). */
+    cycleFromObject(): [number, number, number];
     /** Valeurs actuelles d'un élément (environment, sun, pl:<id>, mat:<clé>), à enregistrer dans un état. */
     capture(target: TimelineTarget): TimelineValues | null;
     /** Timeline qui pilote un élément, ou null. */
@@ -433,10 +442,33 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     { timelines: model.lighting?.timelines, hour: timeOf().startHour },
   );
-  timeOfDay.setSunPath(timeCfg.sunPath);
-  /** Heure voulue par l'expérience (mode, œuvre, zone) ; null : pas encore fixée. */
-  let wantedHour: number | null = null;
+  /**
+   * Moment voulu par l'expérience : clé (mode, œuvre, zone), heure (null : inchangée) et
+   * cycle du soleil (null : position fixe). Chaque moment sans réglage propre reprend
+   * celui de son mode, puis celui par défaut.
+   */
+  function wantedMoment(): { key: string; hour: number | null; cycle: SunCycleDef | null } {
+    const t = timeOf();
+    const pick = (c?: SunCycleDef) => (t.cycleOn ? fullCycle(c ?? t.cycle) : null);
+    if (tour.active) {
+      const id = tour.status().work?.id;
+      return { key: `tour:${id ?? ''}`, hour: (id ? t.works?.[id] : undefined) ?? t.tourHour ?? null, cycle: pick((id ? t.workCycles?.[id] : undefined) ?? t.tourCycle) };
+    }
+    if (scenario.inMotion) {
+      const z = scenario.zone ? String(scenario.zone) : '';
+      return { key: `motion:${z}`, hour: (z ? t.zones?.[z] : undefined) ?? t.motionHour ?? null, cycle: pick((z ? t.zoneCycles?.[z] : undefined) ?? t.motionCycle) };
+    }
+    return { key: 'start', hour: t.startHour, cycle: pick() };
+  }
+  /** Moment appliqué (null : pas encore ; '' : à réappliquer en douceur). */
+  let momentKey: string | null = null;
+  /** Heure qui avance : figée jusqu'à cet instant (arrivée sur un moment). */
+  let holdUntil = 0;
   let autoHour = true;
+  // Trajectoire du soleil dessinée dans l'aperçu (back-office), cible du gizmo de rotation.
+  const cycleHelper = createCycleHelper(scene, shadows.center, shadows.handleDistance);
+  let helpersOn = false;
+  let drawnCycle: SunCycleDef | null = null;
 
   const setLeakBackground = (on: boolean) => {
     lighting.setFallbackBackground(on ? LEAK_BACKGROUND : background);
@@ -900,18 +932,28 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
     // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
+    // Puis l'heure avance seule (si réglé), après un temps figé à l'arrivée.
     if (autoHour) {
       const t = timeOf();
-      const work = tour.active ? tour.status().work : null;
-      const want = tour.active
-        ? ((work ? t.works?.[work.id] : undefined) ?? t.tourHour ?? null)
-        : scenario.inMotion
-          ? ((scenario.zone ? t.zones?.[scenario.zone] : undefined) ?? t.motionHour ?? null)
-          : t.startHour;
-      if (want !== null && want !== wantedHour) timeOfDay.setHour(want, wantedHour === null ? 0 : t.transitionMs);
-      if (want !== null) wantedHour = want;
+      const m = wantedMoment();
+      if (m.key !== momentKey) {
+        const ms = momentKey === null ? 0 : t.transitionMs;
+        if (m.hour !== null) timeOfDay.setHour(m.hour, ms);
+        timeOfDay.setCycle(m.cycle, ms);
+        momentKey = m.key;
+        holdUntil = performance.now() + ms + (t.flow ?? DEFAULT_TIME_FLOW).holdMs;
+      } else {
+        const flow = t.flow ?? DEFAULT_TIME_FLOW;
+        if (flow.speed > 0 && performance.now() >= holdUntil && !timeOfDay.animating) timeOfDay.setHour(timeOfDay.hour + (flow.speed * delta) / 60);
+      }
     }
     timeOfDay.update(delta);
+    const cyc = timeOfDay.cycle;
+    cycleHelper.object.visible = helpersOn && !!cyc;
+    if (cyc && cycleHelper.object.visible && !sameCycle(cyc, drawnCycle)) {
+      cycleHelper.set(cyc);
+      drawnCycle = structuredClone(cyc);
+    }
     // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé.
     shadows.beforeRender();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
@@ -1163,6 +1205,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setObjectShadow: (id, flags) => shadows.setObjectShadow(id, flags),
       objectShadow: (id) => shadows.objectShadow(id),
       showHelpers: (on) => {
+        helpersOn = on;
         shadows.showHelpers(on);
         pointLights.showHelpers(on);
       },
@@ -1186,8 +1229,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setAuto(on) {
         autoHour = on;
-        // Reprise : l'heure voulue par l'expérience est réappliquée en douceur.
-        if (on) wantedHour = -1;
+        // Reprise : le moment voulu par l'expérience est réappliqué en douceur.
+        if (on) momentKey = '';
       },
       get neutral() {
         return lighting.uniforms.uNeutral.value === 1;
@@ -1206,9 +1249,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setConfig(def) {
         timeCfg = { ...def };
-        timeOfDay.setSunPath(timeCfg.sunPath);
-        if (autoHour) wantedHour = -1;
+        if (autoHour) momentKey = '';
       },
+      get cycle() {
+        return timeOfDay.cycle;
+      },
+      setCycle: (c, ms = 0) => timeOfDay.setCycle(c, ms),
+      cycleObject: cycleHelper.object,
+      cycleFromObject: () => cycleHelper.rotation(),
       capture: (target) => timeOfDay.capture(target),
       driverOf: (target) => timeOfDay.driverOf(target)?.id ?? null,
       invalidate: () => timeOfDay.invalidate(),
@@ -1232,6 +1280,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       scenario.dispose();
       orbit.dispose();
       scan?.dispose();
+      cycleHelper.dispose();
       dof.dispose();
       renderer.dispose();
       renderer.domElement.remove();

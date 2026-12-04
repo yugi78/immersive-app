@@ -211,6 +211,25 @@ function timelines(list: unknown) {
 }
 
 /** Heure de l'expérience : démarrage, modes, œuvres, zones, durée des changements. */
+/** Cycle du soleil : orientation (°), durée du jour (−1…1), décalage d'heure (h). */
+function cycle(c: unknown, n: string) {
+  if (c === undefined) return undefined;
+  if (!isObj(c)) throw new Error(`${n} : objet attendu`);
+  const rot = vec3(c.rotation, `${n}.rotation`);
+  if (rot.some((x) => Math.abs(x) > 720)) throw new Error(`${n}.rotation : entre −720 et 720`);
+  return { rotation: rot, season: range(c.season, `${n}.season`, -1, 1) ?? 0, offset: range(c.offset, `${n}.offset`, -12, 12) ?? 0 };
+}
+function cycles(v: unknown, n: string) {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) throw new Error(`${n} : objet attendu`);
+  const o: Record<string, ReturnType<typeof cycle>> = {};
+  for (const [id, c] of Object.entries(v)) {
+    if (!ID.test(id)) throw new Error(`${n} : identifiant invalide`);
+    o[id] = cycle(c, `${n}.${id}`);
+  }
+  return Object.keys(o).length ? o : undefined;
+}
+
 function time(v: unknown) {
   if (v === undefined) return undefined;
   if (!isObj(v)) throw new Error('lighting.time : objet attendu');
@@ -233,17 +252,19 @@ function time(v: unknown) {
     zones: hours(v.zones, 'zones'),
     transitionMs: range(v.transitionMs, `${n}.transitionMs`, 0, 60000),
     mapControls: bool(v.mapControls, `${n}.mapControls`),
-    sunPath: (() => {
-      const p = v.sunPath;
-      if (p === undefined) return undefined;
-      if (!isObj(p)) throw new Error(`${n}.sunPath : objet attendu`);
-      return {
-        enabled: bool(p.enabled, `${n}.sunPath.enabled`) ?? false,
-        north: range(p.north, `${n}.sunPath.north`, -360, 360) ?? 0,
-        latitude: range(p.latitude, `${n}.sunPath.latitude`, -90, 90) ?? 48.85,
-        day: range(p.day, `${n}.sunPath.day`, 1, 366) ?? 172,
-      };
-    })(),
+    cycleOn: bool(v.cycleOn, `${n}.cycleOn`),
+    cycle: cycle(v.cycle, `${n}.cycle`),
+    tourCycle: cycle(v.tourCycle, `${n}.tourCycle`),
+    motionCycle: cycle(v.motionCycle, `${n}.motionCycle`),
+    workCycles: cycles(v.workCycles, `${n}.workCycles`),
+    zoneCycles: cycles(v.zoneCycles, `${n}.zoneCycles`),
+    flow:
+      v.flow === undefined
+        ? undefined
+        : (() => {
+            if (!isObj(v.flow)) throw new Error(`${n}.flow : objet attendu`);
+            return { speed: range(v.flow.speed, `${n}.flow.speed`, 0, 120) ?? 0, holdMs: range(v.flow.holdMs, `${n}.flow.holdMs`, 0, 120000) ?? 4000 };
+          })(),
   });
   return Object.keys(out).length ? out : undefined;
 }

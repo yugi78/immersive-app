@@ -1,5 +1,6 @@
 import { Color, MathUtils, Vector3 } from 'three';
-import type { PointLightDef, SunPathDef, TimelineDef, TimelineTarget, TimelineValues } from '../config/scene-model';
+import type { PointLightDef, SunCycleDef, TimelineDef, TimelineTarget, TimelineValues } from '../config/scene-model';
+import { cycleSun, mixCycles, sameCycle } from './sunCycle';
 
 /**
  * HEURE DE LA SCÈNE et TIMELINES JOUR / NUIT.
@@ -19,7 +20,8 @@ import type { PointLightDef, SunPathDef, TimelineDef, TimelineTarget, TimelineVa
 /** Propriétés pilotables par type d'élément (et leurs bornes de lecture). */
 export const DRIVEN: Record<string, string[]> = {
   environment: ['intensity', 'tint', 'rotation'],
-  sun: ['azimuth', 'elevation', 'color', 'intensity', 'twilight', 'moonColor', 'moonIntensity'],
+  // Direction du soleil : jamais par état, elle vient du cycle (scene/sunCycle.ts).
+  sun: ['color', 'intensity', 'twilight', 'moonColor', 'moonIntensity'],
   pl: ['color', 'intensity', 'range'],
   mat: ['exposure', 'emissive', 'emissiveIntensity'],
 };
@@ -77,29 +79,6 @@ function mix(a: TimelineValues, b: TimelineValues, t: number): TimelineValues {
   return out;
 }
 
-/** Déclinaison du soleil (rad) au jour `day` de l'année : +23,44° au solstice de juin. */
-export const declination = (day: number) => MathUtils.degToRad(23.44) * Math.sin((2 * Math.PI * (day - 81)) / 365);
-
-/**
- * Direction du soleil à l'heure solaire h (12 h : au plus haut), pour une latitude et un
- * jour donnés : formules astronomiques usuelles (est, nord, haut), puis tournées selon le
- * nord de la scène. Le soleil fait le tour complet en 24 h.
- */
-export function sunPathAt(path: SunPathDef, hour: number) {
-  const H = ((wrap(hour) - 12) / 24) * Math.PI * 2;
-  const phi = MathUtils.degToRad(MathUtils.clamp(path.latitude, -90, 90));
-  const dec = declination(path.day);
-  const east = -Math.cos(dec) * Math.sin(H);
-  const north = Math.cos(phi) * Math.sin(dec) - Math.sin(phi) * Math.cos(dec) * Math.cos(H);
-  const up = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H);
-  // Nord de la scène à l'azimut N ; l'est est à sa droite (N − 90°).
-  dirOf(path.north, 0, da).multiplyScalar(north);
-  dirOf(path.north - 90, 0, db).multiplyScalar(east);
-  const d = da.add(db).setY(up).normalize();
-  const r1 = (x: number) => Math.round(x * 100) / 100;
-  return { azimuth: r1(MathUtils.radToDeg(Math.atan2(d.x, d.z))), elevation: r1(MathUtils.radToDeg(Math.asin(MathUtils.clamp(d.y, -1, 1)))) };
-}
-
 /** Valeurs d'un élément à l'heure h selon une timeline (null : aucun état ne le renseigne). */
 export function evaluate(tl: TimelineDef, target: TimelineTarget, hour: number): TimelineValues | null {
   const keys = tl.keys.filter((k) => k.values[target]).sort((x, y) => x.hour - y.hour);
@@ -121,7 +100,9 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
   let hour = wrap(initial.hour);
   let anim: { from: number; delta: number; t: number; ms: number } | null = null;
   let dirty = true;
-  let sunPath: SunPathDef | null = null;
+  // Cycle du soleil (null : position fixe) et son changement en cours.
+  let cycle: SunCycleDef | null = null;
+  let cycleAnim: { from: SunCycleDef; to: SunCycleDef; t: number; ms: number } | null = null;
   const listeners = new Set<(h: number) => void>();
 
   /** Timeline qui pilote un élément (la première qui le déclare). */
@@ -133,10 +114,16 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
       for (const target of tl.targets) {
         if (driverOf(target) !== tl) continue;
         const v = evaluate(tl, target, hour);
-        if (v) sinks.write(target, v);
+        if (!v) continue;
+        // Anciennes timelines : la direction du soleil enregistrée dans un état est ignorée.
+        if (target === 'sun') {
+          delete v.azimuth;
+          delete v.elevation;
+        }
+        sinks.write(target, v);
       }
-    // Course du soleil : la direction suit l'heure, par-dessus les timelines.
-    if (sunPath?.enabled) sinks.write('sun', sunPathAt(sunPath, hour));
+    // Soleil sur son cycle : la direction suit l'heure.
+    if (cycle) sinks.write('sun', cycleSun(cycle, hour));
   }
 
   return {
@@ -161,7 +148,7 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
     },
     /** Changement d'heure en cours. */
     get animating() {
-      return !!anim;
+      return !!anim || !!cycleAnim;
     },
     get timelines(): readonly TimelineDef[] {
       return timelines;
@@ -171,23 +158,28 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
       dirty = true;
     },
     driverOf,
-    /** Course du soleil sur 24 h (null ou désactivée : direction réglée à la main). */
-    setSunPath(path: SunPathDef | null | undefined) {
-      const next = path?.enabled ? { ...path } : null;
-      if (JSON.stringify(next) === JSON.stringify(sunPath)) return;
-      sunPath = next;
+    /**
+     * Cycle du soleil : immédiatement (ms = 0) ou en douceur depuis le cycle actuel ;
+     * null : position fixe (réglée à la main).
+     */
+    setCycle(next: SunCycleDef | null, ms = 0) {
+      const target = cycleAnim?.to ?? cycle;
+      if (sameCycle(target, next)) return;
+      if (!next || !cycle || ms <= 0) {
+        cycleAnim = null;
+        cycle = next ? structuredClone(next) : null;
+      } else cycleAnim = { from: structuredClone(cycle), to: structuredClone(next), t: 0, ms };
       dirty = true;
     },
-    get sunPath() {
-      return sunPath;
+    /** Cycle affiché (pendant un changement : le mélange en cours). */
+    get cycle(): Readonly<SunCycleDef> | null {
+      return cycle;
     },
     /** Valeurs actuelles d'un élément, prêtes à enregistrer dans un état. */
     capture(target: TimelineTarget): TimelineValues | null {
       const v = sinks.read(target);
       if (!v) return null;
-      let keep = DRIVEN[kindOf(target)] ?? [];
-      // Course du soleil active : sa direction vient de l'heure, pas des états.
-      if (target === 'sun' && sunPath) keep = keep.filter((k) => k !== 'azimuth' && k !== 'elevation');
+      const keep = DRIVEN[kindOf(target)] ?? [];
       return Object.fromEntries(Object.entries(v).filter(([k, x]) => keep.includes(k) && x !== undefined));
     },
     /** Réapplique les timelines à la prochaine image (après un changement de réglage). */
@@ -206,6 +198,13 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
         hour = wrap(anim.from + anim.delta * e);
         dirty = true;
         if (anim.t >= 1) anim = null;
+      }
+      if (cycleAnim) {
+        cycleAnim.t = Math.min(1, cycleAnim.t + (dt * 1000) / cycleAnim.ms);
+        const e = cycleAnim.t * cycleAnim.t * (3 - 2 * cycleAnim.t);
+        cycle = mixCycles(cycleAnim.from, cycleAnim.to, e);
+        dirty = true;
+        if (cycleAnim.t >= 1) cycleAnim = null;
       }
       if (!dirty) return;
       apply();
