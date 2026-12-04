@@ -169,7 +169,7 @@ function pointLights(list: unknown) {
   return out.length ? out : undefined;
 }
 
-const TARGET = /^(environment|sun|pl:[\w-]{1,40}|mat:[\w-]{1,40})$/;
+const TARGET = /^(environment|sun|render|pl:[\w-]{1,40}|mat:[\w-]{1,40})$/;
 const hourOf = (v: unknown, n: string) => range(v, n, 0, 24);
 
 /** Timelines jour / nuit : états nommés sur 24 h, valeurs (nombres, couleurs) par élément piloté. */

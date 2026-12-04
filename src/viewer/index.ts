@@ -8,6 +8,8 @@ import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
+import { createPost } from './scene/post';
+import { lowQuality, normalizePost, type PostConfig } from './config/post';
 import { createLighting } from './scene/lighting';
 import { createShadows } from './scene/shadows';
 import { createPointLights } from './scene/pointLights';
@@ -70,6 +72,10 @@ export interface Viewer {
   setScanGrade(patch: Partial<ScanGradeSettings>): void;
   /** Modifie le flou de profondeur de champ à chaud (dont l'activation). */
   setDof(patch: Partial<DofSettings>): void;
+  /** Post-traitement (exposition, tone mapping, bloom, AO, qualité), à chaud. */
+  setPost(patch: Partial<PostConfig>): void;
+  /** Effets de post-traitement réellement actifs (qualité comprise). */
+  readonly postStats: { active: boolean; bloom: boolean; ao: boolean; low: boolean; bloomLevels: number };
   /** Champ de vision vertical (degrés) des caméras en perspective, à chaud. */
   setLens(fov: number): void;
   /** Remplace le design de l'interface à chaud (back-office). */
@@ -397,6 +403,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Éclairage des matériaux éclairés (unlit: false) : environnement couleur unie ou HDR. Sans
   // effet sur les matériaux sans ombrage. L'arrière-plan reste la brume, sauf si
   // l'environnement est affiché en fond.
+  // Qualité (onglet Rendu) : basse = ombre PCF 1024 px et 4 lumières au plus (auto : sur mobile).
+  const postInit = normalizePost((cfg as { post?: Partial<PostConfig> }).post);
+  const lowGfx = lowQuality(postInit.quality, isMobile());
   const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase);
   for (const a of assets) lighting.apply(a.root);
   await lighting.ready();
@@ -407,11 +416,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     box: reference.box,
     sun: model.lighting?.sun,
     volumes: model.lighting?.cullVolumes,
-    mobile: isMobile(),
+    mobile: lowGfx,
   });
   for (const a of assets) shadows.addObject(objOf(a).id, a.root, objOf(a).shadow);
   // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
-  const pointLights = createPointLights(scene, model.lighting?.pointLights, isMobile());
+  const pointLights = createPointLights(scene, model.lighting?.pointLights, lowGfx);
   const materialLook = createMaterialLook();
   for (const a of assets) materialLook.register(objOf(a).material, a.root, matOf(objOf(a)));
   // Heure de la scène : timelines jour / nuit (environnement, soleil, lumières, matériaux).
@@ -427,6 +436,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
           return l ? ({ ...DEFAULT_POINT_LIGHT, ...l } as unknown as TimelineValues) : null;
         }
         if (target.startsWith('mat:')) return materialLook.get(target.slice(4)) as TimelineValues | null;
+        if (target === 'render') {
+          const p = post.settings;
+          const m = mist.settings;
+          return { exposure: p.exposure, bloomStrength: p.bloomStrength, bloomThreshold: p.bloomThreshold, mistColor: m.color, mistStart: m.startDistance, mistEnd: m.endDistance };
+        }
         return null;
       },
       write(target: TimelineTarget, v: TimelineValues) {
@@ -437,6 +451,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
           const key = target.slice(4);
           const cur = materialLook.get(key);
           if (cur) materialLook.set(key, { ...cur, ...v });
+        } else if (target === 'render') {
+          const pick = <T,>(k: string) => (v[k] as T | undefined);
+          post.set(Object.fromEntries(Object.entries({ exposure: pick<number>('exposure'), bloomStrength: pick<number>('bloomStrength'), bloomThreshold: pick<number>('bloomThreshold') }).filter(([, x]) => x !== undefined)));
+          const mp = Object.fromEntries(Object.entries({ color: pick<string>('mistColor'), startDistance: pick<number>('mistStart'), endDistance: pick<number>('mistEnd') }).filter(([, x]) => x !== undefined));
+          if (Object.keys(mp).length) {
+            mist.set(mp);
+            background.set(mist.settings.color);
+          }
         }
       },
     },
@@ -696,6 +718,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   /** Intensité du flou de profondeur (0–1), lissée. */
   let dofAmount = 1;
   const dof = createDof(renderer, cfg.dof, isMobile() ? 16 : 32);
+  // Post-traitement (exposition, tone mapping, bloom, AO) : neutre par défaut = rendu direct.
+  const post = createPost({ renderer, dof, initial: postInit, mobile: isMobile() });
 
   /** Champ de vision vertical de référence (Rendu › Caméra), modifiable à chaud. */
   let baseFov = cfg.camera.fov;
@@ -964,14 +988,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       const wantDof = scenario.inMotion && !scenarioCfg.motion.dof ? 0 : 1;
       dofAmount += (wantDof - dofAmount) * (1 - Math.exp(-4 * delta));
       if (Math.abs(dofAmount - wantDof) < 0.002) dofAmount = wantDof;
-      dof.render(scene, viewCam, viewCam.position.distanceTo(lookPoint), dofAmount);
+      post.render(scene, viewCam, viewCam.position.distanceTo(lookPoint), dofAmount);
     }
   }
 
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -1004,6 +1028,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setDof(patch) {
       dof.set(patch);
+    },
+    setPost(patch) {
+      post.set(patch);
+    },
+    get postStats() {
+      return post.stats();
     },
     setClay(patch) {
       clayGrade.set(patch);
@@ -1281,6 +1311,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       orbit.dispose();
       scan?.dispose();
       cycleHelper.dispose();
+      post.dispose();
       dof.dispose();
       renderer.dispose();
       renderer.domElement.remove();

@@ -24,6 +24,8 @@ export const DRIVEN: Record<string, string[]> = {
   sun: ['color', 'intensity', 'twilight', 'moonColor', 'moonIntensity'],
   pl: ['color', 'intensity', 'range'],
   mat: ['exposure', 'emissive', 'emissiveIntensity'],
+  // Rendu : exposition, bloom, brume (et fond, de la couleur de la brume).
+  render: ['exposure', 'bloomStrength', 'bloomThreshold', 'mistColor', 'mistStart', 'mistEnd'],
 };
 export const kindOf = (target: TimelineTarget) => (target.startsWith('pl:') ? 'pl' : target.startsWith('mat:') ? 'mat' : target);
 

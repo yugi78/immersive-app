@@ -1,5 +1,6 @@
 import {
   DepthTexture,
+  type Texture,
   HalfFloatType,
   ShaderMaterial,
   Vector2,
@@ -144,6 +145,25 @@ export function createDof(renderer: WebGLRenderer, initial: DofConfig, samples: 
     quad.render(renderer);
   }
 
+  /**
+   * Flou appliqué à une image déjà rendue (post-traitement HDR) : couleur et profondeur
+   * données, résultat dans `out` (cible linéaire : pas de conversion sRGB ici).
+   */
+  function pass(color: Texture, depth: Texture, camera: PerspectiveCamera, autoFocusDistance: number, amount: number, out: WebGLRenderTarget) {
+    const u = material.uniforms;
+    renderer.getDrawingBufferSize(size);
+    u.uTexel.value.set(1 / size.x, 1 / size.y);
+    u.tColor.value = color;
+    u.tDepth.value = depth;
+    u.uNear.value = camera.near;
+    u.uFar.value = camera.far;
+    u.uFocus.value = cfg.autoFocus ? autoFocusDistance : cfg.focusDistance;
+    u.uMaxBlur.value = cfg.maxBlur * renderer.getPixelRatio() * Math.min(Math.max(amount, 0), 1);
+    renderer.setRenderTarget(out);
+    quad.render(renderer);
+    renderer.setRenderTarget(null);
+  }
+
   /** Modifie des réglages à chaud (back-office). */
   function set(patch: Partial<DofConfig>) {
     Object.assign(cfg, patch);
@@ -157,5 +177,16 @@ export function createDof(renderer: WebGLRenderer, initial: DofConfig, samples: 
     material.dispose();
   }
 
-  return { settings: cfg as Readonly<DofConfig>, render, set, dispose };
+  return {
+    settings: cfg as Readonly<DofConfig>,
+    render,
+    pass,
+    /** Flou actif (réglage) : sinon, son propre rendu intermédiaire est libéré. */
+    get enabled() {
+      return cfg.enabled;
+    },
+    release,
+    set,
+    dispose,
+  };
 }
