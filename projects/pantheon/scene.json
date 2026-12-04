@@ -8,7 +8,11 @@
       "id": "paris",
       "name": "Ville (contexte)",
       "material": "clay",
-      "file": "/projects/pantheon/models/opt/paris.glb",
+      "color": {
+        "shadows": -1,
+        "contrast": 0.76
+      },
+      "file": "/projects/pantheon/models/paris.glb",
       "merge": false
     },
     {
@@ -19,7 +23,11 @@
       "map": {
         "views": true
       },
-      "file": "/projects/pantheon/models/opt/cull_pantheon.glb",
+      "color": {
+        "shadows": -0.68,
+        "contrast": 0.73
+      },
+      "file": "/projects/pantheon/models/cull_maquette.glb",
       "merge": true
     },
     {
@@ -31,7 +39,11 @@
         "views": true,
         "minimap": true
       },
-      "file": "/projects/pantheon/models/opt/sol_pantheon.glb",
+      "color": {
+        "shadows": -0.58,
+        "contrast": 0.75
+      },
+      "file": "/projects/pantheon/models/sol_maquette.glb",
       "merge": true
     },
     {
@@ -54,7 +66,7 @@
       },
       "pick": true,
       "type": "tiled",
-      "manifest": "/projects/pantheon/models/scan_tiles/manifest.json",
+      "manifest": "/projects/pantheon/models/scan_tiles_normal/manifest.json",
       "transform": [
         1.39382372288,
         0,
@@ -103,7 +115,7 @@
   ],
   "materials": {
     "clay": {
-      "unlit": true,
+      "unlit": false,
       "cutaway": true,
       "cuts": [
         "d-0tcwuz"
@@ -112,7 +124,7 @@
       "mist": true
     },
     "clay-coupe": {
-      "unlit": true,
+      "unlit": false,
       "doubleSided": true,
       "cutaway": true,
       "grade": "clay",
@@ -124,10 +136,405 @@
       "mist": true
     },
     "scan": {
-      "unlit": true,
+      "unlit": false,
       "cutaway": true,
       "grade": "scan",
       "mist": false
+    }
+  },
+  "lighting": {
+    "environment": {
+      "mode": "sky",
+      "color": "#ffffff",
+      "file": "/projects/pantheon/env/rotes_rathaus_1k.hdr",
+      "nightFile": "/projects/pantheon/env/rathaus_1k.hdr",
+      "hdrLight": false,
+      "sky": {
+        "turbidity": 1,
+        "rayleigh": 4,
+        "mieCoefficient": 0.011,
+        "mieDirectionalG": 0.721,
+        "exposure": 0.1147,
+        "stars": 2.85,
+        "moonSize": 3.96,
+        "sunSize": 3.3,
+        "milkyWay": 1.19,
+        "nightCloud": "#303d5a"
+      },
+      "intensity": 1.53,
+      "tint": "#ffffff",
+      "background": true
+    },
+    "sun": {
+      "enabled": true,
+      "azimuth": 91.5,
+      "elevation": -1.5,
+      "color": "#ffffff",
+      "intensity": 0.99,
+      "softness": 5,
+      "resolution": 1024,
+      "margin": 60,
+      "moonColor": "#d1daf0",
+      "moonIntensity": 0.22
+    },
+    "cullVolumes": [
+      {
+        "id": "volume-1",
+        "name": "Boîte 1",
+        "shape": "box",
+        "position": [
+          -9.87,
+          83.58,
+          95.58
+        ],
+        "rotation": [
+          0,
+          -18.31,
+          0
+        ],
+        "scale": [
+          23.011,
+          7.766,
+          13.673
+        ]
+      },
+      {
+        "id": "volume-2",
+        "name": "Boîte 1 (copie)",
+        "shape": "box",
+        "position": [
+          -18.96,
+          83.58,
+          125.06
+        ],
+        "rotation": [
+          0,
+          -18.31,
+          0
+        ],
+        "scale": [
+          23.011,
+          7.766,
+          13.673
+        ]
+      },
+      {
+        "id": "volume-3",
+        "name": "Boîte 1 (copie) (copie)",
+        "shape": "box",
+        "position": [
+          35.66,
+          83.58,
+          141.09
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          13.673
+        ]
+      },
+      {
+        "id": "volume-4",
+        "name": "Boîte 1kjrjn",
+        "shape": "box",
+        "position": [
+          45.39,
+          83.58,
+          112.01
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          13.673
+        ]
+      },
+      {
+        "id": "volume-5",
+        "name": "Boîte 1oo",
+        "shape": "box",
+        "position": [
+          37.94,
+          83.58,
+          98.14
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-6",
+        "name": "Boîte 1 féa",
+        "shape": "box",
+        "position": [
+          7.47,
+          83.58,
+          88.83
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-7",
+        "name": "Boîte 1 (ff",
+        "shape": "box",
+        "position": [
+          27.27,
+          83.58,
+          80.08
+        ],
+        "rotation": [
+          0,
+          -17.26,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-8",
+        "name": "Boîte 1dd",
+        "shape": "box",
+        "position": [
+          3.48,
+          83.58,
+          156.73
+        ],
+        "rotation": [
+          0,
+          -17.26,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-9",
+        "name": "Boîte 1 dede",
+        "shape": "box",
+        "position": [
+          -8.01,
+          83.58,
+          139.37
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-10",
+        "name": "Boîte 1dd",
+        "shape": "box",
+        "position": [
+          22.42,
+          83.58,
+          149.37
+        ],
+        "rotation": [
+          0,
+          -17.78,
+          0
+        ],
+        "scale": [
+          15.515,
+          7.766,
+          15.325
+        ]
+      },
+      {
+        "id": "volume-11",
+        "name": "Cylindre 11",
+        "shape": "cylinder",
+        "position": [
+          15.23,
+          104.71,
+          118.69
+        ],
+        "rotation": [
+          0,
+          -16.43,
+          0
+        ],
+        "scale": [
+          29.148,
+          11.897,
+          29.235
+        ]
+      }
+    ],
+    "pointLights": [
+      {
+        "id": "lumiere-1",
+        "name": "Lumière 1",
+        "position": [
+          14.19,
+          82.34,
+          118.73
+        ],
+        "color": "#ffd8a8",
+        "intensity": 0,
+        "range": 24.5,
+        "decay": 2
+      }
+    ],
+    "timelines": [
+      {
+        "id": "timeline-1",
+        "name": "midi",
+        "keys": [
+          {
+            "id": "etat-dai56m",
+            "name": "0 h 00",
+            "hour": 0,
+            "values": {
+              "sun": {
+                "color": "#ffffff",
+                "intensity": 0.99,
+                "twilight": 6,
+                "moonColor": "#a9c1ff",
+                "moonIntensity": 0.15
+              },
+              "environment": {
+                "intensity": 4.01,
+                "rotation": 0,
+                "tint": "#ffffff"
+              },
+              "pl:lumiere-1": {
+                "color": "#ffd8a8",
+                "intensity": 106,
+                "range": 24.5
+              }
+            }
+          },
+          {
+            "id": "etat-5cb2sn",
+            "name": "11 h 45",
+            "hour": 11.75,
+            "values": {
+              "sun": {
+                "color": "#ffffff",
+                "intensity": 0.99,
+                "twilight": 6,
+                "moonColor": "#a9c1ff",
+                "moonIntensity": 0.15
+              }
+            }
+          },
+          {
+            "id": "etat-cyk62f",
+            "name": "12 h 00",
+            "hour": 12,
+            "values": {
+              "environment": {
+                "intensity": 1.03,
+                "rotation": 0,
+                "tint": "#ffffff"
+              },
+              "pl:lumiere-1": {
+                "color": "#ffd8a8",
+                "intensity": 0,
+                "range": 24.5
+              }
+            }
+          },
+          {
+            "id": "etat-jxkh7e",
+            "name": "12 h 30",
+            "hour": 12.5,
+            "values": {
+              "environment": {
+                "intensity": 1.03,
+                "rotation": 0,
+                "tint": "#ffffff"
+              }
+            }
+          },
+          {
+            "id": "etat-2f51bj",
+            "name": "23 h 45",
+            "hour": 23.75,
+            "values": {
+              "sun": {
+                "color": "#ffffff",
+                "intensity": 0.99,
+                "twilight": 6,
+                "moonColor": "#a9c1ff",
+                "moonIntensity": 0.15
+              },
+              "environment": {
+                "intensity": 4.1,
+                "rotation": 0,
+                "tint": "#ffffff"
+              }
+            }
+          }
+        ],
+        "targets": [
+          "sun",
+          "environment",
+          "pl:lumiere-1"
+        ]
+      }
+    ],
+    "time": {
+      "startHour": 12.5,
+      "works": {
+        "w-exemple1": 22.5,
+        "w-exemple2": 12,
+        "w-dzhw0gg0n": 5,
+        "w-r7bhpgb20": 24
+      },
+      "cycleOn": true,
+      "cycle": {
+        "rotation": [
+          -59.8,
+          -7.7,
+          -112
+        ],
+        "season": 1,
+        "offset": 0.5
+      },
+      "flow": {
+        "speed": 12,
+        "holdMs": 4000
+      }
     }
   },
   "decoders": {
