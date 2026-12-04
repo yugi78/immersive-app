@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_ENVIRONMENT, type EnvironmentDef, type LightingDef } from '../viewer/config/scene-model';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_ENVIRONMENT, DEFAULT_SUN, MAX_CULL_VOLUMES, type CullVolumeDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
+import type { Vec3 } from '../viewer/config/types';
 import { activeProject } from './project';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
-import { Button } from './tourFields';
+import { Button, XYZ } from './tourFields';
 import { Slider } from './fields';
 
 /**
- * Lumières de la scène (outliner de l'onglet Outils, administration locale) : pour
- * l'instant l'ENVIRONNEMENT des matériaux éclairés (couleur unie ou image HDR). Réglages
+ * Lumières de la scène (outliner de l'onglet Outils, administration locale) :
+ * ENVIRONNEMENT des matériaux éclairés (couleur unie ou image HDR), SOLEIL (ombre portée)
+ * et VOLUMES DE CULL D'OMBRE (boîtes / sphères qui laissent passer le soleil). Réglages
  * appliqués à chaud dans l'aperçu, enregistrés dans scene.json avec la structure.
  */
 type Env = typeof DEFAULT_ENVIRONMENT;
 
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="bo-field bo-color">
       <span className="bo-color__swatch" style={{ background: value }}>
@@ -133,34 +135,415 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
   );
 }
 
-/** Section « Lumières » de l'outliner. `lighting` : état de la structure (scene.json). */
-export function LightingSection({ lighting, onChange }: { lighting: LightingDef | undefined; onChange: (next: LightingDef) => void }) {
+
+function Switch({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="bo-field bo-switch">
+      <span className="bo-switch__text">
+        <span className="bo-field__label">{label}</span>
+        {hint && <span className="bo-field__hint">{hint}</span>}
+      </span>
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <span className="bo-switch__track" aria-hidden="true" />
+    </label>
+  );
+}
+
+type Sun = typeof DEFAULT_SUN;
+type Gizmo = 'translate' | 'rotate' | 'scale' | null;
+
+function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean; onGizmo: () => void; onChange: (patch: SunDef) => void }) {
   const viewer = useViewer();
-  const [open, setOpen] = useState(false);
+  const stats = viewer?.lighting.stats();
+  return (
+    <div className="bo-inspector">
+      <p className="bo-field__hint">
+        Lumière directionnelle unique. Elle s’AJOUTE à l’environnement sur les matériaux éclairés : les zones au soleil
+        s’éclaircissent, les zones à l’ombre gardent leur texture. Le bâtiment étant fermé, l’intérieur reste à l’ombre :
+        placez des volumes de cull d’ombre sur les fenêtres pour laisser entrer la lumière.
+      </p>
+      <Switch label="Allumé" hint="Éteint : rendu identique à sans soleil, aucun coût" checked={sun.enabled} onChange={(enabled) => onChange({ enabled })} />
+      <Slider label="Azimut" min={-180} max={180} step={0.5} unit="°" value={sun.azimuth} onChange={(azimuth) => onChange({ azimuth })} />
+      <Slider label="Hauteur" min={0} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
+      <div className="bo-row">
+        <Button on={gizmo} icon={<Icon.move size={15} />} disabled={!viewer?.editor || !sun.enabled} onClick={onGizmo}>
+          Orienter au gizmo
+        </Button>
+      </div>
+      <span className="bo-field__hint">Déplacez la sphère jaune : la lumière vient de sa direction, vers le centre du bâtiment.</span>
+      <ColorField label="Couleur" value={sun.color} onChange={(color) => onChange({ color })} />
+      <Slider label="Intensité" min={0} max={5} step={0.01} unit={null} value={sun.intensity} onChange={(intensity) => onChange({ intensity })} />
+      <Switch label="Ombre portée" hint="Sinon : lumière seule, sans ombre (aucune carte d’ombre)" checked={sun.shadows} onChange={(shadows) => onChange({ shadows })} />
+      {sun.shadows && (
+        <>
+          <Slider label="Flou des bords" min={0} max={20} step={0.5} unit={null} value={sun.softness} onChange={(softness) => onChange({ softness })} />
+          <label className="bo-field">
+            <span className="bo-field__label">Résolution de la carte d’ombre</span>
+            <select className="bo-input" value={sun.resolution} onChange={(e) => onChange({ resolution: Number(e.currentTarget.value) as Sun['resolution'] })}>
+              <option value={1024}>1024 px · léger</option>
+              <option value={2048}>2048 px · conseillé</option>
+              <option value={4096}>4096 px · net, lourd (ordinateur)</option>
+            </select>
+            <span className="bo-field__hint">Mobile : plafonnée à 1024 px, ombre PCF (plus légère que VSM).</span>
+          </label>
+          <Slider label="Biais" min={-0.005} max={0.005} step={0.0001} unit={null} value={sun.bias} onChange={(bias) => onChange({ bias })} />
+          <Slider label="Biais normal" min={0} max={0.5} step={0.005} unit="m" value={sun.normalBias} onChange={(normalBias) => onChange({ normalBias })} />
+          <Slider label="Marge autour du bâtiment" min={0} max={60} step={1} unit="m" value={sun.margin} onChange={(margin) => onChange({ margin })} />
+          <span className="bo-field__hint">
+            Biais : à augmenter si des stries (« acné ») apparaissent ; trop fort, l’ombre se détache des pieds des murs. Marge : zone
+            couverte par l’ombre autour de l’objet de référence (plus grande = ombre moins nette).
+          </span>
+        </>
+      )}
+      {stats && sun.enabled && sun.shadows && (
+        <p className="bo-field__hint bo-mono">
+          Ombre {stats.type} · {stats.mapSize} px · {stats.mapMB} Mo de mémoire vidéo · recalculée {stats.updates} fois
+        </p>
+      )}
+      <div className="bo-row">
+        <Button variant="ghost" icon={<Icon.undo size={15} />} onClick={() => onChange({ ...DEFAULT_SUN, enabled: sun.enabled })}>
+          Réglages par défaut
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function VolumeEditor({
+  volume,
+  groups,
+  objects,
+  gizmo,
+  onGizmo,
+  onChange,
+  onDuplicate,
+  onDelete,
+}: {
+  volume: CullVolumeDef;
+  groups: string[];
+  objects: { id: string; name?: string }[];
+  gizmo: Gizmo;
+  onGizmo: (mode: Exclude<Gizmo, null>) => void;
+  onChange: (patch: Partial<CullVolumeDef>) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const viewer = useViewer();
+  const all = !volume.targets?.length;
+  return (
+    <div className="bo-inspector">
+      <p className="bo-field__hint">
+        Perce les ombres du soleil sans rien changer à l’affichage : les parties des objets situées dans le volume ne projettent
+        plus d’ombre, la lumière passe (fenêtre, oculus…). Visible en filaire orange dans l’aperçu du back-office seulement.
+      </p>
+      <label className="bo-field">
+        <span className="bo-field__label">Nom</span>
+        <input className="bo-input" value={volume.name ?? ''} placeholder={volume.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
+      </label>
+      <label className="bo-field">
+        <span className="bo-field__label">Groupe</span>
+        <input className="bo-input" list="bo-volume-groups" value={volume.group ?? ''} placeholder="Sans groupe" onChange={(e) => onChange({ group: e.currentTarget.value || undefined })} />
+        <datalist id="bo-volume-groups">
+          {groups.map((g) => (
+            <option key={g} value={g} />
+          ))}
+        </datalist>
+      </label>
+      <div className="bo-field">
+        <span className="bo-field__label">Forme</span>
+        <div className="bo-seg" role="radiogroup">
+          {(
+            [
+              ['box', 'Boîte'],
+              ['sphere', 'Sphère'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={volume.shape === id} className={volume.shape === id ? 'is-on' : ''} onClick={() => onChange({ shape: id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Switch label="Actif" checked={volume.enabled !== false} onChange={(v) => onChange({ enabled: v ? undefined : false })} />
+      <div className="bo-field">
+        <span className="bo-field__label">Placement</span>
+        <span className="bo-field__hint">Position (m)</span>
+        <XYZ value={volume.position as Vec3} onChange={(position) => onChange({ position })} />
+        <span className="bo-field__hint">Rotation (°)</span>
+        <XYZ value={volume.rotation as Vec3} onChange={(rotation) => onChange({ rotation })} />
+        <span className="bo-field__hint">{volume.shape === 'sphere' ? 'Diamètres (m)' : 'Dimensions (m)'}</span>
+        <XYZ value={volume.scale as Vec3} onChange={(scale) => onChange({ scale: scale.map((x) => Math.max(0.01, x)) as Vec3 })} />
+        <div className="bo-row">
+          <Button on={gizmo === 'translate'} icon={<Icon.move size={15} />} disabled={!viewer?.editor} onClick={() => onGizmo('translate')}>
+            Déplacer
+          </Button>
+          <Button on={gizmo === 'rotate'} icon={<Icon.rotate size={15} />} disabled={!viewer?.editor} onClick={() => onGizmo('rotate')}>
+            Tourner
+          </Button>
+          <Button on={gizmo === 'scale'} icon={<Icon.frame size={15} />} disabled={!viewer?.editor} onClick={() => onGizmo('scale')}>
+            Échelle
+          </Button>
+        </div>
+      </div>
+      <div className="bo-field">
+        <span className="bo-field__label">Objets percés</span>
+        <Switch
+          label="Tous les objets"
+          hint="Ceux dont l’option « Percé par les volumes » est active (inspecteur de l’objet)"
+          checked={all}
+          onChange={(v) => onChange({ targets: v ? undefined : objects.map((o) => o.id) })}
+        />
+        {!all &&
+          objects.map((o) => (
+            <label key={o.id} className="bo-check">
+              <input
+                type="checkbox"
+                checked={!!volume.targets?.includes(o.id)}
+                onChange={(e) => {
+                  const on = e.currentTarget.checked;
+                  const next = objects.map((x) => x.id).filter((id) => (id === o.id ? on : volume.targets?.includes(id)));
+                  onChange({ targets: next });
+                }}
+              />
+              <span>{o.name || o.id}</span>
+            </label>
+          ))}
+      </div>
+      <div className="bo-row">
+        <Button icon={<Icon.copy size={15} />} onClick={onDuplicate}>
+          Dupliquer
+        </Button>
+        <Button variant="ghost" icon={<Icon.trash size={15} />} onClick={onDelete}>
+          Supprimer
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const shapeLabel = (v: CullVolumeDef) => (v.shape === 'sphere' ? 'sphère' : 'boîte');
+
+/**
+ * Section « Lumières » de l'outliner. `lighting` : état de la structure (scene.json) ;
+ * `objects` : objets de la scène (cibles des volumes).
+ */
+export function LightingSection({
+  lighting,
+  objects,
+  onChange,
+}: {
+  lighting: LightingDef | undefined;
+  objects: { id: string; name?: string }[];
+  onChange: (next: LightingDef) => void;
+}) {
+  const viewer = useViewer();
+  const [sel, setSel] = useState<string | null>(null);
+  const [gizmo, setGizmo] = useState<Gizmo>(null);
+  // Dernier état connu : les rappels du gizmo (plusieurs par image) partent toujours du plus récent.
+  const latest = useRef(lighting);
+  latest.current = lighting;
+  const commit = (next: LightingDef) => {
+    latest.current = next;
+    onChange(next);
+  };
+
   const env: Env = { ...DEFAULT_ENVIRONMENT, ...lighting?.environment };
+  const sun: Sun = { ...DEFAULT_SUN, ...lighting?.sun };
+  const volumes = lighting?.cullVolumes ?? [];
+  const activeCount = volumes.filter((v) => v.enabled !== false).length;
+
+  // Repères (soleil, volumes) affichés tant que l'outliner est ouvert ; gizmo retiré au changement de sélection.
+  useEffect(() => {
+    viewer?.lighting.showHelpers(true);
+    return () => {
+      viewer?.lighting.showHelpers(false);
+      viewer?.editor?.detachGizmo();
+    };
+  }, [viewer]);
+  useEffect(() => {
+    const ed = viewer?.editor;
+    if (!ed) return;
+    ed.detachGizmo();
+    setGizmo(null);
+    const obj = sel?.startsWith('vol:') ? viewer.lighting.volumeObject(sel.slice(4)) : null;
+    ed.highlight(obj);
+    return () => ed.highlight(null);
+  }, [viewer, sel]);
+
   const patchEnv = (patch: EnvironmentDef) => {
-    onChange({ ...lighting, environment: { ...lighting?.environment, ...patch } });
+    const cur = latest.current;
+    commit({ ...cur, environment: { ...cur?.environment, ...patch } });
     viewer?.lighting.setEnvironment(patch);
   };
-  const label = env.mode === 'hdr' && env.file ? env.file.split('/').pop() : `couleur ${env.color}`;
+  const patchSun = (patch: SunDef) => {
+    const cur = latest.current;
+    commit({ ...cur, sun: { ...cur?.sun, ...patch } });
+    viewer?.lighting.setSun(patch);
+    if (patch.enabled === false && gizmo) {
+      viewer?.editor?.detachGizmo();
+      setGizmo(null);
+    }
+  };
+  const setVolumes = (list: CullVolumeDef[]) => {
+    const cur = latest.current;
+    commit({ ...cur, cullVolumes: list.length ? list : undefined });
+    viewer?.lighting.setVolumes(list);
+  };
+  const patchVolume = (id: string, patch: Partial<CullVolumeDef>) => {
+    const list = (latest.current?.cullVolumes ?? []).map((v) => (v.id === id ? Object.fromEntries(Object.entries({ ...v, ...patch }).filter(([, x]) => x !== undefined)) as unknown as CullVolumeDef : v));
+    setVolumes(list);
+    const obj = viewer?.lighting.volumeObject(id);
+    if (obj && sel === `vol:${id}`) viewer?.editor?.highlight(obj);
+  };
+
+  const newId = () => {
+    let i = volumes.length + 1;
+    while (volumes.some((v) => v.id === `volume-${i}`)) i++;
+    return `volume-${i}`;
+  };
+  /** Nouveau volume à 15 m devant la caméra de la vue. */
+  const addVolume = (shape: CullVolumeDef['shape']) => {
+    const cam = viewer?.editor?.viewCamera;
+    const p = cam ? cam.getWorldDirection(cam.position.clone()).multiplyScalar(15).add(cam.position) : null;
+    const r = (x: number) => Math.round(x * 100) / 100;
+    const id = newId();
+    const group = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4))?.group : undefined;
+    const v: CullVolumeDef = { id, name: `${shape === 'sphere' ? 'Sphère' : 'Boîte'} ${id.split('-')[1]}`, shape, position: p ? [r(p.x), r(p.y), r(p.z)] : [0, 0, 0], rotation: [0, 0, 0], scale: [4, 4, 4], ...(group ? { group } : {}) };
+    setVolumes([...volumes, v]);
+    setSel(`vol:${id}`);
+  };
+  const duplicate = (v: CullVolumeDef) => {
+    const id = newId();
+    const copy: CullVolumeDef = { ...structuredClone(v), id, name: `${v.name || v.id} (copie)`, position: [v.position[0] + 1, v.position[1], v.position[2]] };
+    setVolumes([...volumes, copy]);
+    setSel(`vol:${id}`);
+  };
+  const remove = (id: string) => {
+    setVolumes(volumes.filter((v) => v.id !== id));
+    setSel(null);
+  };
+
+  const toggleSunGizmo = () => {
+    const ed = viewer?.editor;
+    if (!ed || !viewer) return;
+    if (gizmo) {
+      ed.detachGizmo();
+      setGizmo(null);
+      return;
+    }
+    ed.attachObject('light:sun', viewer.lighting.sunHandle, 'translate', () => patchSun(viewer.lighting.sunFromHandle()));
+    setGizmo('translate');
+  };
+  const toggleVolumeGizmo = (id: string, mode: Exclude<Gizmo, null>) => {
+    const ed = viewer?.editor;
+    const obj = viewer?.lighting.volumeObject(id);
+    if (!ed || !obj) return;
+    if (gizmo === mode) {
+      ed.detachGizmo();
+      setGizmo(null);
+      ed.highlight(obj);
+      return;
+    }
+    ed.attachObject(`vol:${id}`, obj, mode, (t) => patchVolume(id, { position: t.position, rotation: t.rotation, scale: t.scale.map((x) => Math.max(0.01, Math.abs(x))) as Vec3 }));
+    setGizmo(mode);
+  };
+
+  // Volumes par groupe (ordre d'apparition) ; sans groupe en dernier.
+  const groups = [...new Set(volumes.map((v) => v.group).filter((g): g is string => !!g))];
+  const byGroup: [string | null, CullVolumeDef[]][] = [...groups.map((g) => [g, volumes.filter((v) => v.group === g)] as [string, CullVolumeDef[]]), [null, volumes.filter((v) => !v.group)]];
+  const setGroupEnabled = (g: string, on: boolean) => setVolumes(volumes.map((v) => (v.group === g ? { ...v, enabled: on ? undefined : false } : v)));
+
+  const row = (key: string, icon: ReactNode, name: string, tag: string, toggle?: { on: boolean; set: (v: boolean) => void }, child = false) => (
+    <li key={key} role="option" aria-selected={sel === key} className={`bo-outliner__row${child ? ' bo-outliner__row--child' : ''}${sel === key ? ' is-on' : ''}${toggle && !toggle.on ? ' is-hidden' : ''}`}>
+      <button type="button" className="bo-outliner__main" aria-pressed={sel === key} onClick={() => setSel((s) => (s === key ? null : key))}>
+        <span className="bo-outliner__icon">{icon}</span>
+        <span className="bo-outliner__name">{name}</span>
+        <span className="bo-tag">{tag}</span>
+      </button>
+      {toggle && (
+        <button type="button" className="bo-outliner__eye" aria-label={toggle.on ? 'Désactiver' : 'Activer'} title={toggle.on ? 'Désactiver' : 'Activer'} onClick={() => toggle.set(!toggle.on)}>
+          {toggle.on ? <Icon.eye size={15} /> : <Icon.close size={15} />}
+        </button>
+      )}
+    </li>
+  );
+
+  const envLabel = env.mode === 'hdr' && env.file ? env.file.split('/').pop()! : `couleur ${env.color}`;
+  const selVolume = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4)) : undefined;
   return (
     <>
       <ul className="bo-outliner" role="listbox" aria-label="Lumières de la scène">
-        <li role="option" aria-selected={open} className={`bo-outliner__row${open ? ' is-on' : ''}`}>
-          <button type="button" className="bo-outliner__main" aria-pressed={open} onClick={() => setOpen((v) => !v)}>
-            <span className="bo-outliner__icon">
-              <Icon.globe size={15} />
-            </span>
-            <span className="bo-outliner__name">Environnement</span>
-            <span className="bo-tag">
-              {label} · {env.intensity}
-            </span>
-          </button>
-        </li>
+        {row('environment', <Icon.globe size={15} />, 'Environnement', `${envLabel} · ${env.intensity}`)}
+        {row('sun', <Icon.sun size={15} />, 'Soleil', sun.enabled ? `${Math.round(sun.azimuth)}° / ${Math.round(sun.elevation)}° · ${sun.intensity}` : 'éteint', { on: sun.enabled, set: (enabled) => patchSun({ enabled }) })}
       </ul>
-      {open && (
-        <Inspect id="light:environment" open close={() => setOpen(false)} title="Environnement" subtitle={`Lumière ambiante · ${label}`} icon={<Icon.globe size={15} />}>
+      <div className="bo-outliner__group">
+        <span>Volumes de cull d’ombre</span>
+        <span className={`bo-tag${activeCount > MAX_CULL_VOLUMES ? ' bo-tag--warn' : ''}`} title={`Au plus ${MAX_CULL_VOLUMES} volumes actifs à la fois`}>
+          {activeCount} / {MAX_CULL_VOLUMES} actifs
+        </span>
+        <Button variant="ghost" icon={<Icon.box size={15} />} title="Nouvelle boîte (devant la caméra)" onClick={() => addVolume('box')} />
+        <Button variant="ghost" icon={<Icon.globe size={15} />} title="Nouvelle sphère (devant la caméra)" onClick={() => addVolume('sphere')} />
+      </div>
+      {activeCount > MAX_CULL_VOLUMES && <p className="bo-warn">Plus de {MAX_CULL_VOLUMES} volumes actifs : les suivants (dans l’ordre de la liste) sont ignorés.</p>}
+      {!volumes.length && <p className="bo-field__hint">Aucun volume. Ajoutez une boîte ou une sphère, puis placez-la sur une fenêtre au gizmo.</p>}
+      <ul className="bo-outliner" role="listbox" aria-label="Volumes de cull d’ombre">
+        {byGroup.map(([g, list]) =>
+          !list.length ? null : (
+            <li key={g ?? '-'} className="bo-outliner__nest">
+              {g && (
+                <div className="bo-outliner__group bo-outliner__group--sub">
+                  <span>{g}</span>
+                  <span className="bo-tag">{list.length}</span>
+                  <button
+                    type="button"
+                    className="bo-outliner__eye"
+                    title={list.some((v) => v.enabled !== false) ? 'Désactiver le groupe' : 'Activer le groupe'}
+                    aria-label={list.some((v) => v.enabled !== false) ? 'Désactiver le groupe' : 'Activer le groupe'}
+                    onClick={() => setGroupEnabled(g, !list.some((v) => v.enabled !== false))}
+                  >
+                    {list.some((v) => v.enabled !== false) ? <Icon.eye size={15} /> : <Icon.close size={15} />}
+                  </button>
+                </div>
+              )}
+              <ul className="bo-outliner">
+                {list.map((v) =>
+                  row(`vol:${v.id}`, v.shape === 'sphere' ? <Icon.globe size={15} /> : <Icon.box size={15} />, v.name || v.id, shapeLabel(v), { on: v.enabled !== false, set: (on) => patchVolume(v.id, { enabled: on ? undefined : false }) }, !!g),
+                )}
+              </ul>
+            </li>
+          ),
+        )}
+      </ul>
+
+      {sel === 'environment' && (
+        <Inspect id="light:environment" open close={() => setSel(null)} title="Environnement" subtitle={`Lumière ambiante · ${envLabel}`} icon={<Icon.globe size={15} />}>
           <EnvironmentEditor env={env} onChange={patchEnv} />
+        </Inspect>
+      )}
+      {sel === 'sun' && (
+        <Inspect id="light:sun" open close={() => setSel(null)} title="Soleil" subtitle={sun.enabled ? 'Lumière directionnelle · ombre portée' : 'Éteint'} icon={<Icon.sun size={15} />}>
+          <SunEditor sun={sun} gizmo={!!gizmo} onGizmo={toggleSunGizmo} onChange={patchSun} />
+        </Inspect>
+      )}
+      {selVolume && (
+        <Inspect
+          id={`light:vol:${selVolume.id}`}
+          open
+          close={() => setSel(null)}
+          title={selVolume.name || selVolume.id}
+          subtitle={`Volume de cull d’ombre · ${shapeLabel(selVolume)}${selVolume.group ? ` · ${selVolume.group}` : ''}`}
+          icon={selVolume.shape === 'sphere' ? <Icon.globe size={15} /> : <Icon.box size={15} />}
+        >
+          <VolumeEditor
+            volume={selVolume}
+            groups={groups}
+            objects={objects}
+            gizmo={gizmo}
+            onGizmo={(mode) => toggleVolumeGizmo(selVolume.id, mode)}
+            onChange={(patch) => patchVolume(selVolume.id, patch)}
+            onDuplicate={() => duplicate(selVolume)}
+            onDelete={() => remove(selVolume.id)}
+          />
         </Inspect>
       )}
     </>

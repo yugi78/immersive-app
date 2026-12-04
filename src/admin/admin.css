@@ -3024,3 +3024,40 @@ select.bo-input {
   font-size: 12px;
   font-weight: 550;
 }
+
+/* Outliner des lumières : en-têtes de groupe, volumes imbriqués, cases à cocher. */
+.bo-outliner__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 0 2px 0 10px;
+  color: var(--bo-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bo-outliner__group > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.bo-outliner__group--sub {
+  margin-top: 4px;
+  color: var(--bo-ink);
+}
+.bo-outliner__nest {
+  list-style: none;
+}
+.bo-outliner__row--child {
+  margin-left: 14px;
+}
+.bo-tag--warn {
+  background: #fff3bf;
+  color: #8a5a00;
+}
+.bo-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}

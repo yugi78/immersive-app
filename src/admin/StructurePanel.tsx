@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type LightingDef, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type LightingDef, type MaterialDef, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
 import { activeProject } from './project';
@@ -129,6 +129,35 @@ function ColorSection({ object, disabled, onChange }: { object: SceneObject; dis
           ))}
         </>
       )}
+    </div>
+  );
+}
+
+/** Ombres du soleil pour un objet : projette, reçoit, percé par les volumes de cull. */
+function ShadowSection({ object, onChange }: { object: SceneObject; onChange: (s: ObjectShadow | undefined) => void }) {
+  const viewer = useViewer();
+  const eff = viewer?.lighting.objectShadow(object.id);
+  const lit = eff?.lit ?? false;
+  const cur = { cast: eff?.cast ?? lit, receive: eff?.receive ?? lit, cull: eff?.cull ?? true };
+  const set = (k: keyof ObjectShadow, v: boolean) => {
+    const next = { ...object.shadow, [k]: v };
+    // Valeur par défaut (selon le matériau) : non enregistrée.
+    const def = { cast: lit, receive: true, cull: true };
+    const out = Object.fromEntries(Object.entries(next).filter(([key, x]) => x !== def[key as keyof ObjectShadow])) as ObjectShadow;
+    onChange(Object.keys(out).length ? out : undefined);
+  };
+  return (
+    <div className="bo-field">
+      <span className="bo-field__label">Ombres du soleil</span>
+      <Toggle label="Projette une ombre" hint={lit ? undefined : 'Matériau sans ombrage : désactivé par défaut'} checked={cur.cast} onChange={(v) => set('cast', v)} />
+      <Toggle
+        label="Reçoit les ombres"
+        hint={lit ? 'Ordinateur (VSM) : un objet qui reçoit projette aussi une ombre' : 'Seulement pour un matériau éclairé'}
+        checked={lit && cur.receive}
+        onChange={(v) => lit && set('receive', v)}
+      />
+      <Toggle label="Percé par les volumes de cull d’ombre" hint="Ses parties dans un volume ne projettent plus d’ombre" checked={cur.cull} onChange={(v) => set('cull', v)} />
+      {!viewer && <span className="bo-field__hint">Aperçu non chargé : valeurs par défaut affichées.</span>}
     </div>
   );
 }
@@ -365,6 +394,13 @@ export function StructurePanel() {
                 />
               )}
             </div>
+            <ShadowSection
+              object={selected}
+              onChange={(shadow) => {
+                patchObject(selected.id, { shadow });
+                viewer?.lighting.setObjectShadow(selected.id, shadow);
+              }}
+            />
             <ColorSection
               object={selected}
               disabled={materials[selected.material]?.fill === 'coupe'}
@@ -409,7 +445,7 @@ export function StructurePanel() {
       )}
 
       <Section title="Lumières" icon={<Icon.sun size={16} />}>
-        <LightingSection lighting={state.lighting} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />
+        <LightingSection lighting={state.lighting} objects={objects.map((o) => ({ id: o.id, name: o.name }))} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />
       </Section>
 
       <Section
