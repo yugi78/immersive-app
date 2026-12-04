@@ -33,6 +33,15 @@ export interface MaterialDef {
   grade?: 'clay' | 'scan' | null;
   /** Fondu dans la brume d'arrière-plan selon la distance au bâtiment. Par défaut : oui. */
   mist?: boolean;
+  /** Exposition : multiplie la texture (1 : inchangée). Matériaux éclairés et sans ombrage. */
+  exposure?: number;
+  /**
+   * Auto-illumination (matériau éclairé) : la texture émet sa propre lumière, teintée par
+   * cette couleur, indépendamment des lumières (vitraux, lanternes…). Absent : aucune.
+   */
+  emissive?: string;
+  /** Intensité de l'auto-illumination (1 : la texture telle quelle, même dans le noir). */
+  emissiveIntensity?: number;
 }
 
 /** Présence de l'objet dans la carte interactive et la mini-carte. */
@@ -212,6 +221,29 @@ export interface CullVolumeDef {
   /** Objets percés (identifiants) ; absent : tous ceux qui reçoivent les volumes. */
   targets?: string[];
 }
+/**
+ * Lumière ponctuelle : rayonne dans toutes les directions depuis un point, SANS ombre
+ * (impossible avec l'ombre VSM du soleil, et coûteux). S'ajoute aux autres lumières sur
+ * les matériaux éclairés.
+ */
+export interface PointLightDef {
+  id: string;
+  name?: string;
+  group?: string;
+  position: [number, number, number];
+  color?: string;
+  /** 1 : à 1 m, une surface face à la lumière reçoit l'équivalent de sa texture. */
+  intensity?: number;
+  /** Portée (m) : au-delà, plus aucune lumière. 0 : sans limite. */
+  range?: number;
+  /** Atténuation avec la distance (2 : physique ; 0 : aucune). */
+  decay?: number;
+  enabled?: boolean;
+}
+export const DEFAULT_POINT_LIGHT = { color: '#ffd8a8', intensity: 20, range: 15, decay: 2 };
+/** Lumières ponctuelles actives au plus (coût par pixel de chaque matériau éclairé). */
+export const MAX_POINT_LIGHTS = { desktop: 8, mobile: 4 };
+
 /** Nombre maximal de volumes actifs (tableau d'uniforms du shader d'ombre). */
 export const MAX_CULL_VOLUMES = 16;
 
@@ -219,6 +251,7 @@ export interface LightingDef {
   environment?: EnvironmentDef;
   sun?: SunDef;
   cullVolumes?: CullVolumeDef[];
+  pointLights?: PointLightDef[];
 }
 export const DEFAULT_ENVIRONMENT: Required<Omit<EnvironmentDef, 'file'>> & { file: string } = {
   mode: 'color',

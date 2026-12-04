@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type CullVolumeDef, type EnvironmentDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
+import { isTiled, normalizeScene, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -10,6 +10,8 @@ import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
 import { createLighting } from './scene/lighting';
 import { createShadows } from './scene/shadows';
+import { createPointLights } from './scene/pointLights';
+import { createMaterialLook } from './scene/materialLook';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
@@ -152,11 +154,19 @@ export interface Viewer {
     setObjectShadow(id: string, flags: ObjectShadow | undefined): void;
     /** Réglages effectifs d'un objet (valeurs par défaut comprises) ; lit : matériau éclairé. */
     objectShadow(id: string): { cast: boolean; receive: boolean; cull: boolean; lit: boolean } | null;
-    /** Repères du soleil et des volumes dans la vue (back-office). */
+    /** Repères du soleil, des volumes et des lumières dans la vue (back-office). */
     showHelpers(on: boolean): void;
+    /** Lumières ponctuelles (sans ombre), à chaud ; au plus `maxPointLights` actives. */
+    readonly pointLights: readonly PointLightDef[];
+    readonly maxPointLights: number;
+    setPointLights(list: PointLightDef[]): void;
+    /** Repère 3D d'une lumière ponctuelle (cible du gizmo). */
+    pointLightObject(id: string): Object3D | null;
     /** Coût de l'ombre : volumes actifs, mémoire, recalculs. */
     stats(): { activeVolumes: number; max: number; mapMB: number; mapSize: number; updates: number; type: string };
   };
+  /** Aspect des matériaux (exposition, auto-illumination), à chaud. */
+  materials: { setLook(key: string, look: Pick<MaterialDef, 'exposure' | 'emissive' | 'emissiveIntensity'>): void };
   /** Outils d'édition (option `editor`), sinon null. */
   editor: EditorTools | null;
   /** Objets internes pour l'inspection (mode debug uniquement). */
@@ -367,6 +377,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     mobile: isMobile(),
   });
   for (const a of assets) shadows.addObject(objOf(a).id, a.root, objOf(a).shadow);
+  // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
+  const pointLights = createPointLights(scene, model.lighting?.pointLights, isMobile());
+  const materialLook = createMaterialLook();
+  for (const a of assets) materialLook.register(objOf(a).material, a.root, matOf(objOf(a)));
 
   const setLeakBackground = (on: boolean) => {
     lighting.setFallbackBackground(on ? LEAK_BACKGROUND : background);
@@ -403,6 +417,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (m.mist !== false) mist.apply(scan.root);
     lighting.apply(scan.root);
     shadows.addObject(tiled.id, scan.root, tiled.shadow);
+    materialLook.register(tiled.material, scan.root, m);
     if (tiled.visible === false) scan.root.visible = false;
     scene.add(scan.root);
   }
@@ -835,7 +850,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -1068,14 +1083,25 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       volumeObject: (id) => shadows.volumeObject(id),
       setObjectShadow: (id, flags) => shadows.setObjectShadow(id, flags),
       objectShadow: (id) => shadows.objectShadow(id),
-      showHelpers: (on) => shadows.showHelpers(on),
+      showHelpers: (on) => {
+        shadows.showHelpers(on);
+        pointLights.showHelpers(on);
+      },
+      get pointLights() {
+        return pointLights.list;
+      },
+      maxPointLights: pointLights.max,
+      setPointLights: (list) => pointLights.set(list),
+      pointLightObject: (id) => pointLights.object(id),
       stats: () => shadows.stats(),
     },
+    materials: { setLook: (key, look) => materialLook.set(key, look) },
     editor: editorTools,
     debug: debug ? debugHandle : undefined,
     dispose() {
       lighting.dispose();
       shadows.dispose();
+      pointLights.dispose();
       const w = window as unknown as { __viewer?: unknown };
       if (w.__viewer === debugHandle) delete w.__viewer;
       editorTools?.dispose();

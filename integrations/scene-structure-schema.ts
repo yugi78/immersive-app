@@ -49,6 +49,9 @@ function material(v: unknown, n: string) {
     fill: v.fill as 'coupe' | undefined,
     grade: grade ?? undefined,
     mist: bool(v.mist, `${n}.mist`),
+    exposure: range(v.exposure, `${n}.exposure`, 0, 10),
+    emissive: color(v.emissive, `${n}.emissive`),
+    emissiveIntensity: range(v.emissiveIntensity, `${n}.emissiveIntensity`, 0, 20),
   });
 }
 
@@ -130,6 +133,36 @@ function cullVolumes(list: unknown) {
   return out.length ? out : undefined;
 }
 
+/** Lumières ponctuelles (au plus 64 enregistrées ; 8 actives sur ordinateur, 4 sur mobile). */
+function pointLights(list: unknown) {
+  if (list === undefined) return undefined;
+  if (!Array.isArray(list) || list.length > 64) throw new Error('lighting.pointLights : liste (64 au plus) attendue');
+  const ids = new Set<string>();
+  const out = list.map((v: unknown, i: number) => {
+    const n = `lighting.pointLights[${i}]`;
+    if (!isObj(v)) throw new Error(`${n} : objet attendu`);
+    if (typeof v.id !== 'string' || !ID.test(v.id) || ids.has(v.id)) throw new Error(`${n}.id : identifiant unique attendu`);
+    ids.add(v.id);
+    const text = (x: unknown, k: string) => {
+      if (x === undefined || x === '') return undefined;
+      if (typeof x !== 'string' || x.length > 60) throw new Error(`${n}.${k} : texte court attendu`);
+      return x.trim() || undefined;
+    };
+    return clean({
+      id: v.id,
+      name: text(v.name, 'name'),
+      group: text(v.group, 'group'),
+      position: vec3(v.position, `${n}.position`),
+      color: color(v.color, `${n}.color`),
+      intensity: range(v.intensity, `${n}.intensity`, 0, 10000),
+      range: range(v.range, `${n}.range`, 0, 1000),
+      decay: range(v.decay, `${n}.decay`, 0, 3),
+      enabled: v.enabled === false ? false : undefined,
+    });
+  });
+  return out.length ? out : undefined;
+}
+
 /** Ombres d'un objet (absent : valeurs par défaut selon le matériau). */
 function objectShadow(v: unknown, n: string) {
   if (v === undefined || v === null) return undefined;
@@ -161,7 +194,7 @@ function environment(e: unknown) {
 function lighting(v: unknown) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v)) throw new Error('lighting : objet attendu');
-  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes) });
+  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes), pointLights: pointLights(v.pointLights) });
   return Object.keys(out).length ? out : undefined;
 }
 

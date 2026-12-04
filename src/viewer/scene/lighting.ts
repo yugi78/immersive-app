@@ -56,6 +56,12 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     iblIrradiance *= uEnvTint;
     radiance *= uEnvTint;`;
 
+  // Auto-illumination : l'émission est multipliée par la texture (la texture « s'allume »).
+  // Émission noire par défaut : sans effet.
+  const emissive = /* glsl */ `
+    #include <emissivemap_fragment>
+    totalEmissiveRadiance *= diffuseColor.rgb;`;
+
   const done = new WeakSet<Material>();
   /** Injecte teinte et spéculaire dans les matériaux éclairés de `root` (une fois chacun). */
   function apply(root: Object3D) {
@@ -72,7 +78,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${pars}`)
             .replace('#include <lights_physical_fragment>', physical)
-            .replace('#include <lights_fragment_maps>', maps);
+            .replace('#include <lights_fragment_maps>', maps)
+            .replace('#include <emissivemap_fragment>', emissive);
         };
         m.customProgramCacheKey = () => `${prevKey()}|lighting`;
         m.needsUpdate = true;
