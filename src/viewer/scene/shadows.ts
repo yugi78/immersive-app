@@ -64,6 +64,7 @@ interface Entry {
 }
 
 const SUN_COLOR = '#ffd43b';
+const MOON_COLOR = '#a9c1ff';
 const VOLUME_COLOR = '#ff922b';
 const VOLUME_OFF = '#868e96';
 const toRad = MathUtils.degToRad;
@@ -90,18 +91,31 @@ export function createShadows(opts: ShadowsOptions) {
   light.shadow.camera.layers.enableAll();
   let inScene = false;
 
-  /** Direction d'où vient la lumière (unitaire). */
-  const direction = (out = new Vector3()) => {
-    const az = toRad(sun.azimuth);
-    const el = toRad(MathUtils.clamp(sun.elevation, -89, 89));
+  /** Direction (unitaire) d'un astre à cet azimut / cette hauteur (degrés). */
+  const dirOf = (azimuth: number, elevation: number, out = new Vector3()) => {
+    const az = toRad(azimuth);
+    const el = toRad(MathUtils.clamp(elevation, -89, 89));
     return out.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
   };
+  /** Direction du soleil (même sous l'horizon : poignée du gizmo). */
+  const direction = (out = new Vector3()) => dirOf(sun.azimuth, sun.elevation, out);
+
+  /**
+   * Astre qui éclaire : le soleil au-dessus de l'horizon, la lune (miroir) en dessous ; chacun
+   * en fondu sur la bande de crépuscule, aucune lumière directe à l'horizon.
+   */
+  function celestial() {
+    const e = sun.elevation;
+    const fade = (h: number) => (sun.twilight > 0 ? MathUtils.smoothstep(h, 0, sun.twilight) : h > 0 ? 1 : 0);
+    if (e >= 0) return { moon: false, dir: direction(), color: sun.color, intensity: sun.intensity * fade(e) };
+    return { moon: true, dir: dirOf(sun.azimuth + 180, -e), color: sun.moonColor, intensity: sun.moon ? sun.moonIntensity * fade(-e) : 0 };
+  }
 
   /** Caméra orthographique de l'ombre ajustée à la boîte de référence (+ marge), vue du soleil. */
   const tmpCam = new OrthographicCamera();
   function fitShadowCamera() {
     const R = radius();
-    const eye = direction().multiplyScalar(R * 2).add(center);
+    const eye = celestial().dir.multiplyScalar(R * 2).add(center);
     light.position.copy(eye);
     tmpCam.position.copy(eye);
     tmpCam.lookAt(center);
@@ -151,15 +165,20 @@ export function createShadows(opts: ShadowsOptions) {
       light.castShadow = shadows;
       refreshMaterials();
     }
-    light.color.set(sun.color);
+    const sky = celestial();
+    light.color.set(sky.color);
     // Intensité 1 : face au soleil, un matériau reçoit en plus l'équivalent de sa texture
     // (l'éclairage direct diffus vaut couleur × albedo / π).
-    light.intensity = sun.intensity * Math.PI;
-    light.shadow.radius = sun.softness;
-    light.shadow.blurSamples = mobile ? 4 : 8;
+    light.intensity = sky.intensity * Math.PI;
+    const res = mobile ? Math.min(sun.resolution, 1024) : sun.resolution;
+    // Flou exprimé pour une carte de 2048 px : même largeur au sol quelle que soit la
+    // résolution. Mobile (PCF, 5 échantillons) : plafonné, au-delà le bord devient bruité.
+    const radius = sun.softness * (res / 2048);
+    light.shadow.radius = mobile ? Math.min(radius, 6) : radius;
+    // VSM : plus d'échantillons pour un grand flou (coût au recalcul de l'ombre seulement).
+    light.shadow.blurSamples = mobile ? 4 : MathUtils.clamp(Math.ceil(radius), 8, 32);
     light.shadow.bias = sun.bias;
     light.shadow.normalBias = sun.normalBias;
-    const res = mobile ? Math.min(sun.resolution, 1024) : sun.resolution;
     if (light.shadow.mapSize.x !== res) {
       light.shadow.mapSize.set(res, res);
       light.shadow.map?.dispose();
@@ -306,7 +325,11 @@ export function createShadows(opts: ShadowsOptions) {
   sunHandle.renderOrder = 999;
   const sunLine = new Line(new BufferGeometry(), new LineBasicMaterial({ color: SUN_COLOR, depthTest: false, transparent: true, opacity: 0.7 }));
   sunLine.renderOrder = 998;
-  helpers.add(sunHandle, sunLine);
+  // Lune : repère seulement (toujours à l'opposé du soleil), non déplaçable.
+  const moonHandle = new Mesh(sunHandle.geometry, new MeshBasicMaterial({ color: MOON_COLOR, depthTest: false, transparent: true }));
+  moonHandle.name = 'lune';
+  moonHandle.renderOrder = 999;
+  helpers.add(sunHandle, sunLine, moonHandle);
   let handleDist = radius() * 0.9;
   sunHandle.scale.setScalar(radius() * 0.025);
 
@@ -321,9 +344,18 @@ export function createShadows(opts: ShadowsOptions) {
       sunHandle.position.copy(dir.multiplyScalar(handleDist).add(center));
     }
     sunHandle.updateMatrixWorld();
-    sunLine.geometry.setAttribute('position', new Float32BufferAttribute([...center.toArray(), ...sunHandle.position.toArray()], 3));
+    moonHandle.position.copy(center).multiplyScalar(2).sub(sunHandle.position);
+    moonHandle.scale.copy(sunHandle.scale).multiplyScalar(0.8);
+    moonHandle.updateMatrixWorld();
+    const from = sun.moon ? moonHandle.position : center;
+    sunLine.geometry.setAttribute('position', new Float32BufferAttribute([...from.toArray(), ...sunHandle.position.toArray()], 3));
     sunLine.geometry.computeBoundingSphere();
     sunHandle.visible = sunLine.visible = sun.enabled;
+    moonHandle.visible = sun.enabled && sun.moon;
+    // L'astre qui n'éclaire pas est estompé.
+    const day = sun.elevation >= 0;
+    (sunHandle.material as MeshBasicMaterial).opacity = day ? 1 : 0.35;
+    (moonHandle.material as MeshBasicMaterial).opacity = day ? 0.35 : 1;
   }
 
   // ---- Mise à jour de la carte d'ombre -------------------------------------------------
@@ -418,6 +450,7 @@ export function createShadows(opts: ShadowsOptions) {
       volumeMats.off.dispose();
       sunHandle.geometry.dispose();
       (sunHandle.material as Material).dispose();
+      (moonHandle.material as Material).dispose();
       sunLine.geometry.dispose();
       (sunLine.material as Material).dispose();
       renderer.shadowMap.enabled = false;

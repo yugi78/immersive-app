@@ -169,7 +169,10 @@ export interface SunDef {
   enabled?: boolean;
   /** Direction d'où vient la lumière : azimut en degrés (0 : +Z, 90 : +X). */
   azimuth?: number;
-  /** Hauteur au-dessus de l'horizon, en degrés (0–90). */
+  /**
+   * Hauteur au-dessus de l'horizon, en degrés (−90 à 90). Sous l'horizon, le soleil
+   * n'éclaire plus : la lune (en miroir) prend le relais.
+   */
   elevation?: number;
   color?: string;
   /** 1 : un mur face au soleil reçoit en plus l'équivalent de sa texture. */
@@ -186,6 +189,18 @@ export interface SunDef {
   resolution?: 1024 | 2048 | 4096;
   /** Marge autour de l'objet de référence couverte par l'ombre, en mètres. */
   margin?: number;
+  /**
+   * Crépuscule (degrés) : le soleil s'éteint en fondu entre cette hauteur et l'horizon, la
+   * lune s'allume en fondu de l'horizon à cette hauteur. À l'horizon : aucune lumière directe.
+   */
+  twilight?: number;
+  /**
+   * Lune : la même lumière (et la même ombre), en miroir du soleil (azimut + 180°, hauteur
+   * opposée), quand le soleil est sous l'horizon.
+   */
+  moon?: boolean;
+  moonColor?: string;
+  moonIntensity?: number;
 }
 export const DEFAULT_SUN: Required<SunDef> = {
   enabled: false,
@@ -199,6 +214,10 @@ export const DEFAULT_SUN: Required<SunDef> = {
   normalBias: 0.05,
   resolution: 2048,
   margin: 5,
+  twilight: 6,
+  moon: true,
+  moonColor: '#a9c1ff',
+  moonIntensity: 0.15,
 };
 
 /**

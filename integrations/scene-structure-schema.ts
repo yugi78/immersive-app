@@ -83,15 +83,19 @@ function sun(s: unknown) {
   const out = clean({
     enabled: bool(s.enabled, `${n}.enabled`),
     azimuth: range(s.azimuth, `${n}.azimuth`, -360, 360),
-    elevation: range(s.elevation, `${n}.elevation`, -10, 90),
+    elevation: range(s.elevation, `${n}.elevation`, -90, 90),
     color: color(s.color, `${n}.color`),
     intensity: range(s.intensity, `${n}.intensity`, 0, 20),
     shadows: bool(s.shadows, `${n}.shadows`),
-    softness: range(s.softness, `${n}.softness`, 0, 30),
+    softness: range(s.softness, `${n}.softness`, 0, 100),
     bias: range(s.bias, `${n}.bias`, -0.05, 0.05),
     normalBias: range(s.normalBias, `${n}.normalBias`, 0, 2),
     resolution: s.resolution as 1024 | 2048 | 4096 | undefined,
     margin: range(s.margin, `${n}.margin`, 0, 500),
+    twilight: range(s.twilight, `${n}.twilight`, 0, 30),
+    moon: bool(s.moon, `${n}.moon`),
+    moonColor: color(s.moonColor, `${n}.moonColor`),
+    moonIntensity: range(s.moonIntensity, `${n}.moonIntensity`, 0, 20),
   });
   return Object.keys(out).length ? out : undefined;
 }

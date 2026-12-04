@@ -164,7 +164,11 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
       </p>
       <Switch label="Allumé" hint="Éteint : rendu identique à sans soleil, aucun coût" checked={sun.enabled} onChange={(enabled) => onChange({ enabled })} />
       <Slider label="Azimut" min={-180} max={180} step={0.5} unit="°" value={sun.azimuth} onChange={(azimuth) => onChange({ azimuth })} />
-      <Slider label="Hauteur" min={0} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
+      <Slider label="Hauteur" min={-90} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
+      <span className="bo-field__hint">
+        {sun.elevation >= 0 ? 'Jour : le soleil éclaire.' : sun.moon ? 'Nuit : le soleil est couché, la lune éclaire.' : 'Nuit : aucune lumière directe (lune désactivée).'} En dessous
+        de 0°, le soleil se couche.
+      </span>
       <div className="bo-row">
         <Button on={gizmo} icon={<Icon.move size={15} />} disabled={!viewer?.editor || !sun.enabled} onClick={onGizmo}>
           Orienter au gizmo
@@ -173,10 +177,32 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
       <span className="bo-field__hint">Déplacez la sphère jaune : la lumière vient de sa direction, vers le centre du bâtiment.</span>
       <ColorField label="Couleur" value={sun.color} onChange={(color) => onChange({ color })} />
       <Slider label="Intensité" min={0} max={5} step={0.01} unit={null} value={sun.intensity} onChange={(intensity) => onChange({ intensity })} />
+      <Slider label="Crépuscule" min={0} max={20} step={0.5} unit="°" value={sun.twilight} onChange={(twilight) => onChange({ twilight })} />
+      <span className="bo-field__hint">
+        Le soleil s’éteint en fondu entre cette hauteur et l’horizon, puis la lune s’allume en fondu : à l’horizon, plus aucune
+        lumière directe (pas d’ombres rasantes).
+      </span>
+      <div className="bo-field">
+        <span className="bo-field__label">Lune</span>
+        <Switch
+          label="Lune la nuit"
+          hint="Même lumière et même ombre, à l’opposé du soleil (sphère bleue), quand le soleil est couché : aucun coût en plus"
+          checked={sun.moon}
+          onChange={(moon) => onChange({ moon })}
+        />
+        {sun.moon && (
+          <>
+            <ColorField label="Couleur de la lune" value={sun.moonColor} onChange={(moonColor) => onChange({ moonColor })} />
+            <Slider label="Intensité de la lune" min={0} max={2} step={0.01} unit={null} value={sun.moonIntensity} onChange={(moonIntensity) => onChange({ moonIntensity })} />
+          </>
+        )}
+        <span className="bo-field__hint">La nuit, baissez aussi l’intensité de l’environnement (sinon la scène reste éclairée comme en plein jour).</span>
+      </div>
       <Switch label="Ombre portée" hint="Sinon : lumière seule, sans ombre (aucune carte d’ombre)" checked={sun.shadows} onChange={(shadows) => onChange({ shadows })} />
       {sun.shadows && (
         <>
-          <Slider label="Flou des bords" min={0} max={20} step={0.5} unit={null} value={sun.softness} onChange={(softness) => onChange({ softness })} />
+          <Slider label="Flou des bords" min={0} max={60} step={0.5} unit={null} value={sun.softness} onChange={(softness) => onChange({ softness })} />
+          <span className="bo-field__hint">Même largeur de flou au sol quelle que soit la résolution. Sur mobile, le flou est plafonné (bords plus nets).</span>
           <label className="bo-field">
             <span className="bo-field__label">Résolution de la carte d’ombre</span>
             <select className="bo-input" value={sun.resolution} onChange={(e) => onChange({ resolution: Number(e.currentTarget.value) as Sun['resolution'] })}>
