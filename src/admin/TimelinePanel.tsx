@@ -7,7 +7,7 @@ import { Slider } from './fields';
 import { Icon } from './icons';
 import { activeProject } from './project';
 import { saveStructure, setLighting, useStructure } from './structureStore';
-import { newKeyId, useHour, useSetTimelines } from './timelineDrive';
+import { newKeyId, useHour, useSetTimelines, useTimeState } from './timelineDrive';
 import { Button } from './tourFields';
 
 /**
@@ -148,7 +148,7 @@ export function TimelinePanel() {
   const { state, dirty, status } = useStructure();
   const setTimelines = useSetTimelines();
   const hour = useHour();
-  const [auto, setAutoState] = useState(viewer?.time.auto ?? true);
+  const { auto, setAuto } = useTimeState();
   const [neutral, setNeutralState] = useState(false);
   const timelines = state.lighting?.timelines ?? [];
   const time = { ...DEFAULT_TIME, ...state.lighting?.time };
@@ -171,10 +171,6 @@ export function TimelinePanel() {
     if (h === undefined) delete cur[id];
     else cur[id] = h;
     setTime({ [k]: Object.keys(cur).length ? cur : undefined });
-  };
-  const setAuto = (on: boolean) => {
-    viewer?.time.setAuto(on);
-    setAutoState(on);
   };
   const scrub = (h: number) => {
     if (auto) setAuto(false);

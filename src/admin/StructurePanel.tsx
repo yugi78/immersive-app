@@ -228,6 +228,7 @@ export function StructurePanel() {
     const next = { ...materials[key], ...patch };
     if (!next.emissive) delete next.emissiveIntensity;
     patchMaterial(key, { ...patch, ...(next.emissive ? {} : { emissiveIntensity: undefined }) });
+    viewer?.time.hold();
     viewer?.materials.setLook(key, next);
   };
   const renameMaterial = (from: string, to: string) => {

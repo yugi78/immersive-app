@@ -3124,3 +3124,45 @@ select.bo-input {
   background: #e8590c;
   pointer-events: none;
 }
+
+/* Heure de l'aperçu (barre de l'aperçu) : curseur sur 24 h, nuit aux extrémités. */
+.bo-hourbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+.bo-hourbar input[type='range'] {
+  width: 140px;
+  height: 6px;
+  margin: 0;
+  appearance: none;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #26305a 0%, #ffa94d 25%, #ffe38a 50%, #ff8a5c 75%, #26305a 100%);
+  cursor: pointer;
+}
+.bo-hourbar input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px #1c1b1a;
+}
+.bo-hourbar input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.bo-hourbar__time {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.bo-hourbar__time small {
+  opacity: 0.65;
+  font-size: 11px;
+}

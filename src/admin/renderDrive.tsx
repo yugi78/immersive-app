@@ -18,10 +18,12 @@ export function RenderDrive() {
   const num = (k: string) => Math.round(Number(v?.[k] ?? 0) * 100) / 100;
 
   const setPost = (patch: Record<string, number>) => {
+    viewer?.time.hold();
     viewer?.setPost(patch);
     refresh();
   };
   const setMist = (patch: Record<string, number | string>) => {
+    viewer?.time.hold();
     viewer?.setMist(patch);
     refresh();
   };

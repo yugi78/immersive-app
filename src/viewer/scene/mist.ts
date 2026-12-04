@@ -1,7 +1,8 @@
 import { Color, Mesh, Vector3, type Material, type Object3D } from 'three';
 import type { SceneConfig } from '../config/types';
 
-type MistConfig = SceneConfig['mist'];
+/** `lit` : brume éclairée par l'environnement (sa couleur × la lumière ambiante). */
+type MistConfig = SceneConfig['mist'] & { lit?: boolean };
 
 /**
  * Brume d'arrière-plan centrée sur le Panthéon (et non sur la caméra) : un
@@ -14,7 +15,9 @@ type MistConfig = SceneConfig['mist'];
  * APRÈS la découpe, qui écrase onBeforeCompile.
  */
 export function createMist(initial: MistConfig, center: Vector3) {
-  const cfg = { ...initial };
+  const cfg: MistConfig = { ...initial };
+  /** Lumière de l'environnement (couleur × teinte × intensité), en linéaire. */
+  const light = new Color(1, 1, 1);
   const uniforms = {
     uMistCenter: { value: center.clone() },
     uMistStart: { value: cfg.startDistance },
@@ -82,8 +85,30 @@ ${fragmentPars}`)
     Object.assign(cfg, patch);
     uniforms.uMistStart.value = cfg.startDistance;
     uniforms.uMistEnd.value = cfg.endDistance;
+    refreshColor();
+  }
+  /** Couleur appliquée : celle réglée, éclairée par l'environnement si `lit`. */
+  function refreshColor() {
     uniforms.uMistColor.value.set(cfg.color);
+    if (cfg.lit) uniforms.uMistColor.value.multiply(light);
+  }
+  /** Lumière de l'environnement (à chaque image : sans effet si inchangée). */
+  function setLight(c: Color) {
+    if (light.equals(c)) return false;
+    light.copy(c);
+    if (cfg.lit) refreshColor();
+    return !!cfg.lit;
   }
 
-  return { uniforms, settings: cfg as Readonly<MistConfig>, apply, set };
+  return {
+    uniforms,
+    settings: cfg as Readonly<MistConfig>,
+    apply,
+    set,
+    setLight,
+    /** Couleur appliquée (linéaire) : aussi celle du fond de scène. */
+    get color(): Readonly<Color> {
+      return uniforms.uMistColor.value;
+    },
+  };
 }

@@ -73,6 +73,7 @@ type SceneProps = {
   mistStart: number;
   mistEnd: number;
   mistColor: string;
+  mistLit: boolean;
   clayHue: number;
   claySaturation: number;
   clayContrast: number;
@@ -163,6 +164,7 @@ const SCENE_KEYS = [
   'mistStart',
   'mistEnd',
   'mistColor',
+  'mistLit',
   'clayHue',
   'claySaturation',
   'clayContrast',
@@ -356,7 +358,7 @@ function ViewerPreview(props: SceneProps) {
     v.setStart(startFromProps(p));
     if (p.cutaway) v.setCutaway(cutawayFromProps(p));
     if (p.design) v.setDesign(p.design);
-    v.setMist({ startDistance: p.mistStart, endDistance: p.mistEnd, color: p.mistColor });
+    v.setMist({ startDistance: p.mistStart, endDistance: p.mistEnd, color: p.mistColor, lit: !!p.mistLit });
     v.setClay(clayPatch(p));
     v.setScanGrade(scanGradePatch(p));
     v.setDof(dofPatch(p));
@@ -464,6 +466,7 @@ const config: Config<{}, Record<string, unknown>> = {
       mistStart: slider('Brume — début (distance au Panthéon)', 0, 3000, 10),
       mistEnd: slider('Brume — fin (distance au Panthéon)', 0, 3000, 10),
       mistColor: colorField('Brume — couleur'),
+      mistLit: checkbox('Éclairée par l’environnement', 'La couleur de la brume (et du ciel uni) suit la lumière de l’environnement : elle s’assombrit la nuit avec lui'),
       clayHue: slider('Clay — teinte', -180, 180, 1, '°'),
       claySaturation: slider('Clay — saturation', 0, 2, 0.01, null),
       clayContrast: slider('Clay — contraste', 0, 2, 0.01, null),
@@ -576,6 +579,7 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.mistStart}
             {fields.mistEnd}
             {fields.mistColor}
+            {fields.mistLit}
           </FieldGroup>
           <FieldGroup label="Couleur des maquettes (clay)">
             {fields.clayHue}
@@ -658,6 +662,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       mistStart: mist.startDistance,
       mistEnd: mist.endDistance,
       mistColor: mist.color,
+      mistLit: !!(mist as { lit?: boolean }).lit,
       clayHue: clay.hue,
       claySaturation: clay.saturation,
       clayContrast: clay.contrast,
@@ -742,7 +747,7 @@ export default function SceneEditor({ project }: { project: string }) {
     const content = publishContent({
           focus: { offsetX: p.focusOffset[0], heightOffset: p.focusOffset[1], offsetZ: p.focusOffset[2] },
           cutaway: cutawayFromProps(p),
-          mist: { startDistance: p.mistStart, endDistance: p.mistEnd, color: p.mistColor },
+          mist: { startDistance: p.mistStart, endDistance: p.mistEnd, color: p.mistColor, lit: !!p.mistLit },
           clay: clayPatch(p),
           scanGrade: scanGradePatch(p),
           dof: dofPatch(p),

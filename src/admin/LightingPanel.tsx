@@ -521,11 +521,13 @@ export function LightingSection({
   const patchEnv = (patch: EnvironmentDef) => {
     const cur = latest.current;
     commit({ ...cur, environment: { ...cur?.environment, ...patch } });
+    viewer?.time.hold();
     viewer?.lighting.setEnvironment(patch);
   };
   const patchSun = (patch: SunDef) => {
     const cur = latest.current;
     commit({ ...cur, sun: { ...cur?.sun, ...patch } });
+    viewer?.time.hold();
     viewer?.lighting.setSun(patch);
     if (patch.enabled === false && gizmo) {
       viewer?.editor?.detachGizmo();
@@ -547,6 +549,7 @@ export function LightingSection({
   const setLights = (list: PointLightDef[]) => {
     const cur = latest.current;
     commit({ ...cur, pointLights: list.length ? list : undefined });
+    viewer?.time.hold();
     viewer?.lighting.setPointLights(list);
   };
   const patchLight = (id: string, patch: Partial<PointLightDef>) => {

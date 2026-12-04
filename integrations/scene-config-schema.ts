@@ -25,6 +25,8 @@ const BOOL_KEYS = {
   dof: ['enabled', 'autoFocus'],
   tour: ['viaHub'],
   post: ['bloomEnabled', 'aoEnabled'],
+  /** Brume éclairée par l'environnement (sa couleur suit la lumière ambiante). */
+  mist: ['lit'],
 } as const;
 
 /** Couleurs #rrggbb autorisées, par section. */

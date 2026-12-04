@@ -19,6 +19,30 @@ export function useHour() {
 }
 
 /**
+ * État de l'heure de l'aperçu : suit l'expérience (auto) ou heure manuelle, et pause de
+ * réglage en cours (ms restantes). Partagé par la barre de l'aperçu et l'onglet Expérience.
+ */
+export function useTimeState() {
+  const viewer = useViewer();
+  const read = () => ({ auto: viewer?.time.auto ?? true, holdLeft: viewer?.time.holdLeft ?? 0 });
+  const [st, setSt] = useState(read);
+  useEffect(() => {
+    if (!viewer) return;
+    const id = setInterval(() => {
+      const n = read();
+      setSt((p) => (p.auto === n.auto && Math.ceil(p.holdLeft / 1000) === Math.ceil(n.holdLeft / 1000) ? p : n));
+    }, 200);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer]);
+  const setAuto = (on: boolean) => {
+    viewer?.time.setAuto(on);
+    setSt(read());
+  };
+  return { ...st, setAuto };
+}
+
+/**
  * Valeurs à AFFICHER dans un inspecteur : celles de l'aperçu quand l'élément est piloté par
  * une timeline (valeur à l'heure du curseur), sinon le réglage fixe. Le composant appelant
  * suit l'heure avec useHour() pour se mettre à jour.

@@ -16,6 +16,7 @@ import { InspectorPanel } from './inspector';
 import { useViewport, ViewportBar } from './viewport';
 import { ObserverSettings } from './scenarioFields';
 import { WORKS_ARRAY } from './workEditor';
+import { HourBar } from './hourBar';
 
 /** Panneau de droite affiché ou masqué : préférence de ce navigateur. */
 const INSP_KEY = 'immersive-app:inspector';
@@ -376,6 +377,12 @@ function PreviewToolbar() {
       >
         <Icon.target size={16} />
       </button>
+      {isFull && (
+        <>
+          <span className="bo-toolbar__sep" />
+          <HourBar />
+        </>
+      )}
     </div>
       {gear && (
         <div className="bo-pop" role="dialog" aria-label="Réglages de la vue de contrôle">

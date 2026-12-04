@@ -53,7 +53,7 @@ export interface ViewerOptions {
 }
 
 export type CutawaySettings = SceneConfig['cutaway'];
-export type MistSettings = SceneConfig['mist'];
+export type MistSettings = SceneConfig['mist'] & { lit?: boolean };
 export type ClaySettings = SceneConfig['clay'];
 export type ScanGradeSettings = SceneConfig['scanGrade'];
 export type DofSettings = SceneConfig['dof'];
@@ -181,6 +181,13 @@ export interface Viewer {
     /** L'heure suit l'expérience (mode, œuvre, zone) ; faux : heure manuelle (curseur). */
     readonly auto: boolean;
     setAuto(on: boolean): void;
+    /**
+     * Réglage en cours (back-office) : l'heure de l'expérience se fige pendant `ms`
+     * (5 s par défaut, relancé à chaque appel), puis l'aperçu animé reprend.
+     */
+    hold(ms?: number): void;
+    /** Temps restant de la pause de réglage (ms ; 0 : aperçu animé). */
+    readonly holdLeft: number;
     /** « Sans éclairage » : textures telles quelles (bouton de la carte). */
     readonly neutral: boolean;
     setNeutral(on: boolean): void;
@@ -399,6 +406,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // lointaine s'y fond sans silhouette. Même objet Color, mis à jour par setMist.
   const background = new Color(cfg.mist.color);
   scene.background = background;
+  // Brume éclairée par l'environnement (réglage) : sa couleur suit la lumière ambiante
+  // (couleur × teinte × intensité), le fond aussi. Vérifié à chaque image, sans coût si inchangé.
+  const envLight = new Color();
+  const envTint = new Color();
+  function syncMistLight() {
+    const e = lighting.settings;
+    envLight.set(e.mode === 'hdr' ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);
+    if (mist.setLight(envLight)) background.copy(mist.color);
+  }
 
   // Éclairage des matériaux éclairés (unlit: false) : environnement couleur unie ou HDR. Sans
   // effet sur les matériaux sans ombrage. L'arrière-plan reste la brume, sauf si
@@ -457,7 +473,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
           const mp = Object.fromEntries(Object.entries({ color: pick<string>('mistColor'), startDistance: pick<number>('mistStart'), endDistance: pick<number>('mistEnd') }).filter(([, x]) => x !== undefined));
           if (Object.keys(mp).length) {
             mist.set(mp);
-            background.set(mist.settings.color);
+            background.copy(mist.color);
           }
         }
       },
@@ -487,6 +503,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   /** Heure qui avance : figée jusqu'à cet instant (arrivée sur un moment). */
   let holdUntil = 0;
   let autoHour = true;
+  /** Pause de réglage (back-office) : l'expérience ne change pas l'heure avant cet instant. */
+  let editHoldUntil = 0;
   // Trajectoire du soleil dessinée dans l'aperçu (back-office), cible du gizmo de rotation.
   const cycleHelper = createCycleHelper(scene, shadows.center, shadows.handleDistance);
   let helpersOn = false;
@@ -811,6 +829,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       scan?.update(mapView.camera, null, undefined, mapView.clip);
       // Heure réglée depuis la carte (tirette) : lumières et ombre suivent.
       timeOfDay.update(delta);
+      syncMistLight();
       shadows.beforeRender();
       mapView.render();
       return;
@@ -957,7 +976,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
     // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
     // Puis l'heure avance seule (si réglé), après un temps figé à l'arrivée.
-    if (autoHour) {
+    if (autoHour && performance.now() >= editHoldUntil) {
       const t = timeOf();
       const m = wantedMoment();
       if (m.key !== momentKey) {
@@ -972,6 +991,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       }
     }
     timeOfDay.update(delta);
+    syncMistLight();
     const cyc = timeOfDay.cycle;
     cycleHelper.object.visible = helpersOn && !!cyc;
     if (cyc && cycleHelper.object.visible && !sameCycle(cyc, drawnCycle)) {
@@ -1017,7 +1037,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setMist(patch) {
       mist.set(patch);
-      background.set(mist.settings.color);
+      background.copy(mist.color);
     },
     setLens(fov) {
       // Caméras en perspective seulement (la carte, orthographique, n'a pas de focale).
@@ -1261,6 +1281,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         autoHour = on;
         // Reprise : le moment voulu par l'expérience est réappliqué en douceur.
         if (on) momentKey = '';
+      },
+      hold(ms = 5000) {
+        const until = performance.now() + ms;
+        // Reprise : le temps figé à l'arrivée ne se rejoue pas, l'heure repart d'ici.
+        editHoldUntil = Math.max(editHoldUntil, until);
+        holdUntil = Math.min(holdUntil, until);
+      },
+      get holdLeft() {
+        return Math.max(0, editHoldUntil - performance.now());
       },
       get neutral() {
         return lighting.uniforms.uNeutral.value === 1;
