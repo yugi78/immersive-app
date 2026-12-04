@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
 import { projectName } from './project';
 import { isFull, LOCAL } from './backend';
+import { useStructure } from './structureStore';
 import { bridge, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 import { UiGizmo } from './UiGizmo';
@@ -85,8 +86,11 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
     if (save.kind === 'saved') savedJson.current = json;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save]);
-  const dirty = json !== savedJson.current;
-  useEffect(() => setContentDirty(dirty), [dirty]);
+  const contentDirty = json !== savedJson.current;
+  // Administration complète : la structure (Outils, Jour / nuit) est publiée avec le contenu.
+  const structureDirty = useStructure().dirty && isFull;
+  const dirty = contentDirty || structureDirty;
+  useEffect(() => setContentDirty(contentDirty), [contentDirty]);
 
   // Adresses du projet : bouton de l'en-tête, et rappel après chaque publication réussie.
   const [addresses, setAddresses] = useState<null | 'manual' | 'published'>(null);
@@ -102,7 +106,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
       : save.kind === 'error'
         ? { cls: 'is-error', text: save.message ?? 'Erreur' }
         : dirty
-          ? { cls: 'is-dirty', text: 'Modifications non publiées' }
+          ? { cls: 'is-dirty', text: structureDirty && !contentDirty ? 'Structure non enregistrée' : 'Modifications non publiées' }
           : { cls: 'is-ok', text: save.kind === 'saved' && save.message ? save.message : 'Publié' };
 
   const setTab = (t: string) => dispatch({ type: 'setUi', ui: { fieldTab: t } });

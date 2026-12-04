@@ -22,6 +22,8 @@ const initial = (): Structure => {
 let state: Structure | null = null;
 let saved = '';
 let status: SaveStatus = null;
+/** Enregistrement envoyé : le serveur recharge la page juste après l'écriture (pas d'alerte). */
+let sent = false;
 let snapshot: { state: Structure; dirty: boolean; status: SaveStatus } | null = null;
 const listeners = new Set<() => void>();
 
@@ -53,9 +55,10 @@ export function setStructure(next: Structure | ((s: Structure) => Structure)) {
 export const setLighting = (fn: (l: LightingDef | undefined) => LightingDef | undefined) => setStructure((s) => ({ ...s, lighting: fn(s.lighting) }));
 
 /** Enregistre scene.json (le serveur de dev recharge ensuite l'aperçu). */
-export async function saveStructure() {
+export async function saveStructure(): Promise<boolean> {
   const body = ensure();
   status = { kind: 'busy', text: 'Enregistrement…' };
+  sent = true;
   emit();
   try {
     const res = await fetch(`/__admin/scene-structure?project=${encodeURIComponent(activeProject().slug)}`, {
@@ -66,12 +69,29 @@ export async function saveStructure() {
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
     saved = JSON.stringify(body);
+    // Si le rechargement ne vient pas, les modifications suivantes redeviennent protégées.
+    setTimeout(() => (sent = false), 4000);
     status = { kind: 'ok', text: 'Structure enregistrée · rechargement de l’aperçu…' };
+    emit();
+    return true;
   } catch (err) {
     status = { kind: 'error', text: err instanceof Error ? err.message : String(err) };
+    sent = false;
+    emit();
+    return false;
   }
-  emit();
 }
+
+/** Structure modifiée depuis le dernier enregistrement (false si jamais ouverte). */
+export const structureDirty = () => !!state && JSON.stringify(state) !== saved;
+
+// Quitter la page avec une structure non enregistrée : le navigateur demande confirmation.
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', (e) => {
+    if (sent || !structureDirty()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
 
 export function useStructure() {
   return useSyncExternalStore(

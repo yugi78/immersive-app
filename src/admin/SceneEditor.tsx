@@ -19,6 +19,7 @@ import type { DesignConfig } from '../viewer/config/design';
 import { AdminLayout, type SaveState } from './AdminLayout';
 import { isFull, publishContent } from './backend';
 import { TimelinePanel } from './TimelinePanel';
+import { saveStructure, structureDirty } from './structureStore';
 import { activeProject, setActiveProject } from './project';
 import './admin.css';
 
@@ -648,8 +649,11 @@ export default function SceneEditor({ project }: { project: string }) {
   async function publish(data: Data<{}, Record<string, unknown>>) {
     const p = pickSceneProps(data.root.props ?? {});
     setSave({ kind: 'saving' });
-    // Seul le CONTENU est publié (content.json) : jamais la structure de la scène.
-    const result = await publishContent({
+    // CONTENU (content.json) et, en administration complète, STRUCTURE de la scène
+    // (scene.json : objets, matériaux, éclairage) si elle a changé. Les deux requêtes
+    // partent ensemble : l'écriture de l'un recharge l'aperçu, l'autre est déjà envoyée.
+    const structure = isFull && structureDirty() ? saveStructure() : Promise.resolve(true);
+    const content = publishContent({
           focus: { offsetX: p.focusOffset[0], heightOffset: p.focusOffset[1], offsetZ: p.focusOffset[2] },
           cutaway: cutawayFromProps(p),
           mist: { startDistance: p.mistStart, endDistance: p.mistEnd, color: p.mistColor },
@@ -663,10 +667,13 @@ export default function SceneEditor({ project }: { project: string }) {
           start: startFromProps(p),
           design: p.design,
     });
+    const [result, structureOk] = await Promise.all([content, structure]);
     setSave(
-      result.ok
-        ? { kind: 'saved', message: result.pendingDeploy ? 'Publié · en ligne d’ici 1 à 2 min' : undefined }
-        : { kind: 'error', message: `Erreur : ${result.error}` },
+      !result.ok
+        ? { kind: 'error', message: `Erreur : ${result.error}` }
+        : !structureOk
+          ? { kind: 'error', message: 'Contenu publié, mais la structure n’a pas pu être enregistrée (voir Outils)' }
+          : { kind: 'saved', message: result.pendingDeploy ? 'Publié · en ligne d’ici 1 à 2 min' : undefined },
     );
   }
 
