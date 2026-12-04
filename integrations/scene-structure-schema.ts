@@ -282,7 +282,7 @@ function environment(e: unknown) {
   if (e === undefined) return undefined;
   if (!isObj(e)) throw new Error('lighting.environment : objet attendu');
   const n = 'lighting.environment';
-  if (e.mode !== undefined && e.mode !== 'color' && e.mode !== 'hdr') throw new Error(`${n}.mode : color ou hdr`);
+  if (e.mode !== undefined && e.mode !== 'color' && e.mode !== 'hdr' && e.mode !== 'sky') throw new Error(`${n}.mode : color, hdr ou sky`);
   const hdrFile = (v: unknown, m: string) => {
     if (v !== undefined && (typeof v !== 'string' || (v !== '' && !/^\/projects\/[\w-]+\/env\/[\w.-]+\.hdr$/i.test(v)))) throw new Error(`${m} : fichier .hdr du dossier env/ du projet`);
   };
@@ -300,12 +300,37 @@ function environment(e: unknown) {
   const dawn = fade(e.dawn, `${n}.dawn`);
   const dusk = fade(e.dusk, `${n}.dusk`);
   if (dawn && dusk && dusk[0] < dawn[1]) throw new Error(`${n} : le fondu du soir doit suivre celui du matin`);
+  /** Ciel procédural : plages des curseurs de l'exemple de three. */
+  let sky: Record<string, number | boolean> | undefined;
+  if (e.sky !== undefined) {
+    if (!isObj(e.sky)) throw new Error(`${n}.sky : objet attendu`);
+    const k = e.sky;
+    const m = `${n}.sky`;
+    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'stars', 'moonSize'];
+    for (const key of Object.keys(k)) if (!known.includes(key)) throw new Error(`${m}.${key} : réglage inconnu`);
+    const out = clean({
+      turbidity: range(k.turbidity, `${m}.turbidity`, 0, 20),
+      rayleigh: range(k.rayleigh, `${m}.rayleigh`, 0, 4),
+      mieCoefficient: range(k.mieCoefficient, `${m}.mieCoefficient`, 0, 0.1),
+      mieDirectionalG: range(k.mieDirectionalG, `${m}.mieDirectionalG`, 0, 1),
+      exposure: range(k.exposure, `${m}.exposure`, 0, 1),
+      showSunDisc: bool(k.showSunDisc, `${m}.showSunDisc`),
+      cloudCoverage: range(k.cloudCoverage, `${m}.cloudCoverage`, 0, 1),
+      cloudDensity: range(k.cloudDensity, `${m}.cloudDensity`, 0, 1),
+      cloudElevation: range(k.cloudElevation, `${m}.cloudElevation`, 0, 1),
+      stars: range(k.stars, `${m}.stars`, 0, 5),
+      moonSize: range(k.moonSize, `${m}.moonSize`, 0, 5),
+    });
+    if (Object.keys(out).length) sky = out as Record<string, number | boolean>;
+  }
   const environment = clean({
-    mode: e.mode as 'color' | 'hdr' | undefined,
+    mode: e.mode as 'color' | 'hdr' | 'sky' | undefined,
     color: color(e.color, `${n}.color`),
     file: (e.file as string | undefined) || undefined,
     nightFile: (e.nightFile as string | undefined) || undefined,
     hdrLight: bool(e.hdrLight, `${n}.hdrLight`),
+    sky,
+    skyLight: bool(e.skyLight, `${n}.skyLight`),
     dawn,
     dusk,
     intensity: range(e.intensity, `${n}.intensity`, 0, 20),

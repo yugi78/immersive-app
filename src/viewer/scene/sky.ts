@@ -85,9 +85,9 @@ export function createSky(scene: Scene, uniforms: SkyUniforms) {
     setRotation(deg: number) {
       uniforms.uSkyRot.value.setFromMatrix4(m4.makeRotationFromEuler(eu.set(0, (deg * Math.PI) / 180, 0))).transpose();
     },
-    /** Ciel affiché (et brume fondue dedans), ou non. */
-    setOn(on: boolean) {
-      mesh.visible = on;
+    /** Brume fondue dans le ciel, et sphère HDR affichée (le ciel procédural a la sienne). */
+    setOn(on: boolean, showMesh = on) {
+      mesh.visible = showMesh;
       uniforms.uSkyOn.value = on ? 1 : 0;
     },
     dispose() {

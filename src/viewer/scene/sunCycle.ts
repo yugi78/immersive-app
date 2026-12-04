@@ -7,6 +7,8 @@ import {
   LineBasicMaterial,
   LineLoop,
   MathUtils,
+  Matrix3,
+  Matrix4,
   Quaternion,
   SRGBColorSpace,
   Sprite,
@@ -45,6 +47,20 @@ function basePoint(c: SunCycleDef, hour: number, out: Vector3) {
 /** Direction du soleil (scène) à l'heure h sur le cycle. */
 export function cycleDirection(c: SunCycleDef, hour: number, out = new Vector3()) {
   return basePoint(c, hour, out).applyQuaternion(cycleQuaternion(c, q));
+}
+
+const qh = new Quaternion();
+const yAxis = new Vector3(0, 1, 0);
+const m4 = new Matrix4();
+/**
+ * Repère des étoiles à l'heure h (monde → ciel) : la voûte tourne avec la trajectoire du
+ * soleil, autour du même axe. Sans cycle (soleil fixe) : voûte immobile.
+ */
+export function cycleStarFrame(c: SunCycleDef | null, hour: number, out = new Matrix3()) {
+  if (!c) return out.identity();
+  const H = ((wrap(hour + c.offset) - 12) / 24) * Math.PI * 2;
+  cycleQuaternion(c, q).multiply(qh.setFromAxisAngle(yAxis, -H)).invert();
+  return out.setFromMatrix4(m4.makeRotationFromQuaternion(q));
 }
 
 /** Azimut / hauteur du soleil à l'heure h sur le cycle. */

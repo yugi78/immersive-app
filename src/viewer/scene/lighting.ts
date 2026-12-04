@@ -15,7 +15,8 @@ import {
 } from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { DEFAULT_ENVIRONMENT, type EnvironmentDef } from '../config/scene-model';
+import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, type EnvironmentDef } from '../config/scene-model';
+import type { ProceduralSky } from './proceduralSky';
 import { nightMix, type Sky } from './sky';
 
 /**
@@ -32,7 +33,7 @@ import { nightMix, type Sky } from './sky';
  * n'est recalculée qu'au changement de couleur ou de fichier (pas à chaque image).
  * Les matériaux sans ombrage (MeshBasicMaterial) ne sont pas concernés.
  */
-export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: EnvironmentDef | undefined, withBase: (p: string) => string, sky: Sky) {
+export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: EnvironmentDef | undefined, withBase: (p: string) => string, sky: Sky, proc: ProceduralSky) {
   const env = { ...DEFAULT_ENVIRONMENT, ...initial };
   const pmrem = new PMREMGenerator(renderer);
   /** Fond de scène hors environnement (couleur de la brume), fixé par le viewer. */
@@ -151,13 +152,22 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
 
   /** L'image HDR éclaire la scène (sinon : couleur unie). */
   const hdrLit = () => env.mode === 'hdr' && !!day && env.hdrLight !== false;
+  /** Ciel procédural, et s'il éclaire la scène. */
+  const skyMode = () => env.mode === 'sky';
+  const skyLit = () => skyMode() && env.skyLight !== false;
+  /** Lumière du ciel procédural (recalculée à chaque cuisson). */
+  let skyEnv: WebGLRenderTarget | null = null;
 
   /** Recalcule les cartes (couleur ou HDR) : seulement si couleur, fichiers ou rôle changent. */
   let built = '';
   let pending: Promise<void> = Promise.resolve();
   async function rebuild() {
     const hdrMode = env.mode === 'hdr' && !!env.file;
-    const key = hdrMode ? `hdr:${env.file}|${env.nightFile}|${env.hdrLight !== false ? 'lit' : `color:${env.color}`}` : `color:${env.color}`;
+    const key = skyMode()
+      ? `sky:${env.skyLight !== false ? 'lit' : `color:${env.color}`}`
+      : hdrMode
+        ? `hdr:${env.file}|${env.nightFile}|${env.hdrLight !== false ? 'lit' : `color:${env.color}`}`
+        : `color:${env.color}`;
     if (key === built) return;
     day = hdrMode ? await tryHdr(env.file) : null;
     night = hdrMode && day ? await tryHdr(env.nightFile) : null;
@@ -167,7 +177,12 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     if (hdrLit()) {
       dayEnv = pmrem.fromEquirectangular(day!);
       if (night) nightEnv = pmrem.fromEquirectangular(night);
-    } else dayEnv = fromColor(env.color);
+    } else if (skyLit()) dayEnv = null;
+    else dayEnv = fromColor(env.color);
+    if (!skyLit()) {
+      skyEnv?.dispose();
+      skyEnv = null;
+    }
     // Fichiers devenus inutiles : libérés.
     for (const [f, t] of hdrs) {
       if (f !== env.file && f !== env.nightFile) {
@@ -176,8 +191,16 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       }
     }
     built = key;
-    sky.uniforms.tSkyDay.value = day;
-    sky.uniforms.tSkyNight.value = night ?? day;
+    if (skyMode()) {
+      // Brume : l'image cuite du ciel procédural.
+      sky.uniforms.tSkyDay.value = sky.uniforms.tSkyNight.value = proc.texture;
+      proc.bake(performance.now(), true);
+      if (skyLit()) skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
+    } else {
+      sky.uniforms.tSkyDay.value = day;
+      sky.uniforms.tSkyNight.value = night ?? day;
+    }
+    sync();
     applyMix(true);
     syncBackground();
   }
@@ -188,7 +211,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     if (!force && Math.abs(m - mix) < 1e-4) return;
     mix = m;
     sky.uniforms.uSkyMix.value = m;
-    let target = dayEnv;
+    let target = skyLit() ? skyEnv : dayEnv;
     if (hdrLit() && nightEnv && day && night) {
       if (m >= 0.999) target = nightEnv;
       else if (m > 0.001) {
@@ -216,9 +239,11 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
 
   function syncBackground() {
     const hdrSky = env.background && env.mode === 'hdr' && !!day;
-    sky.setOn(hdrSky);
-    showBackground = env.background && !hdrSky && !!dayEnv;
-    if (hdrSky) {
+    const procSky = env.background && skyMode();
+    sky.setOn(hdrSky || procSky, hdrSky);
+    proc.mesh.visible = procSky;
+    showBackground = env.background && !hdrSky && !procSky && !!dayEnv;
+    if (hdrSky || procSky) {
       // Arrière-plan : le ciel HDR (jour / nuit), dessiné par sa propre sphère.
       scene.background = null;
     } else if (showBackground) {
@@ -233,10 +258,14 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
 
   function sync() {
     scene.environmentIntensity = env.intensity;
-    const rad = (env.rotation * Math.PI) / 180;
+    // Ciel procédural : orienté par le soleil de la scène, pas de rotation propre.
+    const rot = skyMode() ? 0 : env.rotation;
+    const rad = (rot * Math.PI) / 180;
     scene.environmentRotation.set(0, rad, 0);
     scene.backgroundRotation.set(0, rad, 0);
-    sky.setRotation(env.rotation);
+    sky.setRotation(rot);
+    proc.setIntensity(env.intensity);
+    proc.set({ ...DEFAULT_SKY_SHADER, ...env.sky });
     sky.uniforms.uSkyIntensity.value = env.intensity;
     uniforms.uEnvTint.value.set(env.tint);
     if (showBackground) scene.backgroundIntensity = env.intensity;
@@ -266,6 +295,19 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       hour = h;
       applyMix();
     },
+    /**
+     * Chaque image : ciel procédural recalculé s'il a changé (soleil, réglages, nuages), et
+     * sa lumière si le ciel éclaire la scène.
+     */
+    update(now: number) {
+      if (!skyMode() || built.indexOf('sky:') !== 0) return;
+      proc.setTime(now / 1000);
+      if (!proc.bake(now)) return;
+      if (skyLit()) {
+        skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
+        scene.environment = skyEnv.texture;
+      }
+    },
     /** Part de la nuit actuelle (0 : jour, 1 : nuit). */
     get nightMix() {
       return mix;
@@ -276,7 +318,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       if (!showBackground && !sky.mesh.visible) scene.background = bg;
     },
     dispose() {
-      for (const t of [dayEnv, nightEnv, mixEnv, blendRT]) t?.dispose();
+      for (const t of [dayEnv, nightEnv, mixEnv, blendRT, skyEnv]) t?.dispose();
+      proc.dispose();
       for (const t of hdrs.values()) t.dispose();
       blendQuad.dispose();
       blendMat.dispose();

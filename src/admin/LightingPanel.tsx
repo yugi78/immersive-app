@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_ENVIRONMENT, DEFAULT_POINT_LIGHT, DEFAULT_SUN, MAX_CULL_VOLUMES, MAX_POINT_LIGHTS, type CullVolumeDef, type PointLightDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
+import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, DEFAULT_POINT_LIGHT, type SkyShaderDef, DEFAULT_SUN, MAX_CULL_VOLUMES, MAX_POINT_LIGHTS, type CullVolumeDef, type PointLightDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
 import type { Vec3 } from '../viewer/config/types';
 import { activeProject } from './project';
 import { useViewer } from './bridge';
@@ -70,6 +70,65 @@ function FadeField({ label, value, min, max, onChange }: { label: string; value:
   );
 }
 
+/**
+ * Ciel procédural (shader « webgl_shaders_sky » de three) : mêmes réglages que l'exemple.
+ * Hauteur et azimut ne se règlent pas ici : ce sont ceux du soleil de la scène (trajectoire,
+ * gizmo, heure), affichés en lecture.
+ */
+function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentDef) => void }) {
+  const viewer = useViewer();
+  useHour();
+  const sky: SkyShaderDef = { ...DEFAULT_SKY_SHADER, ...env.sky };
+  const set = (patch: Partial<SkyShaderDef>) => onChange({ sky: { ...env.sky, ...patch } });
+  const sun = viewer?.lighting.sun;
+  const num = (label: string, key: keyof SkyShaderDef, min: number, max: number, step: number) => (
+    <Slider label={label} min={min} max={max} step={step} unit={null} value={sky[key] as number} onChange={(v) => set({ [key]: v })} />
+  );
+  const isDefault = (Object.keys(DEFAULT_SKY_SHADER) as (keyof SkyShaderDef)[]).every((k) => sky[k] === DEFAULT_SKY_SHADER[k]);
+  return (
+    <>
+      <span className="bo-field__hint">
+        Ciel de l’exemple « webgl_shaders_sky » de three.js (diffusion de l’atmosphère, disque solaire, nuages), étendu à
+        la nuit : crépuscule, étoiles et lune.
+      </span>
+      {num('turbidity', 'turbidity', 0, 20, 0.1)}
+      {num('rayleigh', 'rayleigh', 0, 4, 0.001)}
+      {num('mieCoefficient', 'mieCoefficient', 0, 0.1, 0.001)}
+      {num('mieDirectionalG', 'mieDirectionalG', 0, 1, 0.001)}
+      <div className="bo-field">
+        <span className="bo-field__label">elevation / azimuth</span>
+        <span className="bo-field__hint bo-mono">
+          {sun ? `${sun.elevation.toFixed(1)}° / ${sun.azimuth.toFixed(1)}°` : '—'} · ceux du soleil de la scène (Soleil, trajectoire, heure)
+        </span>
+      </div>
+      {num('exposure', 'exposure', 0, 1, 0.0001)}
+      <Switch label="showSunDisc" hint="Disque du soleil (caché sous l’horizon)" checked={sky.showSunDisc} onChange={(showSunDisc) => set({ showSunDisc })} />
+      <span className="bo-field__label">Clouds</span>
+      {num('coverage', 'cloudCoverage', 0, 1, 0.01)}
+      {num('density', 'cloudDensity', 0, 1, 0.01)}
+      {num('elevation', 'cloudElevation', 0, 1, 0.01)}
+      <span className="bo-field__label">Nuit</span>
+      {num('Étoiles — intensité', 'stars', 0, 5, 0.01)}
+      {num('Lune — taille', 'moonSize', 0, 5, 0.01)}
+      <span className="bo-field__hint">La lune suit la lune du Soleil (à l’opposé du soleil) : elle n’apparaît que si elle y est activée.</span>
+      <div className="bo-row">
+        <Button variant="ghost" icon={<Icon.undo size={15} />} disabled={isDefault} onClick={() => onChange({ sky: {} })}>
+          Réglages de l’exemple
+        </Button>
+      </div>
+      <label className="bo-field bo-switch">
+        <span className="bo-switch__text">
+          <span className="bo-field__label">Le ciel éclaire la scène</span>
+          <span className="bo-field__hint">Sinon il n’est qu’un fond : la lumière ambiante vient de la couleur unie ci-dessous</span>
+        </span>
+        <input type="checkbox" role="switch" checked={env.skyLight} onChange={(e) => onChange({ skyLight: e.currentTarget.checked })} />
+        <span className="bo-switch__track" aria-hidden="true" />
+      </label>
+      {!env.skyLight && <ColorField label="Couleur de la lumière" value={env.color} onChange={(color) => onChange({ color })} />}
+    </>
+  );
+}
+
 function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: EnvironmentDef) => void }) {
   const [files, setFiles] = useState<HdrFile[]>([]);
   const [busy, setBusy] = useState('');
@@ -115,6 +174,7 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
             [
               ['color', 'Couleur unie'],
               ['hdr', 'Image HDR'],
+              ['sky', 'Ciel'],
             ] as const
           ).map(([id, label]) => (
             <button key={id} type="button" role="radio" aria-checked={env.mode === id} className={env.mode === id ? 'is-on' : ''} onClick={() => onChange({ mode: id })}>
@@ -125,6 +185,8 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
       </div>
       {env.mode === 'color' ? (
         <ColorField label="Couleur" value={env.color} onChange={(color) => onChange({ color })} />
+      ) : env.mode === 'sky' ? (
+        <SkyFields env={env} onChange={onChange} />
       ) : (
         <>
           <HdrSelect label="Image HDR du jour" value={env.file} files={files} onChange={(file) => onChange({ file })} />
@@ -173,7 +235,9 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
           <span className="bo-field__hint">
             {env.mode === 'hdr' && env.file
               ? 'Le ciel est l’image HDR (multipliée par l’intensité) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
-              : 'Sinon, le fond reste la couleur de la brume (Rendu)'}
+              : env.mode === 'sky'
+                ? 'Le fond est le ciel (multiplié par l’intensité) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
+                : 'Sinon, le fond reste la couleur de la brume (Rendu)'}
           </span>
         </span>
         <input type="checkbox" role="switch" checked={env.background} onChange={(e) => onChange({ background: e.currentTarget.checked })} />
@@ -739,7 +803,7 @@ export function LightingSection({
     </li>
   );
 
-  const envLabel = env.mode === 'hdr' && env.file ? env.file.split('/').pop()! : `couleur ${env.color}`;
+  const envLabel = env.mode === 'hdr' && env.file ? env.file.split('/').pop()! : env.mode === 'sky' ? 'ciel (shader)' : `couleur ${env.color}`;
   const selVolume = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4)) : undefined;
   const selLight = sel?.startsWith('pl:') ? lights.find((l) => l.id === sel.slice(3)) : undefined;
   return (

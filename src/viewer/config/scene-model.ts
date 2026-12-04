@@ -146,8 +146,43 @@ export type SceneObject = GlbObject | TiledObject;
  * unie, ou une image HDR (public/projects/<projet>/env/). Blanc d'intensité 1 : un matériau
  * éclairé rend exactement sa texture, comme sans ombrage.
  */
+/**
+ * Ciel procédural (shader de ciel de three, exemple « webgl_shaders_sky ») : mêmes réglages
+ * que l'exemple ; le soleil (hauteur, azimut) est celui de la scène. Étoiles et lune en plus.
+ */
+export interface SkyShaderDef {
+  turbidity: number;
+  rayleigh: number;
+  mieCoefficient: number;
+  mieDirectionalG: number;
+  /** Exposition du ciel (tone mapping ACES de l'exemple). */
+  exposure: number;
+  showSunDisc: boolean;
+  cloudCoverage: number;
+  cloudDensity: number;
+  cloudElevation: number;
+  /** Intensité des étoiles la nuit (0 : aucune). */
+  stars: number;
+  /** Taille de la lune (1 : taille réelle environ). */
+  moonSize: number;
+}
+export const DEFAULT_SKY_SHADER: SkyShaderDef = {
+  turbidity: 10,
+  rayleigh: 3,
+  mieCoefficient: 0.005,
+  mieDirectionalG: 0.7,
+  exposure: 0.05,
+  showSunDisc: true,
+  cloudCoverage: 0.4,
+  cloudDensity: 0.4,
+  cloudElevation: 0.5,
+  stars: 1,
+  moonSize: 1,
+};
+
 export interface EnvironmentDef {
-  mode?: 'color' | 'hdr';
+  /** Couleur unie, image HDR, ou ciel procédural (« sky »). */
+  mode?: 'color' | 'hdr' | 'sky';
   /** Couleur unie (mode « color »). */
   color?: string;
   /** Image HDR équirectangulaire, chemin depuis la racine du site (mode « hdr ») : celle du jour. */
@@ -163,6 +198,10 @@ export interface EnvironmentDef {
   dawn?: [number, number];
   /** Fondu du soir, jour → nuit : [début, fin] en heures. */
   dusk?: [number, number];
+  /** Réglages du ciel procédural (mode « sky »). */
+  sky?: Partial<SkyShaderDef>;
+  /** Le ciel procédural éclaire la scène (vrai par défaut) ; sinon : couleur unie. */
+  skyLight?: boolean;
   /** Intensité (1 : neutre). */
   intensity?: number;
   /** Rotation autour de la verticale (degrés). */
@@ -394,6 +433,8 @@ export const DEFAULT_ENVIRONMENT: Required<EnvironmentDef> = {
   hdrLight: true,
   dawn: [5.5, 7.5],
   dusk: [19.5, 21.5],
+  sky: {},
+  skyLight: true,
   intensity: 1,
   rotation: 0,
   tint: '#ffffff',

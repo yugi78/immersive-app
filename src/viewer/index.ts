@@ -1,10 +1,12 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
 import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
 import { createSky, createSkyUniforms } from './scene/sky';
+import { createProceduralSky } from './scene/proceduralSky';
+import { cycleStarFrame } from './scene/sunCycle';
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
@@ -413,11 +415,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // (couleur × teinte × intensité), le fond aussi. Vérifié à chaque image, sans coût si inchangé.
   const envLight = new Color();
   const envTint = new Color();
+  const skySunDir = new Vector3();
+  const starFrame = new Matrix3();
   function syncMistLight() {
     lighting.setHour(timeOfDay.hour);
+    // Ciel procédural : soleil, lune et étoiles de la scène (trajectoire, heure, gizmo).
+    if (lighting.settings.mode === 'sky') {
+      const s = shadows.sun;
+      const az = MathUtils.degToRad(s.azimuth);
+      const el = MathUtils.degToRad(MathUtils.clamp(s.elevation, -89.9, 89.9));
+      skySunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+      proceduralSky.setSun(skySunDir, s.enabled && s.moon, cycleStarFrame(timeOfDay.cycle, timeOfDay.hour, starFrame));
+      lighting.update(performance.now());
+    }
     const e = lighting.settings;
-    // Lumière HDR : blanche (sa couleur est dans l'image) ; HDR en fond seul ou couleur unie : la couleur.
-    envLight.set(e.mode === 'hdr' && e.file && e.hdrLight !== false ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);
+    // Lumière HDR ou ciel : blanche (sa couleur est dans l'image) ; fond seul ou couleur unie : la couleur.
+    envLight.set((e.mode === 'hdr' && e.file && e.hdrLight !== false) || (e.mode === 'sky' && e.skyLight !== false) ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);
     if (mist.setLight(envLight)) background.copy(mist.color);
   }
 
@@ -427,7 +440,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Qualité (onglet Rendu) : basse = ombre PCF 1024 px et 4 lumières au plus (auto : sur mobile).
   const postInit = normalizePost((cfg as { post?: Partial<PostConfig> }).post);
   const lowGfx = lowQuality(postInit.quality, isMobile());
-  const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase, createSky(scene, skyUniforms));
+  const proceduralSky = createProceduralSky(scene, renderer, isMobile());
+  const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase, createSky(scene, skyUniforms), proceduralSky);
   for (const a of assets) lighting.apply(a.root);
   await lighting.ready();
   // Soleil (ombre portée) et volumes de cull d'ombre. Soleil éteint : rendu inchangé.
