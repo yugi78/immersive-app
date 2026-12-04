@@ -4,6 +4,7 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -12,7 +13,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 /**
  * Les textures sont bakées pour un affichage unlit (sans ombrage) : on remplace
- * chaque matériau par un MeshBasicMaterial qui affiche la texture telle quelle.
+ * chaque matériau par un MeshBasicMaterial qui affiche la texture telle quelle
+ * (matériau « unlit », par défaut), ou par un matériau éclairé (voir toShaded).
  */
 function toUnlit(mat: Material, doubleSided: boolean): MeshBasicMaterial {
   const src = mat as Material & { map?: MeshBasicMaterial['map']; color?: MeshBasicMaterial['color'] };
@@ -30,16 +32,45 @@ function toUnlit(mat: Material, doubleSided: boolean): MeshBasicMaterial {
   return out;
 }
 
-function convertMaterials(root: Object3D, doubleSided: boolean) {
-  const cache = new Map<Material, MeshBasicMaterial>();
+/**
+ * Matériau éclairé : la texture sert de base (couleur diffuse), rugosité 1, métal 0 ; les
+ * reflets spéculaires sont éteints par l'éclairage (scene/lighting.ts). Mêmes options de
+ * face, de transparence et de découpe alpha que la version sans ombrage.
+ */
+function toShaded(mat: Material, doubleSided: boolean): MeshStandardMaterial {
+  const src = mat as Material & { map?: MeshStandardMaterial['map']; color?: MeshStandardMaterial['color'] };
+  const out = new MeshStandardMaterial({
+    name: mat.name,
+    map: src.map ?? null,
+    color: src.map ? 0xffffff : (src.color ?? 0xffffff),
+    roughness: 1,
+    metalness: 0,
+    side: doubleSided ? DoubleSide : mat.side,
+    transparent: mat.transparent,
+    alphaTest: mat.alphaTest,
+  });
+  mat.dispose();
+  return out;
+}
+
+function convertMaterials(root: Object3D, doubleSided: boolean, unlit: boolean) {
+  const cache = new Map<Material, Material>();
   const conv = (m: Material) => {
     let c = cache.get(m);
-    if (!c) cache.set(m, (c = toUnlit(m, doubleSided)));
+    if (!c) cache.set(m, (c = unlit ? toUnlit(m, doubleSided) : toShaded(m, doubleSided)));
     return c;
   };
+  let missing = 0;
   root.traverse((o) => {
-    if (o instanceof Mesh) o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+    if (!(o instanceof Mesh)) return;
+    o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+    // Éclairé sans normales (fichier importé sans elles) : calculées au chargement.
+    if (!unlit && !o.geometry.attributes.normal) {
+      o.geometry.computeVertexNormals();
+      missing++;
+    }
   });
+  if (missing) console.warn(`[viewer] ${root.name} : ${missing} maillage(s) sans normales, calculées au chargement (réimporter avec normales)`);
 }
 
 /**
@@ -105,9 +136,9 @@ function mergeByMaterial(root: Object3D): Object3D {
 
 /**
  * Prépare un GLB selon son objet et son matériau (scene.json) : matériaux sans
- * ombrage (unlit), double face, fusion des maillages par matériau.
+ * ombrage (unlit) ou éclairés, double face, fusion des maillages par matériau.
  */
 export function prepareAsset(root: Object3D, opts: { unlit: boolean; doubleSided: boolean; merge: boolean }): Object3D {
-  if (opts.unlit) convertMaterials(root, opts.doubleSided);
+  convertMaterials(root, opts.doubleSided, opts.unlit);
   return opts.merge ? mergeByMaterial(root) : root;
 }

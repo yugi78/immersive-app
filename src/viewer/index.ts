@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
+import { isTiled, normalizeScene, type EnvironmentDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -8,6 +8,7 @@ import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
+import { createLighting } from './scene/lighting';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
@@ -130,6 +131,11 @@ export interface Viewer {
     /** L'objet est-il visé par le pointage (focus, points d'intérêt…), à chaud. */
     setPick(id: string, on: boolean): void;
   };
+  /** Éclairage des matériaux éclairés : environnement (couleur unie ou HDR), à chaud. */
+  lighting: {
+    readonly environment: Readonly<EnvironmentDef>;
+    setEnvironment(patch: EnvironmentDef): Promise<void>;
+  };
   /** Outils d'édition (option `editor`), sinon null. */
   editor: EditorTools | null;
   /** Objets internes pour l'inspection (mode debug uniquement). */
@@ -191,6 +197,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         budgetMB: isMobile() ? tiled.lod.budgetMB.mobile : tiled.lod.budgetMB.desktop,
         lodBias: tiled.lod.lodBias,
         downgradeDelayMs: tiled.lod.downgradeDelayMs,
+        shaded: matOf(tiled).unlit === false,
         renderer,
         onProgress: (r) => {
           scanRatio = r;
@@ -322,8 +329,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // lointaine s'y fond sans silhouette. Même objet Color, mis à jour par setMist.
   const background = new Color(cfg.mist.color);
   scene.background = background;
+
+  // Éclairage des matériaux éclairés (unlit: false) : environnement couleur unie ou HDR. Sans
+  // effet sur les matériaux sans ombrage. L'arrière-plan reste la brume, sauf si
+  // l'environnement est affiché en fond.
+  const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase);
+  for (const a of assets) lighting.apply(a.root);
+  await lighting.ready();
+
   const setLeakBackground = (on: boolean) => {
-    scene.background = on ? LEAK_BACKGROUND : background;
+    lighting.setFallbackBackground(on ? LEAK_BACKGROUND : background);
   };
   if (debug && new URLSearchParams(location.search).has('leaks')) setLeakBackground(true);
 
@@ -355,6 +370,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     objectGrade.apply(scan.root, tiled.id, tiled.color);
     applyGrade(scan.root, m);
     if (m.mist !== false) mist.apply(scan.root);
+    lighting.apply(scan.root);
     if (tiled.visible === false) scan.root.visible = false;
     scene.add(scan.root);
   }
@@ -785,7 +801,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -998,9 +1014,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         }
       },
     },
+    lighting: {
+      get environment() {
+        return lighting.settings;
+      },
+      setEnvironment: (patch) => lighting.set(patch),
+    },
     editor: editorTools,
     debug: debug ? debugHandle : undefined,
     dispose() {
+      lighting.dispose();
       const w = window as unknown as { __viewer?: unknown };
       if (w.__viewer === debugHandle) delete w.__viewer;
       editorTools?.dispose();

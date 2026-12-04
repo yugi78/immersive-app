@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   OrthographicCamera,
   SRGBColorSpace,
   type Plane,
@@ -49,13 +50,15 @@ export interface ScanLodOptions {
   lodBias: number;
   /** Délai avant de redescendre de niveau (évite le clignotement en orbite). */
   downgradeDelayMs: number;
+  /** Matériau éclairé (MeshStandardMaterial) au lieu de sans ombrage. */
+  shaded?: boolean;
   renderer: WebGLRenderer;
   onProgress?: (ratio: number) => void;
 }
 
 interface TileState {
   id: string;
-  mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
+  mesh: Mesh<BufferGeometry, MeshBasicMaterial | MeshStandardMaterial>;
   textures: Record<string, string>;
   /** Hauteur / largeur de la texture (1 pour les tuiles carrées). */
   aspect: number;
@@ -162,6 +165,7 @@ export async function createScanLod(opts: ScanLodOptions) {
   // Géométrie compressée meshopt (EXT_meshopt_compression) ; sans effet sur les GLB non compressés.
   const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let done = 0;
+  let missingNormals = 0;
   // Une tuile qui échoue malgré les nouveaux essais est ignorée (trou local dans
   // le scan) plutôt que de faire échouer tout le chargement.
   const loadedTiles = await mapPool(manifest.tiles, INITIAL_CONCURRENCY, async (t): Promise<TileState | null> => {
@@ -182,7 +186,14 @@ export async function createScanLod(opts: ScanLodOptions) {
         }
       });
       if (!geometry) throw new Error(`tuile ${t.id} sans géométrie`);
-      const mesh = new Mesh(geometry, new MeshBasicMaterial({ map: base, side: DoubleSide }));
+      // Éclairé : texture en base, rugosité 1, métal 0 (reflets éteints par scene/lighting.ts).
+      const material = opts.shaded ? new MeshStandardMaterial({ map: base, side: DoubleSide, roughness: 1, metalness: 0 }) : new MeshBasicMaterial({ map: base, side: DoubleSide });
+      if (opts.shaded && !geometry.attributes.normal) {
+        // Tuilage sans normales : calculées par tuile (de légères coutures aux bords).
+        geometry.computeVertexNormals();
+        missingNormals++;
+      }
+      const mesh = new Mesh(geometry, material);
       mesh.name = t.id;
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(nodeMatrix);
@@ -200,6 +211,7 @@ export async function createScanLod(opts: ScanLodOptions) {
     }
   });
   const tiles = loadedTiles.filter((t): t is TileState => t !== null);
+  if (missingNormals) console.warn(`[scan] ${missingNormals} tuile(s) sans normales, calculées au chargement : refaire le tuilage avec normales`);
   if (tiles.length === 0) throw new Error('aucune tuile du scan n’a pu être chargée');
   if (tiles.length < manifest.tiles.length) {
     console.warn(`[scan] ${manifest.tiles.length - tiles.length} tuile(s) sur ${manifest.tiles.length} indisponibles`);

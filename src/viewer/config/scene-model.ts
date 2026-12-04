@@ -10,7 +10,10 @@
 
 /** Options de rendu d'un matériau (toutes facultatives). */
 export interface MaterialDef {
-  /** Sans ombrage : la texture (éclairage déjà « cuit ») est affichée telle quelle. Par défaut : oui. */
+  /**
+   * Sans ombrage : la texture (éclairage déjà « cuit ») est affichée telle quelle. Par défaut :
+   * oui. Faux : matériau éclairé (environnement, soleil, lumières), la texture servant de base.
+   */
   unlit?: boolean;
   /** Faces visibles des deux côtés. */
   doubleSided?: boolean;
@@ -114,10 +117,45 @@ export interface TiledObject extends ObjectBase {
 
 export type SceneObject = GlbObject | TiledObject;
 
+/**
+ * Environnement (lumière ambiante globale, sans ombre) des matériaux éclairés : une couleur
+ * unie, ou une image HDR (public/projects/<projet>/env/). Blanc d'intensité 1 : un matériau
+ * éclairé rend exactement sa texture, comme sans ombrage.
+ */
+export interface EnvironmentDef {
+  mode?: 'color' | 'hdr';
+  /** Couleur unie (mode « color »). */
+  color?: string;
+  /** Image HDR équirectangulaire, chemin depuis la racine du site (mode « hdr »). */
+  file?: string;
+  /** Intensité (1 : neutre). */
+  intensity?: number;
+  /** Rotation autour de la verticale (degrés). */
+  rotation?: number;
+  /** Teinte multipliée à la lumière de l'environnement. */
+  tint?: string;
+  /** Afficher l'environnement en arrière-plan (sinon : la couleur de la brume). */
+  background?: boolean;
+}
+export interface LightingDef {
+  environment?: EnvironmentDef;
+}
+export const DEFAULT_ENVIRONMENT: Required<Omit<EnvironmentDef, 'file'>> & { file: string } = {
+  mode: 'color',
+  color: '#ffffff',
+  file: '',
+  intensity: 1,
+  rotation: 0,
+  tint: '#ffffff',
+  background: false,
+};
+
 export interface SceneModel {
   objects: SceneObject[];
   materials: Record<string, MaterialDef>;
   decoders: { basisTranscoderPath: string };
+  /** Éclairage des matériaux éclairés (absent : environnement blanc neutre). */
+  lighting?: LightingDef;
 }
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
@@ -190,7 +228,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' } };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting };
   }
   return fromLegacy(raw);
 }

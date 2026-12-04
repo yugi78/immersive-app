@@ -1,4 +1,4 @@
-import { Color, DoubleSide, MathUtils, Mesh, Vector3, type Material, type Object3D } from 'three';
+import { Color, DoubleSide, MathUtils, Mesh, MeshStandardMaterial, Vector3, type Material, type Object3D } from 'three';
 import type { CutawayConfig, CutPreset } from '../config/types';
 
 /**
@@ -132,6 +132,12 @@ export function createCutaway(initial: CutawayConfig) {
     // Épaisseur des murs : toute face arrière visible (mur coupé vu de l'intérieur)
     // est remplie d'une couleur de coupe unie, sans texture ni teinte de sommet.
     if (!gl_FrontFacing) diffuseColor = vec4(uCutColor, 1.0);`;
+  // Matériau éclairé : la face arrière reprend la couleur de coupe APRÈS l'éclairage, sans
+  // lumière, environnement, ombre ni émissif (le noir reste strictement noir). Placé avant
+  // la brume, qui s'applique ensuite comme sur le matériau sans ombrage.
+  const fragmentBackLit = /* glsl */ `
+    if (!gl_FrontFacing) outgoingLight = uCutColor;
+    #include <opaque_fragment>`;
 
   /**
    * Abonnements : chaque matériau découpable ne réagit qu'à certaines formes (ids), ou
@@ -152,8 +158,8 @@ export function createCutaway(initial: CutawayConfig) {
   }
 
   /**
-   * Injecte la découpe et le remplissage des faces arrière dans un matériau
-   * (MeshBasicMaterial, donc sans éclairage) et le passe en DoubleSide.
+   * Injecte la découpe et le remplissage des faces arrière dans un matériau (sans ombrage,
+   * ou éclairé : sa face arrière est alors forcée après l'éclairage) et le passe en DoubleSide.
    */
   function applyToMaterial(material: Material, only: string[] | null) {
     const sub = {
@@ -164,6 +170,7 @@ export function createCutaway(initial: CutawayConfig) {
       osph: { value: reacts(only, active.osph) },
     };
     subscribers.push(sub);
+    const lit = material instanceof MeshStandardMaterial;
     material.side = DoubleSide;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms, { uCutMaskCyl: sub.cyl, uCutMaskSph: sub.sph, uCutMaskObsCyl: sub.ocyl, uCutMaskObsSph: sub.osph });
@@ -176,6 +183,7 @@ ${vertexPars}`)
 ${fragmentPars}`)
         .replace('#include <clipping_planes_fragment>', fragmentCut)
         .replace('#include <color_fragment>', fragmentTint);
+      if (lit) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', fragmentBackLit);
     };
     material.customProgramCacheKey = () => 'cutaway';
     material.needsUpdate = true;
