@@ -59,7 +59,41 @@ function mapFlags(v: unknown, n: string) {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Valide { objects, materials } ; renvoie une copie propre, prête à écrire. */
+const color = (v: unknown, n: string) => {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw new Error(`${n} : couleur #rrggbb attendue`);
+  return v.toLowerCase();
+};
+const range = (v: unknown, n: string, min: number, max: number) => {
+  if (v === undefined) return undefined;
+  const x = num(v, n);
+  if (x < min || x > max) throw new Error(`${n} : entre ${min} et ${max}`);
+  return x;
+};
+
+/** Éclairage (environnement) ; absent ou vide : environnement blanc neutre. */
+function lighting(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new Error('lighting : objet attendu');
+  const e = v.environment;
+  if (e === undefined) return undefined;
+  if (!isObj(e)) throw new Error('lighting.environment : objet attendu');
+  const n = 'lighting.environment';
+  if (e.mode !== undefined && e.mode !== 'color' && e.mode !== 'hdr') throw new Error(`${n}.mode : color ou hdr`);
+  if (e.file !== undefined && (typeof e.file !== 'string' || (e.file !== '' && !/^\/projects\/[\w-]+\/env\/[\w.-]+\.hdr$/i.test(e.file)))) throw new Error(`${n}.file : fichier .hdr du dossier env/ du projet`);
+  const environment = clean({
+    mode: e.mode as 'color' | 'hdr' | undefined,
+    color: color(e.color, `${n}.color`),
+    file: (e.file as string | undefined) || undefined,
+    intensity: range(e.intensity, `${n}.intensity`, 0, 20),
+    rotation: range(e.rotation, `${n}.rotation`, -360, 360),
+    tint: color(e.tint, `${n}.tint`),
+    background: bool(e.background, `${n}.background`),
+  });
+  return Object.keys(environment).length ? { environment } : undefined;
+}
+
+/** Valide { objects, materials, lighting? } ; renvoie une copie propre, prête à écrire. */
 export function sanitizeStructure(body: unknown) {
   if (!isObj(body)) throw new Error('Corps JSON attendu');
   if (!isObj(body.materials)) throw new Error('materials : objet attendu');
@@ -140,5 +174,5 @@ export function sanitizeStructure(body: unknown) {
     });
   });
   if (references !== 1) throw new Error(`Il faut exactement un objet de référence (actuellement ${references})`);
-  return { objects, materials };
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body };
 }

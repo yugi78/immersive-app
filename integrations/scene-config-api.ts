@@ -19,6 +19,11 @@ import { fileURLToPath } from 'node:url';
  */
 const ROUTE = '/__admin/scene-config';
 const UPLOAD = '/__admin/upload';
+/** Captures du rendu (tests de non-régression, mesures) : captures/ à la racine, hors Git. */
+const CAPTURE = '/__admin/capture';
+/** Images d'environnement HDR du projet (public/projects/<projet>/env/) : liste et envoi. */
+const ENV = '/__admin/env';
+const ENV_MAX = 256 * 1024 * 1024;
 const STRUCTURE = '/__admin/scene-structure';
 /** Création d'un projet depuis un modèle (templates/<modèle>/) : en local uniquement. */
 const NEW_PROJECT = '/__admin/new-project';
@@ -414,7 +419,7 @@ export default function sceneConfigApi(): AstroIntegration {
             let raw = '';
             for await (const chunk of req) raw += chunk;
             const { sanitizeStructure } = (await server.ssrLoadModule(structureSchema)) as typeof import('./scene-structure-schema');
-            const { objects, materials } = sanitizeStructure(JSON.parse(raw));
+            const { objects, materials, lighting, hasLighting } = sanitizeStructure(JSON.parse(raw));
             const { scene: sceneFile, slug } = await projectOf(req.originalUrl ?? req.url);
             const text = await readFile(sceneFile, 'utf8');
             const scene = JSON.parse(text);
@@ -427,11 +432,85 @@ export default function sceneConfigApi(): AstroIntegration {
             if (scene.project) out.project = scene.project;
             out.objects = objects;
             out.materials = materials;
+            // Éclairage : remplacé s'il est envoyé (retiré s'il est neutre), gardé sinon.
+            if (hasLighting) {
+              delete scene.lighting;
+              if (lighting) out.lighting = lighting;
+            }
             for (const [k, v] of Object.entries(scene)) if (!(k in out)) out[k] = v;
             const eol = text.includes('\r\n') ? '\r\n' : '\n';
             await writeFile(sceneFile, JSON.stringify(out, null, 2).replace(/\n/g, eol) + eol, 'utf8');
             logger.info(`${slug}/scene.json : structure mise à jour (${objects.length} objets, ${Object.keys(materials).length} matériaux)`);
             send(200, { ok: true });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+        //   GET  ?project              → { files: [{ file, mb }] }
+        //   POST ?project&name=x.hdr     corps : le fichier → env/x.hdr
+        server.middlewares.use(ENV, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug } = await projectOf(req.originalUrl ?? req.url);
+            const dir = join(publicProjects, slug, 'env');
+            const { readdir, stat } = await import('node:fs/promises');
+            if (req.method === 'GET') {
+              const files: { file: string; mb: number }[] = [];
+              for (const f of await readdir(dir).catch(() => [] as string[])) {
+                if (!/\.hdr$/i.test(f)) continue;
+                files.push({ file: `/projects/${slug}/env/${f}`, mb: Math.round((await stat(join(dir, f))).size / 1e5) / 10 });
+              }
+              return send(200, { files });
+            }
+            if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            const raw = (new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams.get('name') ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const base = raw.replace(/\.hdr$/i, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+            if (!base || !/\.hdr$/i.test(raw)) throw new Error('Fichier .hdr attendu');
+            const chunks: Buffer[] = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > ENV_MAX) throw new Error('Fichier trop lourd (256 Mo max)');
+              chunks.push(chunk as Buffer);
+            }
+            const data = Buffer.concat(chunks);
+            if (!data.subarray(0, 10).toString('latin1').startsWith('#?')) throw new Error('Ce fichier n’est pas une image HDR (Radiance .hdr)');
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, `${base}.hdr`), data);
+            logger.info(`${slug} : environnement env/${base}.hdr (${Math.round(size / 1e6)} Mo)`);
+            send(200, { ok: true, file: `/projects/${slug}/env/${base}.hdr` });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Capture d'écran du viewer (PNG) écrite dans captures/<nom>.png : comparaisons avant /
+        // après d'un changement de rendu. Serveur de dev uniquement.
+        server.middlewares.use(CAPTURE, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
+            const name = new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams.get('name') ?? '';
+            if (!/^[\w-]{1,80}$/.test(name)) throw new Error('Nom invalide');
+            const chunks: Buffer[] = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > 64 * 1024 * 1024) throw new Error('Capture trop lourde');
+              chunks.push(chunk as Buffer);
+            }
+            const dir = fileURLToPath(new URL('../captures/', import.meta.url));
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, `${name}.png`), Buffer.concat(chunks));
+            send(200, { ok: true, file: `captures/${name}.png` });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

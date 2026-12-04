@@ -205,6 +205,18 @@ export const Icon = {
       <path d="m9 6 6 6-6 6" />
     </Svg>
   ),
+  sun: (p: P) => (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </Svg>
+  ),
+  globe: (p: P) => (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </Svg>
+  ),
   gear: (p: P) => (
     <Svg {...p}>
       <circle cx="12" cy="12" r="3" />

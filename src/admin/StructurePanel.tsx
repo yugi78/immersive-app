@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type LightingDef, type MaterialDef, type ObjectColor, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
 import { activeProject } from './project';
@@ -11,6 +11,7 @@ import { Slider } from './fields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { WorksSync } from './WorksSync';
+import { LightingSection } from './LightingPanel';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -27,7 +28,7 @@ const usePuck = createUsePuck();
 
 const initial = () => {
   const m = normalizeScene(activeProject().cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials) };
+  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting) as LightingDef | undefined };
 };
 
 function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -201,6 +202,7 @@ export function StructurePanel() {
     const key = to.trim().replace(/[^\w-]+/g, '-');
     if (!key || key === from || materials[key]) return;
     setState((s) => ({
+      ...s,
       objects: s.objects.map((o) => (o.material === from ? { ...o, material: key } : o)),
       materials: Object.fromEntries(Object.entries(s.materials).map(([k, v]) => [k === from ? key : k, v])),
     }));
@@ -406,6 +408,10 @@ export function StructurePanel() {
         </Inspect>
       )}
 
+      <Section title="Lumières" icon={<Icon.sun size={16} />}>
+        <LightingSection lighting={state.lighting} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />
+      </Section>
+
       <Section
         title="Matériaux"
         icon={<Icon.layout size={16} />}
@@ -434,7 +440,12 @@ export function StructurePanel() {
                 onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
               />
             </label>
-            <Toggle label="Sans ombrage (unlit)" hint="Texture affichée telle quelle (éclairage déjà cuit)" checked={m.unlit !== false} onChange={(v) => patchMaterial(mat, { unlit: v })} />
+            <Toggle
+              label="Sans ombrage (unlit)"
+              hint="Texture affichée telle quelle (éclairage déjà cuit). Décoché : matériau éclairé par l’environnement et les lumières (Lumières ci-dessus) ; s’applique à l’enregistrement"
+              checked={m.unlit !== false}
+              onChange={(v) => patchMaterial(mat, { unlit: v })}
+            />
             <Toggle label="Double face" checked={!!m.doubleSided} onChange={(v) => patchMaterial(mat, { doubleSided: v || undefined })} />
             <Toggle
               label="Découpe"

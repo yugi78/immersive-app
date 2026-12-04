@@ -45,3 +45,6 @@ public/projects/*/models/src/
 # Synchronisation des œuvres : rapports et copies de sauvegarde, locaux.
 projects/*/sync/rapports/
 projects/*/sync/sauvegardes/
+
+# captures du rendu (tests de non-régression, back-office local)
+captures/
