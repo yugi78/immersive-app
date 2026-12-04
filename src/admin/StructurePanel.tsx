@@ -12,7 +12,7 @@ import { ScanTiler } from './ScanTiler';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
-import { TimelineDrive } from './timelineDrive';
+import { liveValues, TimelineDrive, useHour } from './timelineDrive';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -163,6 +163,7 @@ export function StructurePanel() {
   const viewer = useViewer();
   const { state, dirty, status } = useStructure();
   const setState = setStructure;
+  useHour();
   const [sel, setSel] = useState<string | null>(null);
   const [mat, setMat] = useState<string | null>(null);
   const [gizmo, setGizmo] = useState<'translate' | 'rotate' | 'scale' | null>(null);
@@ -252,7 +253,9 @@ export function StructurePanel() {
 
 
   const t: ObjectTransform = (selected && !isTiled(selected) && selected.transform) || IDENTITY;
-  const m = mat ? materials[mat] : null;
+  // Matériau piloté par une timeline : exposition et auto-illumination à l'heure du curseur.
+  const live = mat ? liveValues(viewer, `mat:${mat}`, materials[mat]) : null;
+  const m = live && live.emissive === '#000000' ? { ...live, emissive: undefined } : live;
 
   return (
     <div className="bo-structure">

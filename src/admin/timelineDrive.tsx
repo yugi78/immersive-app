@@ -18,6 +18,20 @@ export function useHour() {
   return hour;
 }
 
+/**
+ * Valeurs à AFFICHER dans un inspecteur : celles de l'aperçu quand l'élément est piloté par
+ * une timeline (valeur à l'heure du curseur), sinon le réglage fixe. Le composant appelant
+ * suit l'heure avec useHour() pour se mettre à jour.
+ */
+export function liveValues<T extends object>(viewer: ReturnType<typeof useViewer>, target: TimelineTarget, base: T): T {
+  if (!viewer?.time.driverOf(target)) return base;
+  const v = viewer.time.capture(target);
+  if (!v) return base;
+  // Valeurs interpolées : arrondies pour l'affichage (2 décimales).
+  const round = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'number' ? Math.round(x * 100) / 100 : x]));
+  return { ...base, ...round } as T;
+}
+
 const near = (a: number, b: number) => Math.abs(a - b) < 1 / 120;
 export const newKeyId = () => `etat-${Math.random().toString(36).slice(2, 8)}`;
 

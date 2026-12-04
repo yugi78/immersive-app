@@ -180,7 +180,7 @@ export function TimelinePanel() {
 
       <div className="bo-field">
         <span className="bo-field__label">Heure de l’aperçu</span>
-        <Slider label="Curseur" min={0} max={24} step={0.05} unit={null} value={Math.round(hour * 100) / 100} onChange={scrub} />
+        <Slider label="Curseur" min={0} max={24} step={0.25} unit={null} value={Math.round(hour * 100) / 100} onChange={scrub} />
         <span className="bo-field__hint bo-mono">
           {formatHour(hour)} · {auto ? 'suit l’expérience (mode, œuvre, zone)' : 'heure manuelle'}
         </span>

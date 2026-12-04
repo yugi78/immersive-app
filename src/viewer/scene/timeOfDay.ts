@@ -60,7 +60,14 @@ function mix(a: TimelineValues, b: TimelineValues, t: number): TimelineValues {
     dirOf(a.azimuth, a.elevation, da);
     dirOf(b.azimuth, b.elevation, db);
     const angle = da.angleTo(db);
-    if (angle > 1e-4) {
+    if (angle > Math.PI - 0.05) {
+      // Directions (presque) opposées, ex. −90° → +90° : le chemin sur la sphère n'est pas
+      // défini. Hauteur interpolée simplement, azimut par le plus court.
+      let dAz = (((b.azimuth - a.azimuth) % 360) + 540) % 360 - 180;
+      if (Math.abs(dAz) < 1e-6) dAz = 0;
+      out.azimuth = a.azimuth + dAz * t;
+      out.elevation = a.elevation + (b.elevation - a.elevation) * t;
+    } else if (angle > 1e-4) {
       const s = Math.sin(angle);
       const d = da.multiplyScalar(Math.sin((1 - t) * angle) / s).add(db.multiplyScalar(Math.sin(t * angle) / s));
       out.azimuth = MathUtils.radToDeg(Math.atan2(d.x, d.z));

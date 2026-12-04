@@ -6,7 +6,7 @@ import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
-import { TimelineDrive } from './timelineDrive';
+import { liveValues, TimelineDrive, useHour } from './timelineDrive';
 import { useStructure } from './structureStore';
 import { Slider } from './fields';
 
@@ -451,8 +451,10 @@ export function LightingSection({
     onChange(next);
   };
 
-  const env: Env = { ...DEFAULT_ENVIRONMENT, ...lighting?.environment };
-  const sun: Sun = { ...DEFAULT_SUN, ...lighting?.sun };
+  // Éléments pilotés par une timeline : l'inspecteur montre la valeur à l'heure du curseur.
+  useHour();
+  const env: Env = liveValues(viewer, 'environment', { ...DEFAULT_ENVIRONMENT, ...lighting?.environment });
+  const sun: Sun = liveValues(viewer, 'sun', { ...DEFAULT_SUN, ...lighting?.sun });
   const volumes = lighting?.cullVolumes ?? [];
   const activeCount = volumes.filter((v) => v.enabled !== false).length;
   const lights = lighting?.pointLights ?? [];
@@ -754,7 +756,7 @@ export function LightingSection({
           icon={<Icon.target size={15} />}
         >
           <PointLightEditor
-            light={selLight}
+            light={liveValues(viewer, `pl:${selLight.id}`, selLight)}
             groups={lightGroups}
             gizmo={!!gizmo}
             onGizmo={() => toggleLightGizmo(selLight.id)}
