@@ -11,7 +11,7 @@ import { Slider } from './fields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { WorksSync } from './WorksSync';
-import { LightingSection } from './LightingPanel';
+import { ColorField, LightingSection } from './LightingPanel';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -227,6 +227,13 @@ export function StructurePanel() {
   // ---- Matériaux ----------------------------------------------------------------------
   const patchMaterial = (key: string, patch: Partial<MaterialDef>) =>
     setMaterials((m) => ({ ...m, [key]: Object.fromEntries(Object.entries({ ...m[key], ...patch }).filter(([, v]) => v !== undefined && v !== null)) }));
+  /** Exposition et auto-illumination : enregistrées et appliquées à chaud dans l'aperçu. */
+  const patchLook = (key: string, patch: Pick<MaterialDef, 'exposure' | 'emissive' | 'emissiveIntensity'>) => {
+    const next = { ...materials[key], ...patch };
+    if (!next.emissive) delete next.emissiveIntensity;
+    patchMaterial(key, { ...patch, ...(next.emissive ? {} : { emissiveIntensity: undefined }) });
+    viewer?.materials.setLook(key, next);
+  };
   const renameMaterial = (from: string, to: string) => {
     const key = to.trim().replace(/[^\w-]+/g, '-');
     if (!key || key === from || materials[key]) return;
@@ -492,6 +499,25 @@ export function StructurePanel() {
             {m.cutaway && <CutSubscription value={m.cuts} onChange={(cuts) => patchMaterial(mat, { cuts })} />}
             <Toggle label="Remplissage de coupe" hint="Couleur de coupe unie, sans texture (tranche)" checked={m.fill === 'coupe'} onChange={(v) => patchMaterial(mat, { fill: v ? 'coupe' : undefined })} />
             <Toggle label="Brume" hint="Se fond dans la brume au loin" checked={m.mist !== false} onChange={(v) => patchMaterial(mat, { mist: v })} />
+            <Slider label="Exposition" min={0} max={3} step={0.01} unit={null} value={m.exposure ?? 1} onChange={(exposure) => patchLook(mat, { exposure: exposure === 1 ? undefined : exposure })} />
+            {m.unlit === false ? (
+              <>
+                <ColorField
+                  label="Auto-illumination"
+                  value={m.emissive ?? '#000000'}
+                  onChange={(emissive) => patchLook(mat, { emissive: emissive === '#000000' ? undefined : emissive })}
+                />
+                {m.emissive && (
+                  <Slider label="Intensité de l’auto-illumination" min={0} max={5} step={0.01} unit={null} value={m.emissiveIntensity ?? 1} onChange={(emissiveIntensity) => patchLook(mat, { emissiveIntensity })} />
+                )}
+                <span className="bo-field__hint">
+                  La texture émet sa propre lumière, teintée par cette couleur, même sans lumière (vitraux, lanternes). Noir : aucune.
+                  Exposition et auto-illumination : visibles tout de suite.
+                </span>
+              </>
+            ) : (
+              <span className="bo-field__hint">Exposition visible tout de suite. Auto-illumination : matériaux éclairés seulement.</span>
+            )}
             <label className="bo-field">
               <span className="bo-field__label">Réglage des couleurs (onglet Scène)</span>
               <select className="bo-input" value={m.grade ?? ''} onChange={(e) => patchMaterial(mat, { grade: (e.currentTarget.value || undefined) as MaterialDef['grade'] })}>

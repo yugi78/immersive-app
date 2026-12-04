@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_ENVIRONMENT, DEFAULT_SUN, MAX_CULL_VOLUMES, type CullVolumeDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
+import { DEFAULT_ENVIRONMENT, DEFAULT_POINT_LIGHT, DEFAULT_SUN, MAX_CULL_VOLUMES, MAX_POINT_LIGHTS, type CullVolumeDef, type PointLightDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
 import type { Vec3 } from '../viewer/config/types';
 import { activeProject } from './project';
 import { useViewer } from './bridge';
@@ -321,6 +321,74 @@ function VolumeEditor({
   );
 }
 
+function PointLightEditor({
+  light,
+  groups,
+  gizmo,
+  onGizmo,
+  onChange,
+  onDuplicate,
+  onDelete,
+}: {
+  light: PointLightDef;
+  groups: string[];
+  gizmo: boolean;
+  onGizmo: () => void;
+  onChange: (patch: Partial<PointLightDef>) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const viewer = useViewer();
+  const d = { ...DEFAULT_POINT_LIGHT, ...light };
+  return (
+    <div className="bo-inspector">
+      <p className="bo-field__hint">
+        Lumière qui rayonne depuis un point, sans ombre (elle traverse les murs : réglez sa portée). Elle s’ajoute aux autres
+        lumières sur les matériaux éclairés. Au plus {MAX_POINT_LIGHTS.desktop} actives sur ordinateur et {MAX_POINT_LIGHTS.mobile} sur
+        mobile (les suivantes, dans l’ordre de la liste, sont ignorées).
+      </p>
+      <label className="bo-field">
+        <span className="bo-field__label">Nom</span>
+        <input className="bo-input" value={light.name ?? ''} placeholder={light.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
+      </label>
+      <label className="bo-field">
+        <span className="bo-field__label">Groupe</span>
+        <input className="bo-input" list="bo-light-groups" value={light.group ?? ''} placeholder="Sans groupe" onChange={(e) => onChange({ group: e.currentTarget.value || undefined })} />
+        <datalist id="bo-light-groups">
+          {groups.map((g) => (
+            <option key={g} value={g} />
+          ))}
+        </datalist>
+      </label>
+      <Switch label="Allumée" checked={light.enabled !== false} onChange={(v) => onChange({ enabled: v ? undefined : false })} />
+      <div className="bo-field">
+        <span className="bo-field__label">Position (m)</span>
+        <XYZ value={light.position as Vec3} onChange={(position) => onChange({ position })} />
+        <div className="bo-row">
+          <Button on={gizmo} icon={<Icon.move size={15} />} disabled={!viewer?.editor} onClick={onGizmo}>
+            Déplacer au gizmo
+          </Button>
+        </div>
+      </div>
+      <ColorField label="Couleur" value={d.color} onChange={(color) => onChange({ color })} />
+      <Slider label="Intensité" min={0} max={500} step={0.5} unit={null} value={d.intensity} onChange={(intensity) => onChange({ intensity })} />
+      <span className="bo-field__hint">1 : à 1 m, une surface face à la lumière reçoit l’équivalent de sa texture ; à 5 m, il en faut 25.</span>
+      <Slider label="Portée" min={0} max={100} step={0.5} unit="m" value={d.range} onChange={(range) => onChange({ range })} />
+      <span className="bo-field__hint">Au-delà, plus aucune lumière (0 : sans limite, déconseillé). Sphère en filaire dans l’aperçu.</span>
+      <Slider label="Atténuation" min={0} max={2} step={0.05} unit={null} value={d.decay} onChange={(decay) => onChange({ decay })} />
+      <span className="bo-field__hint">2 : physique (décroît avec le carré de la distance) ; 0 : constante jusqu’à la portée.</span>
+      <div className="bo-row">
+        <Button icon={<Icon.copy size={15} />} onClick={onDuplicate}>
+          Dupliquer
+        </Button>
+        <Button variant="ghost" icon={<Icon.trash size={15} />} onClick={onDelete}>
+          Supprimer
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const shapeLabel = (v: CullVolumeDef) => (v.shape === 'sphere' ? 'sphère' : 'boîte');
 
 /**
@@ -351,6 +419,9 @@ export function LightingSection({
   const sun: Sun = { ...DEFAULT_SUN, ...lighting?.sun };
   const volumes = lighting?.cullVolumes ?? [];
   const activeCount = volumes.filter((v) => v.enabled !== false).length;
+  const lights = lighting?.pointLights ?? [];
+  const maxLights = viewer?.lighting.maxPointLights ?? MAX_POINT_LIGHTS.desktop;
+  const lightsOn = lights.filter((l) => l.enabled !== false).length;
 
   // Repères (soleil, volumes) affichés tant que l'outliner est ouvert ; gizmo retiré au changement de sélection.
   useEffect(() => {
@@ -365,7 +436,7 @@ export function LightingSection({
     if (!ed) return;
     ed.detachGizmo();
     setGizmo(null);
-    const obj = sel?.startsWith('vol:') ? viewer.lighting.volumeObject(sel.slice(4)) : null;
+    const obj = sel?.startsWith('vol:') ? viewer.lighting.volumeObject(sel.slice(4)) : sel?.startsWith('pl:') ? viewer.lighting.pointLightObject(sel.slice(3)) : null;
     ed.highlight(obj);
     return () => ed.highlight(null);
   }, [viewer, sel]);
@@ -394,6 +465,57 @@ export function LightingSection({
     setVolumes(list);
     const obj = viewer?.lighting.volumeObject(id);
     if (obj && sel === `vol:${id}`) viewer?.editor?.highlight(obj);
+  };
+
+  const setLights = (list: PointLightDef[]) => {
+    const cur = latest.current;
+    commit({ ...cur, pointLights: list.length ? list : undefined });
+    viewer?.lighting.setPointLights(list);
+  };
+  const patchLight = (id: string, patch: Partial<PointLightDef>) => {
+    const list = (latest.current?.pointLights ?? []).map((l) => (l.id === id ? (Object.fromEntries(Object.entries({ ...l, ...patch }).filter(([, x]) => x !== undefined)) as unknown as PointLightDef) : l));
+    setLights(list);
+    const obj = viewer?.lighting.pointLightObject(id);
+    if (obj && sel === `pl:${id}`) viewer?.editor?.highlight(obj);
+  };
+  /** Position à 8 m devant la caméra de la vue. */
+  const inFront = (dist: number): Vec3 => {
+    const cam = viewer?.editor?.viewCamera;
+    const p = cam ? cam.getWorldDirection(cam.position.clone()).multiplyScalar(dist).add(cam.position) : null;
+    const r = (x: number) => Math.round(x * 100) / 100;
+    return p ? [r(p.x), r(p.y), r(p.z)] : [0, 0, 0];
+  };
+  const addLight = () => {
+    let i = lights.length + 1;
+    while (lights.some((l) => l.id === `lumiere-${i}`)) i++;
+    const id = `lumiere-${i}`;
+    const group = sel?.startsWith('pl:') ? lights.find((l) => l.id === sel.slice(3))?.group : undefined;
+    setLights([...lights, { id, name: `Lumière ${i}`, position: inFront(8), ...DEFAULT_POINT_LIGHT, ...(group ? { group } : {}) }]);
+    setSel(`pl:${id}`);
+  };
+  const duplicateLight = (l: PointLightDef) => {
+    let i = lights.length + 1;
+    while (lights.some((x) => x.id === `lumiere-${i}`)) i++;
+    const id = `lumiere-${i}`;
+    setLights([...lights, { ...structuredClone(l), id, name: `${l.name || l.id} (copie)`, position: [l.position[0] + 1, l.position[1], l.position[2]] }]);
+    setSel(`pl:${id}`);
+  };
+  const removeLight = (id: string) => {
+    setLights(lights.filter((l) => l.id !== id));
+    setSel(null);
+  };
+  const toggleLightGizmo = (id: string) => {
+    const ed = viewer?.editor;
+    const obj = viewer?.lighting.pointLightObject(id);
+    if (!ed || !obj) return;
+    if (gizmo) {
+      ed.detachGizmo();
+      setGizmo(null);
+      ed.highlight(obj);
+      return;
+    }
+    ed.attachObject(`pl:${id}`, obj, 'translate', (t) => patchLight(id, { position: t.position }));
+    setGizmo('translate');
   };
 
   const newId = () => {
@@ -452,6 +574,19 @@ export function LightingSection({
   const groups = [...new Set(volumes.map((v) => v.group).filter((g): g is string => !!g))];
   const byGroup: [string | null, CullVolumeDef[]][] = [...groups.map((g) => [g, volumes.filter((v) => v.group === g)] as [string, CullVolumeDef[]]), [null, volumes.filter((v) => !v.group)]];
   const setGroupEnabled = (g: string, on: boolean) => setVolumes(volumes.map((v) => (v.group === g ? { ...v, enabled: on ? undefined : false } : v)));
+  const lightGroups = [...new Set(lights.map((l) => l.group).filter((g): g is string => !!g))];
+  const lightsByGroup: [string | null, PointLightDef[]][] = [...lightGroups.map((g) => [g, lights.filter((l) => l.group === g)] as [string, PointLightDef[]]), [null, lights.filter((l) => !l.group)]];
+  const setLightGroupEnabled = (g: string, on: boolean) => setLights(lights.map((l) => (l.group === g ? { ...l, enabled: on ? undefined : false } : l)));
+  /** En-tête d'un groupe repliable : nom, nombre, interrupteur du groupe. */
+  const groupHead = (g: string, count: number, anyOn: boolean, set: (on: boolean) => void) => (
+    <div className="bo-outliner__group bo-outliner__group--sub">
+      <span>{g}</span>
+      <span className="bo-tag">{count}</span>
+      <button type="button" className="bo-outliner__eye" title={anyOn ? 'Désactiver le groupe' : 'Activer le groupe'} aria-label={anyOn ? 'Désactiver le groupe' : 'Activer le groupe'} onClick={() => set(!anyOn)}>
+        {anyOn ? <Icon.eye size={15} /> : <Icon.close size={15} />}
+      </button>
+    </div>
+  );
 
   const row = (key: string, icon: ReactNode, name: string, tag: string, toggle?: { on: boolean; set: (v: boolean) => void }, child = false) => (
     <li key={key} role="option" aria-selected={sel === key} className={`bo-outliner__row${child ? ' bo-outliner__row--child' : ''}${sel === key ? ' is-on' : ''}${toggle && !toggle.on ? ' is-hidden' : ''}`}>
@@ -470,11 +605,39 @@ export function LightingSection({
 
   const envLabel = env.mode === 'hdr' && env.file ? env.file.split('/').pop()! : `couleur ${env.color}`;
   const selVolume = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4)) : undefined;
+  const selLight = sel?.startsWith('pl:') ? lights.find((l) => l.id === sel.slice(3)) : undefined;
   return (
     <>
       <ul className="bo-outliner" role="listbox" aria-label="Lumières de la scène">
         {row('environment', <Icon.globe size={15} />, 'Environnement', `${envLabel} · ${env.intensity}`)}
         {row('sun', <Icon.sun size={15} />, 'Soleil', sun.enabled ? `${Math.round(sun.azimuth)}° / ${Math.round(sun.elevation)}° · ${sun.intensity}` : 'éteint', { on: sun.enabled, set: (enabled) => patchSun({ enabled }) })}
+      </ul>
+      <div className="bo-outliner__group">
+        <span>Lumières ponctuelles</span>
+        <span className={`bo-tag${lightsOn > maxLights ? ' bo-tag--warn' : ''}`} title={`Au plus ${maxLights} lumières allumées à la fois sur cet appareil`}>
+          {lightsOn} / {maxLights}
+        </span>
+        <Button variant="ghost" icon={<Icon.plus size={15} />} title="Nouvelle lumière (devant la caméra)" onClick={addLight} />
+      </div>
+      {lightsOn > MAX_POINT_LIGHTS.mobile && (
+        <p className="bo-warn">
+          {lightsOn > maxLights ? `Plus de ${maxLights} lumières allumées : les suivantes sont ignorées. ` : ''}Sur mobile, seules les {MAX_POINT_LIGHTS.mobile} premières sont
+          allumées.
+        </p>
+      )}
+      <ul className="bo-outliner" role="listbox" aria-label="Lumières ponctuelles">
+        {lightsByGroup.map(([g, list]) =>
+          !list.length ? null : (
+            <li key={g ?? '-'} className="bo-outliner__nest">
+              {g && groupHead(g, list.length, list.some((l) => l.enabled !== false), (on) => setLightGroupEnabled(g, on))}
+              <ul className="bo-outliner">
+                {list.map((l) =>
+                  row(`pl:${l.id}`, <Icon.target size={15} />, l.name || l.id, `${l.intensity ?? DEFAULT_POINT_LIGHT.intensity} · ${l.range ?? DEFAULT_POINT_LIGHT.range} m`, { on: l.enabled !== false, set: (on) => patchLight(l.id, { enabled: on ? undefined : false }) }, !!g),
+                )}
+              </ul>
+            </li>
+          ),
+        )}
       </ul>
       <div className="bo-outliner__group">
         <span>Volumes de cull d’ombre</span>
@@ -523,6 +686,26 @@ export function LightingSection({
       {sel === 'sun' && (
         <Inspect id="light:sun" open close={() => setSel(null)} title="Soleil" subtitle={sun.enabled ? 'Lumière directionnelle · ombre portée' : 'Éteint'} icon={<Icon.sun size={15} />}>
           <SunEditor sun={sun} gizmo={!!gizmo} onGizmo={toggleSunGizmo} onChange={patchSun} />
+        </Inspect>
+      )}
+      {selLight && (
+        <Inspect
+          id={`light:pl:${selLight.id}`}
+          open
+          close={() => setSel(null)}
+          title={selLight.name || selLight.id}
+          subtitle={`Lumière ponctuelle · sans ombre${selLight.group ? ` · ${selLight.group}` : ''}`}
+          icon={<Icon.target size={15} />}
+        >
+          <PointLightEditor
+            light={selLight}
+            groups={lightGroups}
+            gizmo={!!gizmo}
+            onGizmo={() => toggleLightGizmo(selLight.id)}
+            onChange={(patch) => patchLight(selLight.id, patch)}
+            onDuplicate={() => duplicateLight(selLight)}
+            onDelete={() => removeLight(selLight.id)}
+          />
         </Inspect>
       )}
       {selVolume && (
