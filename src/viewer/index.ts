@@ -427,6 +427,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       const el = MathUtils.degToRad(MathUtils.clamp(s.elevation, -89.9, 89.9));
       skySunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
       proceduralSky.setSun(skySunDir, s.enabled && s.moon, cycleStarFrame(timeOfDay.cycle, timeOfDay.hour, starFrame));
+      // Tone mapping une seule fois : celui du Rendu s'il y en a un, sinon celui du ciel.
+      proceduralSky.setPostTone(post.settings.toneMapping, post.settings.exposure);
       // La lumière du soleil prend la couleur de l'atmosphère (orangée au coucher).
       shadows.setSunTint(proceduralSky.sunTint(skySunTint));
       lighting.update(performance.now());

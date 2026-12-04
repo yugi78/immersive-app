@@ -46,6 +46,44 @@ export const MAX_RAMP_STOPS = 8;
 /** Disque solaire de l'exemple (cosinus du demi-angle). */
 const SUN_COS = 0.999956676946448443553574619906976478926848692873900859324;
 
+/**
+ * Courbes de tone mapping (celles de three) et leurs inverses : le Rendu applique la sienne
+ * après exposition (uPostTone : 0 aucune, 1 ACES, 2 AgX, 3 Neutral, 4 Reinhard).
+ */
+const TONE_GLSL = /* glsl */ `
+  uniform int uPostTone;
+  uniform float uPostExposure;
+  const mat3 SKY_ACES_IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 SKY_ACES_OUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  /** ACES de three, exposition déjà appliquée. */
+  vec3 skyAces(vec3 c) {
+    c = SKY_ACES_IN * (c / 0.6);
+    vec3 a = c * (c + 0.0245786) - 0.000090537;
+    vec3 b = c * (0.983729 * c + 0.432951) + 0.238081;
+    return clamp(SKY_ACES_OUT * (a / b), 0.0, 1.0);
+  }
+  vec3 skyAcesInv(vec3 d) {
+    vec3 y = clamp(inverse(SKY_ACES_OUT) * d, 0.0, 0.99);
+    // (1 − 0.983729 y) v² + (0.0245786 − 0.432951 y) v − (0.000090537 + 0.238081 y) = 0
+    vec3 qa = 1.0 - 0.983729 * y;
+    vec3 qb = 0.0245786 - 0.432951 * y;
+    vec3 qc = -(0.000090537 + 0.238081 * y);
+    vec3 v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa);
+    return max(inverse(SKY_ACES_IN) * v, 0.0) * 0.6;
+  }
+  /** Courbe du Rendu (exposition déjà appliquée). */
+  vec3 skyCurve(vec3 c) {
+    if (uPostTone == 1) return skyAces(c);
+    if (uPostTone == 4) return clamp(c / (1.0 + c), 0.0, 1.0);
+    // AgX, Neutral : sans inverse exacte, les ajouts restent linéaires (approché).
+    return c;
+  }
+  vec3 skyCurveInv(vec3 d) {
+    if (uPostTone == 1) return skyAcesInv(d);
+    if (uPostTone == 4) { vec3 x = clamp(d, 0.0, 0.999); return x / (1.0 - x); }
+    return d;
+  }`;
+
 /** Nuit : dégradé, étoiles, voie lactée et lune, ajoutés après le tone mapping. */
 const NIGHT_GLSL = /* glsl */ `
   uniform float uStars;
@@ -186,6 +224,7 @@ function buildShaders(equirect: boolean) {
       uniform vec3 uSunFlat;
       #define toneMappingExposure uSkyExposure
       #include <tonemapping_pars_fragment>
+      ${TONE_GLSL}
       ${NIGHT_GLSL}`,
     ],
     // Taille du disque solaire réglable.
@@ -209,9 +248,17 @@ function buildShaders(equirect: boolean) {
       /#include <tonemapping_fragment>/,
       `// Coucher plus éclatant, puis crépuscule qui s'éteint jusqu'à la nuit.
       gl_FragColor.rgb *= uSunsetGain * uTwilight * mix(vec3(1.0), uSunsetTint, exp(-max(direction.y, 0.0) / 0.35));
-      // Exposition et tone mapping ACES de l'exemple de three, toujours : le ciel (et la
-      // lumière qu'il donne) reste dans la plage d'une couleur unie (blanc = 1).
-      gl_FragColor.rgb = ACESFilmicToneMapping(gl_FragColor.rgb);
+      // Exposition de l'exemple, puis tone mapping UNE seule fois :
+      // - Rendu sans tone mapping : celui de l'exemple (ACES), ici ;
+      // - Rendu avec tone mapping : radiance brute, la courbe du Rendu l'applique (comme le
+      //   tone mapping du renderer dans l'exemple). Les ajouts ci-dessous (lueur du coucher,
+      //   nuit) sont choisis en couleurs affichées : compensés par l'inverse de la courbe.
+      // Plafond : au-delà, l'ACES affiche déjà blanc (0,97) ; évite que le bloom du Rendu
+      // n'embrase tout le ciel autour du soleil.
+      vec3 skyRaw = gl_FragColor.rgb * uSkyExposure;
+      skyRaw *= min(1.0, (uPostTone == 0 ? 64.0 : 6.0 / uPostExposure) / max(max(skyRaw.r, skyRaw.g), max(skyRaw.b, 1e-6)));
+      vec3 skyShown = uPostTone == 0 ? skyAces(skyRaw) : skyCurve(skyRaw * uPostExposure);
+      vec3 skyAdd = vec3(0.0);
       // Coucher : lueur orangée sur tout le bas du ciel, plus forte du côté du soleil, rose
       // et violette en face ; elle s'éteint avec le crépuscule.
       if (uSunsetGlow > 0.0) {
@@ -220,9 +267,9 @@ function buildShaders(equirect: boolean) {
         float y = max(direction.y, 0.0);
         vec3 warm = mix(vec3(0.30, 0.05, 0.10), vec3(0.85, 0.22, 0.03), side * side);
         vec3 glowCol = warm * exp(-y / mix(0.10, 0.28, side)) + vec3(0.04, 0.01, 0.05) * (1.0 - y);
-        gl_FragColor.rgb += glowCol * (0.3 + 0.7 * side) * uSunsetGlow * uTwilight * (1.0 - 0.5 * skyCloudA);
+        skyAdd += glowCol * (0.3 + 0.7 * side) * uSunsetGlow * uTwilight * (1.0 - 0.5 * skyCloudA);
         // Nuages embrasés par en dessous.
-        gl_FragColor.rgb += vec3(0.9, 0.28, 0.05) * skyCloudA * skyCloudShade * (0.25 + 0.75 * side) * uSunsetGlow * uTwilight * 0.5;
+        skyAdd += vec3(0.9, 0.28, 0.05) * skyCloudA * skyCloudShade * (0.25 + 0.75 * side) * uSunsetGlow * uTwilight * 0.5;
       }
       // Nuit : dégradé, étoiles, voie lactée et lune (cachées par les nuages et sous l'horizon).
       if (uNight > 0.0) {
@@ -233,7 +280,15 @@ function buildShaders(equirect: boolean) {
         vec3 nightCloud = uNightCloud * mix(0.55, 1.0, skyCloudShade) * (1.0 + 1.5 * pow(moonSide, 8.0));
         vec3 night = mix(base, nightCloud, skyCloudA);
         vec3 lights = (starField(direction) + moonDisc(direction) * uMoonOn * (1.0 - 0.6 * skyCloudA)) * above * (1.0 - skyCloudA * 0.9);
-        gl_FragColor.rgb += (night + lights * mix(vec3(1.0), Fex, 0.6)) * uNight;
+        skyAdd += (night + lights * mix(vec3(1.0), Fex, 0.6)) * uNight;
+      }
+      if (uPostTone == 0) gl_FragColor.rgb = skyShown + skyAdd;
+      // Radiance brute + l'écart qui, après la courbe du Rendu, donne exactement l'ajout.
+      else {
+        // Cible affichée limitée sous le blanc, sans changer sa teinte (étoiles, lune).
+        vec3 target = skyShown + skyAdd;
+        target /= max(1.0, max(target.r, max(target.g, target.b)) / 0.92);
+        gl_FragColor.rgb = skyRaw + max(skyCurveInv(target) - skyCurveInv(skyShown), vec3(0.0)) / uPostExposure;
       }
       gl_FragColor.rgb *= uSkyIntensity;`,
     ],
@@ -262,6 +317,8 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     uSunsetGlow: { value: 0 },
     uSunsetTint: { value: new Vector3(1, 1, 1) },
     uSunFlat: { value: new Vector3(0, 0, 1) },
+    uPostTone: { value: 0 },
+    uPostExposure: { value: 1 },
     uStars: { value: DEFAULT_SKY_SHADER.stars },
     uMilky: { value: DEFAULT_SKY_SHADER.milkyWay },
     uStarRot: { value: new Matrix3() },
@@ -294,7 +351,9 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
   scene.add(mesh);
 
   // Cuisson équirectangulaire (lumière, brume) : mêmes uniforms, intensité 1 (appliquée ensuite).
-  const bakeUniforms = { ...uniforms, uSkyIntensity: { value: 1 } };
+  // Sans disque solaire : le soleil éclaire déjà la scène (lumière directionnelle), et sa
+  // radiance brute (Rendu avec tone mapping) éblouirait toute la lumière d'environnement.
+  const bakeUniforms = { ...uniforms, uSkyIntensity: { value: 1 }, showSunDisc: { value: 0 } };
   const eq = buildShaders(true);
   const bakeMat = new ShaderMaterial({ uniforms: bakeUniforms, vertexShader: eq.vertex, fragmentShader: eq.fragment, depthTest: false, depthWrite: false, toneMapped: false });
   const bakeQuad = new FullScreenQuad(bakeMat);
@@ -398,6 +457,17 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
       const m = Math.max(c[0], c[1], c[2], 1e-6);
       // Adouci : orangé (et non rouge sang) au coucher, comme la lumière perçue.
       return out.setRGB(Math.pow(c[0] / m, 0.4), Math.pow(c[1] / m, 0.4), Math.pow(c[2] / m, 0.4));
+    },
+    /**
+     * Tone mapping du Rendu (aucun : le ciel applique l'ACES de l'exemple ; sinon il laisse
+     * le Rendu l'appliquer une seule fois) et son exposition.
+     */
+    setPostTone(tone: 'none' | 'aces' | 'agx' | 'neutral' | 'reinhard', exposure: number) {
+      const t = { none: 0, aces: 1, agx: 2, neutral: 3, reinhard: 4 }[tone] ?? 0;
+      const e = Math.max(exposure, 1e-3);
+      if (t !== uniforms.uPostTone.value || Math.abs(e - uniforms.uPostExposure.value) > 1e-4) version++;
+      uniforms.uPostTone.value = t;
+      uniforms.uPostExposure.value = e;
     },
     setIntensity(i: number) {
       uniforms.uSkyIntensity.value = i;
