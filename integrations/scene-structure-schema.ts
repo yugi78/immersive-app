@@ -283,11 +283,31 @@ function environment(e: unknown) {
   if (!isObj(e)) throw new Error('lighting.environment : objet attendu');
   const n = 'lighting.environment';
   if (e.mode !== undefined && e.mode !== 'color' && e.mode !== 'hdr') throw new Error(`${n}.mode : color ou hdr`);
-  if (e.file !== undefined && (typeof e.file !== 'string' || (e.file !== '' && !/^\/projects\/[\w-]+\/env\/[\w.-]+\.hdr$/i.test(e.file)))) throw new Error(`${n}.file : fichier .hdr du dossier env/ du projet`);
+  const hdrFile = (v: unknown, m: string) => {
+    if (v !== undefined && (typeof v !== 'string' || (v !== '' && !/^\/projects\/[\w-]+\/env\/[\w.-]+\.hdr$/i.test(v)))) throw new Error(`${m} : fichier .hdr du dossier env/ du projet`);
+  };
+  hdrFile(e.file, `${n}.file`);
+  hdrFile(e.nightFile, `${n}.nightFile`);
+  /** Fondu [début, fin] en heures, dans l'ordre. */
+  const fade = (v: unknown, m: string): [number, number] | undefined => {
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v) || v.length !== 2) throw new Error(`${m} : [début, fin] attendu`);
+    const a = range(v[0], `${m}[0]`, 0, 24) as number;
+    const b = range(v[1], `${m}[1]`, 0, 24) as number;
+    if (b < a) throw new Error(`${m} : la fin doit suivre le début`);
+    return [a, b];
+  };
+  const dawn = fade(e.dawn, `${n}.dawn`);
+  const dusk = fade(e.dusk, `${n}.dusk`);
+  if (dawn && dusk && dusk[0] < dawn[1]) throw new Error(`${n} : le fondu du soir doit suivre celui du matin`);
   const environment = clean({
     mode: e.mode as 'color' | 'hdr' | undefined,
     color: color(e.color, `${n}.color`),
     file: (e.file as string | undefined) || undefined,
+    nightFile: (e.nightFile as string | undefined) || undefined,
+    hdrLight: bool(e.hdrLight, `${n}.hdrLight`),
+    dawn,
+    dusk,
     intensity: range(e.intensity, `${n}.intensity`, 0, 20),
     rotation: range(e.rotation, `${n}.rotation`, -360, 360),
     tint: color(e.tint, `${n}.tint`),

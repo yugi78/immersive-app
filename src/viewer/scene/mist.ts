@@ -1,5 +1,6 @@
 import { Color, Mesh, Vector3, type Material, type Object3D } from 'three';
 import type { SceneConfig } from '../config/types';
+import { SKY_GLSL, type SkyUniforms } from './sky';
 
 /** `lit` : brume éclairée par l'environnement (sa couleur × la lumière ambiante). */
 type MistConfig = SceneConfig['mist'] & { lit?: boolean };
@@ -14,7 +15,11 @@ type MistConfig = SceneConfig['mist'] & { lit?: boolean };
  * Se chaîne avec un onBeforeCompile existant (découpe) : appliquer la brume
  * APRÈS la découpe, qui écrase onBeforeCompile.
  */
-export function createMist(initial: MistConfig, center: Vector3) {
+/**
+ * Ciel HDR affiché (`sky`) : la brume prend la couleur du ciel derrière chaque fragment,
+ * au lieu de sa couleur unie : la ville se fond dans l'image comme dans un fond uni.
+ */
+export function createMist(initial: MistConfig, center: Vector3, sky: SkyUniforms) {
   const cfg: MistConfig = { ...initial };
   /** Lumière de l'environnement (couleur × teinte × intensité), en linéaire. */
   const light = new Color(1, 1, 1);
@@ -23,6 +28,7 @@ export function createMist(initial: MistConfig, center: Vector3) {
     uMistStart: { value: cfg.startDistance },
     uMistEnd: { value: cfg.endDistance },
     uMistColor: { value: new Color(cfg.color) },
+    ...sky,
   };
 
   const vertexPars = /* glsl */ `
@@ -36,7 +42,8 @@ export function createMist(initial: MistConfig, center: Vector3) {
     uniform vec3 uMistCenter;
     uniform float uMistStart;
     uniform float uMistEnd;
-    uniform vec3 uMistColor;`;
+    uniform vec3 uMistColor;
+    ${SKY_GLSL}`;
   const fragmentMist = /* glsl */ `
     #include <opaque_fragment>
     // Mélange en couleurs linéaires, AVANT la conversion de sortie
@@ -45,7 +52,9 @@ export function createMist(initial: MistConfig, center: Vector3) {
     {
       float mistD = distance(vMistWorld.xz, uMistCenter.xz);
       float mistF = clamp((mistD - uMistStart) / max(uMistEnd - uMistStart, 1e-3), 0.0, 1.0);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistColor, mistF);
+      vec3 mistC = uMistColor;
+      if (uSkyOn > 0.5 && mistF > 0.0) mistC = skyColor(vMistWorld - cameraPosition);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, mistC, mistF);
     }`;
 
   function applyToMaterial(material: Material) {

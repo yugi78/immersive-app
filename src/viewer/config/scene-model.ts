@@ -150,8 +150,19 @@ export interface EnvironmentDef {
   mode?: 'color' | 'hdr';
   /** Couleur unie (mode « color »). */
   color?: string;
-  /** Image HDR équirectangulaire, chemin depuis la racine du site (mode « hdr »). */
+  /** Image HDR équirectangulaire, chemin depuis la racine du site (mode « hdr ») : celle du jour. */
   file?: string;
+  /** Image HDR de la nuit (facultative) : mélangée à celle du jour selon l'heure. */
+  nightFile?: string;
+  /**
+   * L'image HDR éclaire la scène (vrai par défaut). Faux : elle n'est qu'un fond (ciel),
+   * la lumière ambiante vient de la couleur unie.
+   */
+  hdrLight?: boolean;
+  /** Fondu du matin, nuit → jour : [début, fin] en heures. */
+  dawn?: [number, number];
+  /** Fondu du soir, jour → nuit : [début, fin] en heures. */
+  dusk?: [number, number];
   /** Intensité (1 : neutre). */
   intensity?: number;
   /** Rotation autour de la verticale (degrés). */
@@ -375,10 +386,14 @@ export interface LightingDef {
   timelines?: TimelineDef[];
   time?: TimeDef;
 }
-export const DEFAULT_ENVIRONMENT: Required<Omit<EnvironmentDef, 'file'>> & { file: string } = {
+export const DEFAULT_ENVIRONMENT: Required<EnvironmentDef> = {
   mode: 'color',
   color: '#ffffff',
   file: '',
+  nightFile: '',
+  hdrLight: true,
+  dawn: [5.5, 7.5],
+  dusk: [19.5, 21.5],
   intensity: 1,
   rotation: 0,
   tint: '#ffffff',

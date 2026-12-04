@@ -4,6 +4,7 @@ import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIM
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
+import { createSky, createSkyUniforms } from './scene/sky';
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
@@ -391,7 +392,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
 
   // Brume d'arrière-plan centrée sur la référence (distance horizontale au centre
   // de sa bbox). Appliquée en dernier : elle se chaîne aux effets précédents.
-  const mist = createMist(cfg.mist, reference.center);
+  // Ciel HDR (arrière-plan jour / nuit) : ses uniforms sont partagés avec la brume.
+  const skyUniforms = createSkyUniforms();
+  const mist = createMist(cfg.mist, reference.center, skyUniforms);
   for (const a of assets) if (matOf(objOf(a)).mist !== false) mist.apply(a.root);
 
   // Présence dans la carte : calque « plan » (mini-carte) et calque des vues.
@@ -411,8 +414,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const envLight = new Color();
   const envTint = new Color();
   function syncMistLight() {
+    lighting.setHour(timeOfDay.hour);
     const e = lighting.settings;
-    envLight.set(e.mode === 'hdr' ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);
+    // Lumière HDR : blanche (sa couleur est dans l'image) ; HDR en fond seul ou couleur unie : la couleur.
+    envLight.set(e.mode === 'hdr' && e.file && e.hdrLight !== false ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);
     if (mist.setLight(envLight)) background.copy(mist.color);
   }
 
@@ -422,7 +427,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Qualité (onglet Rendu) : basse = ombre PCF 1024 px et 4 lumières au plus (auto : sur mobile).
   const postInit = normalizePost((cfg as { post?: Partial<PostConfig> }).post);
   const lowGfx = lowQuality(postInit.quality, isMobile());
-  const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase);
+  const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase, createSky(scene, skyUniforms));
   for (const a of assets) lighting.apply(a.root);
   await lighting.ready();
   // Soleil (ombre portée) et volumes de cull d'ombre. Soleil éteint : rendu inchangé.

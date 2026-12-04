@@ -1,6 +1,9 @@
 import {
   Color,
   EquirectangularReflectionMapping,
+  HalfFloatType,
+  ShaderMaterial,
+  WebGLRenderTarget,
   Mesh,
   MeshStandardMaterial,
   PMREMGenerator,
@@ -9,10 +12,11 @@ import {
   type Object3D,
   type Texture,
   type WebGLRenderer,
-  type WebGLRenderTarget,
 } from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DEFAULT_ENVIRONMENT, type EnvironmentDef } from '../config/scene-model';
+import { nightMix, type Sky } from './sky';
 
 /**
  * Éclairage des matériaux éclairés (MeshStandardMaterial) : ENVIRONNEMENT (lumière ambiante
@@ -28,10 +32,9 @@ import { DEFAULT_ENVIRONMENT, type EnvironmentDef } from '../config/scene-model'
  * n'est recalculée qu'au changement de couleur ou de fichier (pas à chaque image).
  * Les matériaux sans ombrage (MeshBasicMaterial) ne sont pas concernés.
  */
-export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: EnvironmentDef | undefined, withBase: (p: string) => string) {
+export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: EnvironmentDef | undefined, withBase: (p: string) => string, sky: Sky) {
   const env = { ...DEFAULT_ENVIRONMENT, ...initial };
   const pmrem = new PMREMGenerator(renderer);
-  let target: WebGLRenderTarget | null = null;
   /** Fond de scène hors environnement (couleur de la brume), fixé par le viewer. */
   let fallbackBackground: Scene['background'] = scene.background;
   let showBackground = false;
@@ -104,45 +107,123 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     return pmrem.fromScene(s, 0, 0.1, 1, { size: 32 });
   }
 
-  let hdrUrl = '';
-  let hdr: Texture | null = null;
+  // Images HDR chargées (jour, nuit), par fichier.
+  const hdrs = new Map<string, Texture>();
   async function loadHdr(file: string) {
-    if (file === hdrUrl && hdr) return hdr;
+    const cached = hdrs.get(file);
+    if (cached) return cached;
     const tex = await new HDRLoader().loadAsync(withBase(file));
     tex.mapping = EquirectangularReflectionMapping;
-    hdr?.dispose();
-    hdr = tex;
-    hdrUrl = file;
+    hdrs.set(file, tex);
     return tex;
   }
+  async function tryHdr(file: string) {
+    if (!file) return null;
+    try {
+      return await loadHdr(file);
+    } catch (err) {
+      console.warn(`[viewer] environnement HDR introuvable (${file})`, err);
+      return null;
+    }
+  }
 
-  /** Recalcule la carte d'environnement (couleur ou HDR) : seulement si elle change. */
+  // Cartes préfiltrées : lumière fixe (couleur ou HDR du jour), de la nuit, et mélange
+  // pendant un fondu (recalculé seulement quand le mélange a assez changé).
+  let dayEnv: WebGLRenderTarget | null = null;
+  let nightEnv: WebGLRenderTarget | null = null;
+  let mixEnv: WebGLRenderTarget | null = null;
+  let mixBuilt = -1;
+  let day: Texture | null = null;
+  let night: Texture | null = null;
+  let blendRT: WebGLRenderTarget | null = null;
+  const blendMat = new ShaderMaterial({
+    uniforms: { tA: { value: null }, tB: { value: null }, uMix: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader:
+      'uniform sampler2D tA; uniform sampler2D tB; uniform float uMix; varying vec2 vUv; void main() { gl_FragColor = vec4(mix(texture2D(tA, vUv).rgb, texture2D(tB, vUv).rgb, uMix), 1.0); }',
+    depthTest: false,
+    depthWrite: false,
+  });
+  const blendQuad = new FullScreenQuad(blendMat);
+  let hour = 12;
+  /** Part de la nuit actuelle (0 : jour). */
+  let mix = 0;
+
+  /** L'image HDR éclaire la scène (sinon : couleur unie). */
+  const hdrLit = () => env.mode === 'hdr' && !!day && env.hdrLight !== false;
+
+  /** Recalcule les cartes (couleur ou HDR) : seulement si couleur, fichiers ou rôle changent. */
   let built = '';
   let pending: Promise<void> = Promise.resolve();
   async function rebuild() {
-    const key = env.mode === 'hdr' && env.file ? `hdr:${env.file}` : `color:${env.color}`;
+    const hdrMode = env.mode === 'hdr' && !!env.file;
+    const key = hdrMode ? `hdr:${env.file}|${env.nightFile}|${env.hdrLight !== false ? 'lit' : `color:${env.color}`}` : `color:${env.color}`;
     if (key === built) return;
-    let next: WebGLRenderTarget;
-    if (env.mode === 'hdr' && env.file) {
-      try {
-        next = pmrem.fromEquirectangular(await loadHdr(env.file));
-      } catch (err) {
-        console.warn(`[viewer] environnement HDR introuvable (${env.file}) : couleur unie`, err);
-        next = fromColor(env.color);
+    day = hdrMode ? await tryHdr(env.file) : null;
+    night = hdrMode && day ? await tryHdr(env.nightFile) : null;
+    for (const t of [dayEnv, nightEnv, mixEnv]) t?.dispose();
+    nightEnv = mixEnv = null;
+    mixBuilt = -1;
+    if (hdrLit()) {
+      dayEnv = pmrem.fromEquirectangular(day!);
+      if (night) nightEnv = pmrem.fromEquirectangular(night);
+    } else dayEnv = fromColor(env.color);
+    // Fichiers devenus inutiles : libérés.
+    for (const [f, t] of hdrs) {
+      if (f !== env.file && f !== env.nightFile) {
+        t.dispose();
+        hdrs.delete(f);
       }
-    } else next = fromColor(env.color);
-    target?.dispose();
-    target = next;
+    }
     built = key;
-    scene.environment = target.texture;
+    sky.uniforms.tSkyDay.value = day;
+    sky.uniforms.tSkyNight.value = night ?? day;
+    applyMix(true);
     syncBackground();
   }
 
+  /** Mélange jour / nuit à l'heure actuelle : ciel, et lumière si l'image éclaire. */
+  function applyMix(force = false) {
+    const m = night ? nightMix(hour, env.dawn ?? DEFAULT_ENVIRONMENT.dawn, env.dusk ?? DEFAULT_ENVIRONMENT.dusk) : 0;
+    if (!force && Math.abs(m - mix) < 1e-4) return;
+    mix = m;
+    sky.uniforms.uSkyMix.value = m;
+    let target = dayEnv;
+    if (hdrLit() && nightEnv && day && night) {
+      if (m >= 0.999) target = nightEnv;
+      else if (m > 0.001) {
+        // Fondu : image mélangée puis préfiltrée, quand le mélange a changé d'au moins 2 %.
+        if (!mixEnv || Math.abs(m - mixBuilt) >= 0.02) {
+          const img = day.image as { width: number; height: number };
+          blendRT ??= new WebGLRenderTarget(img.width, img.height, { type: HalfFloatType, depthBuffer: false });
+          blendRT.texture.mapping = EquirectangularReflectionMapping;
+          blendMat.uniforms.tA.value = day;
+          blendMat.uniforms.tB.value = night;
+          blendMat.uniforms.uMix.value = m;
+          const prev = renderer.getRenderTarget();
+          renderer.setRenderTarget(blendRT);
+          blendQuad.render(renderer);
+          renderer.setRenderTarget(prev);
+          // Même cible réutilisée d'un recalcul à l'autre (types de three : cible cube).
+          mixEnv = pmrem.fromEquirectangular(blendRT.texture, mixEnv as unknown as Parameters<typeof pmrem.fromEquirectangular>[1]);
+          mixBuilt = m;
+        }
+        target = mixEnv;
+      }
+    }
+    if (target) scene.environment = target.texture;
+  }
+
   function syncBackground() {
-    showBackground = env.background && !!target;
-    if (showBackground) {
-      // Arrière-plan : l'image HDR nette si elle existe, sinon la carte préfiltrée.
-      scene.background = env.mode === 'hdr' && hdr ? hdr : target!.texture;
+    const hdrSky = env.background && env.mode === 'hdr' && !!day;
+    sky.setOn(hdrSky);
+    showBackground = env.background && !hdrSky && !!dayEnv;
+    if (hdrSky) {
+      // Arrière-plan : le ciel HDR (jour / nuit), dessiné par sa propre sphère.
+      scene.background = null;
+    } else if (showBackground) {
+      // Couleur unie affichée en fond : sa carte préfiltrée.
+      scene.background = dayEnv!.texture;
       scene.backgroundIntensity = env.intensity;
     } else {
       scene.background = fallbackBackground;
@@ -155,6 +236,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     const rad = (env.rotation * Math.PI) / 180;
     scene.environmentRotation.set(0, rad, 0);
     scene.backgroundRotation.set(0, rad, 0);
+    sky.setRotation(env.rotation);
+    sky.uniforms.uSkyIntensity.value = env.intensity;
     uniforms.uEnvTint.value.set(env.tint);
     if (showBackground) scene.backgroundIntensity = env.intensity;
   }
@@ -174,17 +257,30 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     set(patch: EnvironmentDef) {
       Object.assign(env, patch);
       sync();
+      if (patch.dawn || patch.dusk) applyMix(true);
       pending = pending.then(rebuild).then(syncBackground);
       return pending;
+    },
+    /** Heure de la scène (chaque image) : fondu jour / nuit des images HDR. */
+    setHour(h: number) {
+      hour = h;
+      applyMix();
+    },
+    /** Part de la nuit actuelle (0 : jour, 1 : nuit). */
+    get nightMix() {
+      return mix;
     },
     /** Fond de scène hors environnement (couleur de la brume ou fond de debug). */
     setFallbackBackground(bg: Scene['background']) {
       fallbackBackground = bg;
-      if (!showBackground) scene.background = bg;
+      if (!showBackground && !sky.mesh.visible) scene.background = bg;
     },
     dispose() {
-      target?.dispose();
-      hdr?.dispose();
+      for (const t of [dayEnv, nightEnv, mixEnv, blendRT]) t?.dispose();
+      for (const t of hdrs.values()) t.dispose();
+      blendQuad.dispose();
+      blendMat.dispose();
+      sky.dispose();
       pmrem.dispose();
     },
   };

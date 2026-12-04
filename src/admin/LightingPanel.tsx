@@ -11,6 +11,7 @@ import { useStructure } from './structureStore';
 import { SunCycleFields } from './sunCycleFields';
 import { useSetTime } from './timelineDrive';
 import { fullCycle } from '../viewer/scene/sunCycle';
+import { formatHour } from '../viewer/scene/timeOfDay';
 import { Slider } from './fields';
 
 /**
@@ -35,8 +36,42 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
   );
 }
 
+type HdrFile = { file: string; mb: number };
+/** Choix d'une image HDR du dossier env/ du projet. */
+function HdrSelect({ label, value, files, none = '— choisir —', onChange }: { label: string; value: string; files: HdrFile[]; none?: string; onChange: (file: string) => void }) {
+  return (
+    <label className="bo-field">
+      <span className="bo-field__label">{label}</span>
+      <select className="bo-input" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+        <option value="">{none}</option>
+        {!files.some((f) => f.file === value) && value && <option value={value}>{value} (introuvable)</option>}
+        {files.map((f) => (
+          <option key={f.file} value={f.file}>
+            {f.file.split('/').pop()} · {f.mb} Mo
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Fondu entre deux heures [début, fin], au quart d'heure, dans l'ordre et dans [min, max]. */
+function FadeField({ label, value, min, max, onChange }: { label: string; value: [number, number]; min: number; max: number; onChange: (v: [number, number]) => void }) {
+  const q = (h: number) => Math.round(h * 4) / 4;
+  return (
+    <div className="bo-field">
+      <span className="bo-field__label">{label}</span>
+      <Slider label="Début" min={0} max={24} step={0.25} unit={null} value={value[0]} onChange={(a) => onChange([q(Math.min(Math.max(a, min), value[1])), value[1]])} />
+      <Slider label="Fin" min={0} max={24} step={0.25} unit={null} value={value[1]} onChange={(b) => onChange([value[0], q(Math.max(Math.min(b, max), value[0]))])} />
+      <span className="bo-field__hint bo-mono">
+        {formatHour(value[0])} → {formatHour(value[1])}
+      </span>
+    </div>
+  );
+}
+
 function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: EnvironmentDef) => void }) {
-  const [files, setFiles] = useState<{ file: string; mb: number }[]>([]);
+  const [files, setFiles] = useState<HdrFile[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -44,7 +79,7 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
   const refresh = () =>
     fetch(api)
       .then((r) => r.json())
-      .then((j: { files?: { file: string; mb: number }[] }) => setFiles(j.files ?? []))
+      .then((j: { files?: HdrFile[] }) => setFiles(j.files ?? []))
       .catch(() => setFiles([]));
   useEffect(() => {
     refresh();
@@ -91,17 +126,9 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
       {env.mode === 'color' ? (
         <ColorField label="Couleur" value={env.color} onChange={(color) => onChange({ color })} />
       ) : (
-        <div className="bo-field">
-          <span className="bo-field__label">Image HDR (dossier env/ du projet)</span>
-          <select className="bo-input" value={env.file} onChange={(e) => onChange({ file: e.currentTarget.value })}>
-            <option value="">— choisir —</option>
-            {!files.some((f) => f.file === env.file) && env.file && <option value={env.file}>{env.file} (introuvable)</option>}
-            {files.map((f) => (
-              <option key={f.file} value={f.file}>
-                {f.file.split('/').pop()} · {f.mb} Mo
-              </option>
-            ))}
-          </select>
+        <>
+          <HdrSelect label="Image HDR du jour" value={env.file} files={files} onChange={(file) => onChange({ file })} />
+          <HdrSelect label="Image HDR de la nuit (facultative)" value={env.nightFile} files={files} none="— aucune : la même jour et nuit —" onChange={(nightFile) => onChange({ nightFile })} />
           <input
             ref={input}
             type="file"
@@ -113,12 +140,29 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
               if (f) send(f);
             }}
           />
-          <Button icon={<Icon.upload size={15} />} disabled={!!busy} onClick={() => input.current?.click()}>
-            {busy || 'Envoyer un .hdr'}
-          </Button>
+          <div className="bo-row">
+            <Button icon={<Icon.upload size={15} />} disabled={!!busy} onClick={() => input.current?.click()}>
+              {busy || 'Envoyer un .hdr'}
+            </Button>
+          </div>
           {error && <p className="bo-warn">{error}</p>}
           {!env.file && <span className="bo-field__hint">Sans image, la couleur unie est utilisée.</span>}
-        </div>
+          {env.file && env.nightFile && (
+            <>
+              <FadeField label="Fondu du matin (nuit → jour)" value={env.dawn} min={0} max={env.dusk[0]} onChange={(dawn) => onChange({ dawn })} />
+              <FadeField label="Fondu du soir (jour → nuit)" value={env.dusk} min={env.dawn[1]} max={24} onChange={(dusk) => onChange({ dusk })} />
+            </>
+          )}
+          <label className="bo-field bo-switch">
+            <span className="bo-switch__text">
+              <span className="bo-field__label">L’image éclaire la scène</span>
+              <span className="bo-field__hint">Sinon elle n’est qu’un fond (ciel) : la lumière ambiante vient de la couleur unie ci-dessous</span>
+            </span>
+            <input type="checkbox" role="switch" checked={env.hdrLight} onChange={(e) => onChange({ hdrLight: e.currentTarget.checked })} />
+            <span className="bo-switch__track" aria-hidden="true" />
+          </label>
+          {!env.hdrLight && <ColorField label="Couleur de la lumière" value={env.color} onChange={(color) => onChange({ color })} />}
+        </>
       )}
       <Slider label="Intensité" min={0} max={5} step={0.01} unit={null} value={env.intensity} onChange={(intensity) => onChange({ intensity })} />
       {env.mode === 'hdr' && <Slider label="Rotation" min={-180} max={180} step={1} unit="°" value={env.rotation} onChange={(rotation) => onChange({ rotation })} />}
@@ -126,7 +170,11 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
       <label className="bo-field bo-switch">
         <span className="bo-switch__text">
           <span className="bo-field__label">Afficher en arrière-plan</span>
-          <span className="bo-field__hint">Sinon, le fond reste la couleur de la brume (Rendu)</span>
+          <span className="bo-field__hint">
+            {env.mode === 'hdr' && env.file
+              ? 'Le ciel est l’image HDR (multipliée par l’intensité) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
+              : 'Sinon, le fond reste la couleur de la brume (Rendu)'}
+          </span>
         </span>
         <input type="checkbox" role="switch" checked={env.background} onChange={(e) => onChange({ background: e.currentTarget.checked })} />
         <span className="bo-switch__track" aria-hidden="true" />
