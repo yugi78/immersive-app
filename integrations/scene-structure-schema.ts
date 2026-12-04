@@ -239,8 +239,9 @@ function time(v: unknown) {
       if (!isObj(p)) throw new Error(`${n}.sunPath : objet attendu`);
       return {
         enabled: bool(p.enabled, `${n}.sunPath.enabled`) ?? false,
-        azimuth: range(p.azimuth, `${n}.sunPath.azimuth`, -360, 360) ?? 180,
-        elevation: range(p.elevation, `${n}.sunPath.elevation`, 1, 90) ?? 60,
+        north: range(p.north, `${n}.sunPath.north`, -360, 360) ?? 0,
+        latitude: range(p.latitude, `${n}.sunPath.latitude`, -90, 90) ?? 48.85,
+        day: range(p.day, `${n}.sunPath.day`, 1, 366) ?? 172,
       };
     })(),
   });

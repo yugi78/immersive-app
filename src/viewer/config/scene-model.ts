@@ -304,19 +304,23 @@ export interface TimelineDef {
  * chaque mode, des œuvres et des zones du parcours ; changements d'heure en douceur.
  */
 /**
- * Course du soleil sur 24 h : lever à 6 h, au plus haut à midi (direction et hauteur
- * réglées), coucher à 18 h, sous l'horizon la nuit (la lune prend le relais). Remplace
- * l'azimut et la hauteur du soleil (timelines comprises) ; couleur et intensité restent
- * réglables et pilotables.
+ * Course du soleil sur 24 h, calculée comme le vrai soleil : il fait le tour complet du
+ * ciel (est → sud → ouest → sous l'horizon) en un jour. Sa hauteur et ses heures de
+ * lever / coucher dépendent de la latitude et de la date (été haut et long, hiver bas et
+ * court ; près des pôles, soleil de minuit ou nuit polaire). Heure solaire : midi = au
+ * plus haut. Remplace l'azimut et la hauteur du soleil (timelines comprises) ; couleur et
+ * intensité restent réglables et pilotables.
  */
 export interface SunPathDef {
   enabled: boolean;
-  /** Azimut du soleil à midi (°). */
-  azimuth: number;
-  /** Hauteur du soleil à midi (°). */
-  elevation: number;
+  /** Direction du nord dans la scène (azimut, °). */
+  north: number;
+  /** Latitude du lieu (°, positive au nord ; Paris 48,85). */
+  latitude: number;
+  /** Jour de l'année (1 = 1er janvier ; 172 ≈ 21 juin). */
+  day: number;
 }
-export const DEFAULT_SUN_PATH: SunPathDef = { enabled: false, azimuth: 180, elevation: 60 };
+export const DEFAULT_SUN_PATH: SunPathDef = { enabled: false, north: 0, latitude: 48.85, day: 172 };
 
 export interface TimeDef {
   sunPath?: SunPathDef;

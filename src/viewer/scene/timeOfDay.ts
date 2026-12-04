@@ -77,17 +77,25 @@ function mix(a: TimelineValues, b: TimelineValues, t: number): TimelineValues {
   return out;
 }
 
+/** Déclinaison du soleil (rad) au jour `day` de l'année : +23,44° au solstice de juin. */
+export const declination = (day: number) => MathUtils.degToRad(23.44) * Math.sin((2 * Math.PI * (day - 81)) / 365);
+
 /**
- * Direction du soleil à l'heure h sur sa course : grand cercle passant par l'horizon à
- * 6 h et 18 h, par la direction de midi au plus haut, et sous l'horizon à minuit (à
- * l'opposé). Le soleil se lève à gauche de la direction de midi et se couche à droite
- * (comme dans l'hémisphère nord, face au sud).
+ * Direction du soleil à l'heure solaire h (12 h : au plus haut), pour une latitude et un
+ * jour donnés : formules astronomiques usuelles (est, nord, haut), puis tournées selon le
+ * nord de la scène. Le soleil fait le tour complet en 24 h.
  */
 export function sunPathAt(path: SunPathDef, hour: number) {
   const H = ((wrap(hour) - 12) / 24) * Math.PI * 2;
-  dirOf(path.azimuth, path.elevation, da);
-  dirOf(path.azimuth - 90, 0, db);
-  const d = da.multiplyScalar(Math.cos(H)).add(db.multiplyScalar(Math.sin(H))).normalize();
+  const phi = MathUtils.degToRad(MathUtils.clamp(path.latitude, -90, 90));
+  const dec = declination(path.day);
+  const east = -Math.cos(dec) * Math.sin(H);
+  const north = Math.cos(phi) * Math.sin(dec) - Math.sin(phi) * Math.cos(dec) * Math.cos(H);
+  const up = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H);
+  // Nord de la scène à l'azimut N ; l'est est à sa droite (N − 90°).
+  dirOf(path.north, 0, da).multiplyScalar(north);
+  dirOf(path.north - 90, 0, db).multiplyScalar(east);
+  const d = da.add(db).setY(up).normalize();
   const r1 = (x: number) => Math.round(x * 100) / 100;
   return { azimuth: r1(MathUtils.radToDeg(Math.atan2(d.x, d.z))), elevation: r1(MathUtils.radToDeg(Math.asin(MathUtils.clamp(d.y, -1, 1)))) };
 }
