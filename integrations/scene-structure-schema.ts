@@ -71,11 +71,75 @@ const range = (v: unknown, n: string, min: number, max: number) => {
   return x;
 };
 
-/** Éclairage (environnement) ; absent ou vide : environnement blanc neutre. */
-function lighting(v: unknown) {
+/** Soleil : bornes des réglages. */
+function sun(s: unknown) {
+  if (s === undefined) return undefined;
+  if (!isObj(s)) throw new Error('lighting.sun : objet attendu');
+  const n = 'lighting.sun';
+  if (s.resolution !== undefined && ![1024, 2048, 4096].includes(s.resolution as number)) throw new Error(`${n}.resolution : 1024, 2048 ou 4096`);
+  const out = clean({
+    enabled: bool(s.enabled, `${n}.enabled`),
+    azimuth: range(s.azimuth, `${n}.azimuth`, -360, 360),
+    elevation: range(s.elevation, `${n}.elevation`, -10, 90),
+    color: color(s.color, `${n}.color`),
+    intensity: range(s.intensity, `${n}.intensity`, 0, 20),
+    shadows: bool(s.shadows, `${n}.shadows`),
+    softness: range(s.softness, `${n}.softness`, 0, 30),
+    bias: range(s.bias, `${n}.bias`, -0.05, 0.05),
+    normalBias: range(s.normalBias, `${n}.normalBias`, 0, 2),
+    resolution: s.resolution as 1024 | 2048 | 4096 | undefined,
+    margin: range(s.margin, `${n}.margin`, 0, 500),
+  });
+  return Object.keys(out).length ? out : undefined;
+}
+
+const ID = /^[\w-]{1,40}$/;
+/** Volumes de cull d'ombre (au plus 64 enregistrés ; 16 actifs à la fois dans le rendu). */
+function cullVolumes(list: unknown) {
+  if (list === undefined) return undefined;
+  if (!Array.isArray(list) || list.length > 64) throw new Error('lighting.cullVolumes : liste (64 au plus) attendue');
+  const ids = new Set<string>();
+  const out = list.map((v: unknown, i: number) => {
+    const n = `lighting.cullVolumes[${i}]`;
+    if (!isObj(v)) throw new Error(`${n} : objet attendu`);
+    if (typeof v.id !== 'string' || !ID.test(v.id) || ids.has(v.id)) throw new Error(`${n}.id : identifiant unique attendu`);
+    ids.add(v.id);
+    if (v.shape !== 'box' && v.shape !== 'sphere') throw new Error(`${n}.shape : box ou sphere`);
+    const text = (x: unknown, k: string) => {
+      if (x === undefined || x === '') return undefined;
+      if (typeof x !== 'string' || x.length > 60) throw new Error(`${n}.${k} : texte court attendu`);
+      return x.trim() || undefined;
+    };
+    let targets: string[] | undefined;
+    if (v.targets !== undefined) {
+      if (!Array.isArray(v.targets) || v.targets.some((t) => typeof t !== 'string')) throw new Error(`${n}.targets : liste d'objets attendue`);
+      targets = v.targets.length ? (v.targets as string[]) : undefined;
+    }
+    return clean({
+      id: v.id,
+      name: text(v.name, 'name'),
+      group: text(v.group, 'group'),
+      shape: v.shape as 'box' | 'sphere',
+      position: vec3(v.position, `${n}.position`),
+      rotation: vec3(v.rotation, `${n}.rotation`),
+      scale: vec3(v.scale, `${n}.scale`),
+      enabled: v.enabled === false ? false : undefined,
+      targets,
+    });
+  });
+  return out.length ? out : undefined;
+}
+
+/** Ombres d'un objet (absent : valeurs par défaut selon le matériau). */
+function objectShadow(v: unknown, n: string) {
   if (v === undefined || v === null) return undefined;
-  if (!isObj(v)) throw new Error('lighting : objet attendu');
-  const e = v.environment;
+  if (!isObj(v)) throw new Error(`${n} : objet attendu`);
+  const out = clean({ cast: bool(v.cast, `${n}.cast`), receive: bool(v.receive, `${n}.receive`), cull: bool(v.cull, `${n}.cull`) });
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Environnement de l'éclairage. */
+function environment(e: unknown) {
   if (e === undefined) return undefined;
   if (!isObj(e)) throw new Error('lighting.environment : objet attendu');
   const n = 'lighting.environment';
@@ -90,7 +154,15 @@ function lighting(v: unknown) {
     tint: color(e.tint, `${n}.tint`),
     background: bool(e.background, `${n}.background`),
   });
-  return Object.keys(environment).length ? { environment } : undefined;
+  return Object.keys(environment).length ? environment : undefined;
+}
+
+/** Éclairage (environnement, soleil, volumes) ; absent ou vide : environnement blanc neutre, sans soleil. */
+function lighting(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new Error('lighting : objet attendu');
+  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes) });
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Valide { objects, materials, lighting? } ; renvoie une copie propre, prête à écrire. */
@@ -148,6 +220,7 @@ export function sanitizeStructure(body: unknown) {
       map: mapFlags(o.map, `${n}.map`),
       pick: o.pick ? true : undefined,
       color: objectColor(o.color, `${n}.color`),
+      shadow: objectShadow(o.shadow, `${n}.shadow`),
     };
     if (o.type === 'tiled') {
       // Ensemble tuilé : ses paramètres techniques (manifeste, matrice, LOD) sont repris tels quels.

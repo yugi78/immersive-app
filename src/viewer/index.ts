@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type EnvironmentDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectTransform, type SceneObject } from './config/scene-model';
+import { isTiled, normalizeScene, type CullVolumeDef, type EnvironmentDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -9,6 +9,7 @@ import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
 import { createLighting } from './scene/lighting';
+import { createShadows } from './scene/shadows';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
@@ -135,6 +136,26 @@ export interface Viewer {
   lighting: {
     readonly environment: Readonly<EnvironmentDef>;
     setEnvironment(patch: EnvironmentDef): Promise<void>;
+    /** Soleil (lumière directionnelle, ombre portée), à chaud. */
+    readonly sun: Readonly<Required<SunDef>>;
+    setSun(patch: SunDef): void;
+    /** Azimut / hauteur correspondant à la poignée du soleil (après un déplacement au gizmo). */
+    sunFromHandle(): { azimuth: number; elevation: number };
+    /** Poignée du soleil (cible du gizmo). */
+    sunHandle: Object3D;
+    /** Volumes de cull d'ombre, à chaud. */
+    readonly volumes: readonly CullVolumeDef[];
+    setVolumes(list: CullVolumeDef[]): void;
+    /** Repère 3D d'un volume (cible du gizmo). */
+    volumeObject(id: string): Object3D | null;
+    /** Ombres d'un objet (projette, reçoit, percé par les volumes), à chaud. */
+    setObjectShadow(id: string, flags: ObjectShadow | undefined): void;
+    /** Réglages effectifs d'un objet (valeurs par défaut comprises) ; lit : matériau éclairé. */
+    objectShadow(id: string): { cast: boolean; receive: boolean; cull: boolean; lit: boolean } | null;
+    /** Repères du soleil et des volumes dans la vue (back-office). */
+    showHelpers(on: boolean): void;
+    /** Coût de l'ombre : volumes actifs, mémoire, recalculs. */
+    stats(): { activeVolumes: number; max: number; mapMB: number; mapSize: number; updates: number; type: string };
   };
   /** Outils d'édition (option `editor`), sinon null. */
   editor: EditorTools | null;
@@ -336,6 +357,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const lighting = createLighting(renderer, scene, model.lighting?.environment, withBase);
   for (const a of assets) lighting.apply(a.root);
   await lighting.ready();
+  // Soleil (ombre portée) et volumes de cull d'ombre. Soleil éteint : rendu inchangé.
+  const shadows = createShadows({
+    renderer,
+    scene,
+    box: reference.box,
+    sun: model.lighting?.sun,
+    volumes: model.lighting?.cullVolumes,
+    mobile: isMobile(),
+  });
+  for (const a of assets) shadows.addObject(objOf(a).id, a.root, objOf(a).shadow);
 
   const setLeakBackground = (on: boolean) => {
     lighting.setFallbackBackground(on ? LEAK_BACKGROUND : background);
@@ -371,6 +402,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     applyGrade(scan.root, m);
     if (m.mist !== false) mist.apply(scan.root);
     lighting.apply(scan.root);
+    shadows.addObject(tiled.id, scan.root, tiled.shadow);
     if (tiled.visible === false) scan.root.visible = false;
     scene.add(scan.root);
   }
@@ -786,6 +818,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     viewCam.updateMatrixWorld();
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
+    // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé.
+    shadows.beforeRender();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
     if (observing) renderer.render(scene, viewCam);
     // Mise au point automatique : sur le point regardé.
@@ -801,7 +835,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -981,11 +1015,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setVisible(id, visible) {
         const r = objectRoots.get(id);
         if (r) r.visible = visible;
+        shadows.invalidate();
       },
       setTransform(id, t) {
         const r = objectRoots.get(id);
         // Ensemble tuilé : placé par sa propre matrice (pas de déplacement depuis l'outliner).
         if (r && !(tiled && id === tiled.id)) applyTransform(r, t);
+        shadows.invalidate();
       },
       setMap(id, flags) {
         const r = objectRoots.get(id);
@@ -1019,11 +1055,27 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         return lighting.settings;
       },
       setEnvironment: (patch) => lighting.set(patch),
+      get sun() {
+        return shadows.sun;
+      },
+      setSun: (patch) => shadows.setSun(patch),
+      sunFromHandle: () => shadows.sunFromHandle(),
+      sunHandle: shadows.sunHandle,
+      get volumes() {
+        return shadows.volumes;
+      },
+      setVolumes: (list) => shadows.setVolumes(list),
+      volumeObject: (id) => shadows.volumeObject(id),
+      setObjectShadow: (id, flags) => shadows.setObjectShadow(id, flags),
+      objectShadow: (id) => shadows.objectShadow(id),
+      showHelpers: (on) => shadows.showHelpers(on),
+      stats: () => shadows.stats(),
     },
     editor: editorTools,
     debug: debug ? debugHandle : undefined,
     dispose() {
       lighting.dispose();
+      shadows.dispose();
       const w = window as unknown as { __viewer?: unknown };
       if (w.__viewer === debugHandle) delete w.__viewer;
       editorTools?.dispose();

@@ -68,6 +68,21 @@ interface ObjectBase {
   pick?: boolean;
   /** Réglage colorimétrique propre à l'objet, après celui de son matériau. Absent : neutre. */
   color?: ObjectColor;
+  /** Ombres du soleil (absent : selon le matériau, voir ObjectShadow). */
+  shadow?: ObjectShadow;
+}
+
+/**
+ * Ombres du soleil pour un objet. Par défaut : un objet éclairé projette et reçoit les
+ * ombres et est percé par les volumes de cull ; un objet sans ombrage ne projette rien.
+ */
+export interface ObjectShadow {
+  /** Projette une ombre. */
+  cast?: boolean;
+  /** Reçoit les ombres (matériau éclairé uniquement). */
+  receive?: boolean;
+  /** Reçoit les volumes de cull d'ombre : ses parties dans un volume ne projettent plus d'ombre. */
+  cull?: boolean;
 }
 
 /** Réglage colorimétrique d'un objet (toutes les valeurs facultatives). */
@@ -137,8 +152,73 @@ export interface EnvironmentDef {
   /** Afficher l'environnement en arrière-plan (sinon : la couleur de la brume). */
   background?: boolean;
 }
+/**
+ * Soleil : lumière directionnelle unique, avec ombre portée. La lumière qu'il apporte
+ * s'AJOUTE à celle de l'environnement (la texture contient déjà le jour photographié).
+ */
+export interface SunDef {
+  enabled?: boolean;
+  /** Direction d'où vient la lumière : azimut en degrés (0 : +Z, 90 : +X). */
+  azimuth?: number;
+  /** Hauteur au-dessus de l'horizon, en degrés (0–90). */
+  elevation?: number;
+  color?: string;
+  /** 1 : un mur face au soleil reçoit en plus l'équivalent de sa texture. */
+  intensity?: number;
+  /** Ombre portée (sinon : lumière seule, sans ombre). */
+  shadows?: boolean;
+  /** Flou du bord des ombres (rayon, en texels de la carte d'ombre). */
+  softness?: number;
+  /** Décalage de profondeur (acné d'ombre). */
+  bias?: number;
+  /** Décalage le long de la normale (acné sur les surfaces rasantes), en mètres. */
+  normalBias?: number;
+  /** Résolution de la carte d'ombre (côté, en pixels). */
+  resolution?: 1024 | 2048 | 4096;
+  /** Marge autour de l'objet de référence couverte par l'ombre, en mètres. */
+  margin?: number;
+}
+export const DEFAULT_SUN: Required<SunDef> = {
+  enabled: false,
+  azimuth: 135,
+  elevation: 45,
+  color: '#fff4e0',
+  intensity: 0.6,
+  shadows: true,
+  softness: 4,
+  bias: -0.0005,
+  normalBias: 0.05,
+  resolution: 2048,
+  margin: 5,
+};
+
+/**
+ * Volume de cull d'ombre : boîte ou sphère (unité : côté / diamètre 1, mis à l'échelle)
+ * qui PERCE les ombres sans rien changer à l'affichage. Les parties des objets situées
+ * dedans ne projettent plus d'ombre : la lumière du soleil passe (fenêtres, oculus…).
+ */
+export interface CullVolumeDef {
+  id: string;
+  name?: string;
+  /** Groupe dans l'outliner (texte libre). */
+  group?: string;
+  shape: 'box' | 'sphere';
+  position: [number, number, number];
+  /** Degrés, ordre XYZ. */
+  rotation: [number, number, number];
+  scale: [number, number, number];
+  /** Désactivé (false) : sans effet. Par défaut : actif. */
+  enabled?: boolean;
+  /** Objets percés (identifiants) ; absent : tous ceux qui reçoivent les volumes. */
+  targets?: string[];
+}
+/** Nombre maximal de volumes actifs (tableau d'uniforms du shader d'ombre). */
+export const MAX_CULL_VOLUMES = 16;
+
 export interface LightingDef {
   environment?: EnvironmentDef;
+  sun?: SunDef;
+  cullVolumes?: CullVolumeDef[];
 }
 export const DEFAULT_ENVIRONMENT: Required<Omit<EnvironmentDef, 'file'>> & { file: string } = {
   mode: 'color',
