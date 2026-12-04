@@ -114,8 +114,9 @@ function cullVolumes(list: unknown) {
     if (v.shape !== 'box' && v.shape !== 'sphere') throw new Error(`${n}.shape : box ou sphere`);
     const text = (x: unknown, k: string) => {
       if (x === undefined || x === '') return undefined;
-      if (typeof x !== 'string' || x.length > 60) throw new Error(`${n}.${k} : texte court attendu`);
-      return x.trim() || undefined;
+      if (typeof x !== 'string') throw new Error(`${n}.${k} : texte attendu`);
+      // Nom trop long (copies de copies…) : raccourci plutôt que refusé.
+      return x.trim().slice(0, 60).trim() || undefined;
     };
     let targets: string[] | undefined;
     if (v.targets !== undefined) {
@@ -149,8 +150,9 @@ function pointLights(list: unknown) {
     ids.add(v.id);
     const text = (x: unknown, k: string) => {
       if (x === undefined || x === '') return undefined;
-      if (typeof x !== 'string' || x.length > 60) throw new Error(`${n}.${k} : texte court attendu`);
-      return x.trim() || undefined;
+      if (typeof x !== 'string') throw new Error(`${n}.${k} : texte attendu`);
+      // Nom trop long (copies de copies…) : raccourci plutôt que refusé.
+      return x.trim().slice(0, 60).trim() || undefined;
     };
     return clean({
       id: v.id,

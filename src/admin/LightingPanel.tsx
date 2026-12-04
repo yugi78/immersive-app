@@ -267,7 +267,7 @@ function VolumeEditor({
       </p>
       <label className="bo-field">
         <span className="bo-field__label">Nom</span>
-        <input className="bo-input" value={volume.name ?? ''} placeholder={volume.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
+        <input className="bo-input" maxLength={60} value={volume.name ?? ''} placeholder={volume.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
       </label>
       <label className="bo-field">
         <span className="bo-field__label">Groupe</span>
@@ -378,7 +378,7 @@ function PointLightEditor({
       </p>
       <label className="bo-field">
         <span className="bo-field__label">Nom</span>
-        <input className="bo-input" value={light.name ?? ''} placeholder={light.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
+        <input className="bo-input" maxLength={60} value={light.name ?? ''} placeholder={light.id} onChange={(e) => onChange({ name: e.currentTarget.value || undefined })} />
       </label>
       <label className="bo-field">
         <span className="bo-field__label">Groupe</span>
@@ -523,11 +523,19 @@ export function LightingSection({
     setLights([...lights, { id, name: `Lumière ${i}`, position: inFront(8), ...DEFAULT_POINT_LIGHT, ...(group ? { group } : {}) }]);
     setSel(`pl:${id}`);
   };
+  /** Nom d'une copie : « Boîte 1 (copie) », puis « (copie 2) »… sans empiler les suffixes. */
+  const copyName = (name: string, taken: (string | undefined)[]) => {
+    const base = name.replace(/(\s*\(copie(?: \d+)?\))+$/, '').slice(0, 45);
+    let n = 1;
+    const label = () => `${base} (copie${n > 1 ? ` ${n}` : ''})`;
+    while (taken.includes(label())) n++;
+    return label();
+  };
   const duplicateLight = (l: PointLightDef) => {
     let i = lights.length + 1;
     while (lights.some((x) => x.id === `lumiere-${i}`)) i++;
     const id = `lumiere-${i}`;
-    setLights([...lights, { ...structuredClone(l), id, name: `${l.name || l.id} (copie)`, position: [l.position[0] + 1, l.position[1], l.position[2]] }]);
+    setLights([...lights, { ...structuredClone(l), id, name: copyName(l.name || l.id, lights.map((x) => x.name)), position: [l.position[0] + 1, l.position[1], l.position[2]] }]);
     setSel(`pl:${id}`);
   };
   const removeLight = (id: string) => {
@@ -566,7 +574,7 @@ export function LightingSection({
   };
   const duplicate = (v: CullVolumeDef) => {
     const id = newId();
-    const copy: CullVolumeDef = { ...structuredClone(v), id, name: `${v.name || v.id} (copie)`, position: [v.position[0] + 1, v.position[1], v.position[2]] };
+    const copy: CullVolumeDef = { ...structuredClone(v), id, name: copyName(v.name || v.id, volumes.map((x) => x.name)), position: [v.position[0] + 1, v.position[1], v.position[2]] };
     setVolumes([...volumes, copy]);
     setSel(`vol:${id}`);
   };
