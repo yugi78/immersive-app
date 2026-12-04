@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_TIME, type TimeDef, type TimelineDef } from '../viewer/config/scene-model';
+import { DEFAULT_SUN_PATH, DEFAULT_TIME, type SunPathDef, type TimeDef, type TimelineDef } from '../viewer/config/scene-model';
 import type { SceneConfig } from '../viewer/config/types';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
@@ -151,6 +151,11 @@ export function TimelinePanel() {
     });
     viewer?.time.setConfig(next);
   };
+  const sunPath: SunPathDef = { ...DEFAULT_SUN_PATH, ...time.sunPath };
+  const setSunPath = (patch: Partial<SunPathDef>) => {
+    const next = { ...sunPath, ...patch };
+    setTime({ sunPath: next.enabled || time.sunPath ? next : undefined });
+  };
   const setMap = (k: 'works' | 'zones', id: string, h: number | undefined) => {
     const cur = { ...time[k] };
     if (h === undefined) delete cur[id];
@@ -215,6 +220,27 @@ export function TimelinePanel() {
           </Button>
         </div>
         <span className="bo-field__hint">Plusieurs timelines possibles (ex. une pour le ciel, une pour les lumières intérieures) ; toutes suivent la même heure.</span>
+      </div>
+
+      <div className="bo-field">
+        <label className="bo-switch">
+          <span className="bo-switch__text">
+            <span className="bo-field__label">Course du soleil sur 24 h</span>
+            <span className="bo-field__hint">
+              Le soleil se lève à 6 h, passe au plus haut à midi, se couche à 18 h puis passe sous l’horizon : la lune prend le relais la nuit. Remplace
+              l’azimut et la hauteur du soleil (y compris ceux des timelines) ; sa couleur et son intensité restent réglables et pilotables.
+            </span>
+          </span>
+          <input type="checkbox" role="switch" checked={!!sunPath.enabled} onChange={(e) => setSunPath({ enabled: e.currentTarget.checked })} />
+          <span className="bo-switch__track" aria-hidden="true" />
+        </label>
+        {sunPath.enabled && (
+          <>
+            <Slider label="Direction du soleil à midi" min={-180} max={180} step={1} unit="°" value={sunPath.azimuth} onChange={(azimuth) => setSunPath({ azimuth })} />
+            <Slider label="Hauteur à midi" min={5} max={90} step={1} unit="°" value={sunPath.elevation} onChange={(elevation) => setSunPath({ elevation })} />
+            <span className="bo-field__hint">Lever à gauche de la direction de midi, coucher à droite (vu depuis le monument). Déplacez le curseur de l’heure pour vérifier.</span>
+          </>
+        )}
       </div>
 
       <div className="bo-field">

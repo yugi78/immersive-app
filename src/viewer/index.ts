@@ -433,6 +433,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     { timelines: model.lighting?.timelines, hour: timeOf().startHour },
   );
+  timeOfDay.setSunPath(timeCfg.sunPath);
   /** Heure voulue par l'expérience (mode, œuvre, zone) ; null : pas encore fixée. */
   let wantedHour: number | null = null;
   let autoHour = true;
@@ -1205,6 +1206,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setConfig(def) {
         timeCfg = { ...def };
+        timeOfDay.setSunPath(timeCfg.sunPath);
         if (autoHour) wantedHour = -1;
       },
       capture: (target) => timeOfDay.capture(target),

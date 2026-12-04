@@ -1,5 +1,5 @@
 import { Color, MathUtils, Vector3 } from 'three';
-import type { PointLightDef, TimelineDef, TimelineTarget, TimelineValues } from '../config/scene-model';
+import type { PointLightDef, SunPathDef, TimelineDef, TimelineTarget, TimelineValues } from '../config/scene-model';
 
 /**
  * HEURE DE LA SCÈNE et TIMELINES JOUR / NUIT.
@@ -70,6 +70,21 @@ function mix(a: TimelineValues, b: TimelineValues, t: number): TimelineValues {
   return out;
 }
 
+/**
+ * Direction du soleil à l'heure h sur sa course : grand cercle passant par l'horizon à
+ * 6 h et 18 h, par la direction de midi au plus haut, et sous l'horizon à minuit (à
+ * l'opposé). Le soleil se lève à gauche de la direction de midi et se couche à droite
+ * (comme dans l'hémisphère nord, face au sud).
+ */
+export function sunPathAt(path: SunPathDef, hour: number) {
+  const H = ((wrap(hour) - 12) / 24) * Math.PI * 2;
+  dirOf(path.azimuth, path.elevation, da);
+  dirOf(path.azimuth - 90, 0, db);
+  const d = da.multiplyScalar(Math.cos(H)).add(db.multiplyScalar(Math.sin(H))).normalize();
+  const r1 = (x: number) => Math.round(x * 100) / 100;
+  return { azimuth: r1(MathUtils.radToDeg(Math.atan2(d.x, d.z))), elevation: r1(MathUtils.radToDeg(Math.asin(MathUtils.clamp(d.y, -1, 1)))) };
+}
+
 /** Valeurs d'un élément à l'heure h selon une timeline (null : aucun état ne le renseigne). */
 export function evaluate(tl: TimelineDef, target: TimelineTarget, hour: number): TimelineValues | null {
   const keys = tl.keys.filter((k) => k.values[target]).sort((x, y) => x.hour - y.hour);
@@ -91,6 +106,7 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
   let hour = wrap(initial.hour);
   let anim: { from: number; delta: number; t: number; ms: number } | null = null;
   let dirty = true;
+  let sunPath: SunPathDef | null = null;
   const listeners = new Set<(h: number) => void>();
 
   /** Timeline qui pilote un élément (la première qui le déclare). */
@@ -104,6 +120,8 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
         const v = evaluate(tl, target, hour);
         if (v) sinks.write(target, v);
       }
+    // Course du soleil : la direction suit l'heure, par-dessus les timelines.
+    if (sunPath?.enabled) sinks.write('sun', sunPathAt(sunPath, hour));
   }
 
   return {
@@ -138,6 +156,16 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
       dirty = true;
     },
     driverOf,
+    /** Course du soleil sur 24 h (null ou désactivée : direction réglée à la main). */
+    setSunPath(path: SunPathDef | null | undefined) {
+      const next = path?.enabled ? { ...path } : null;
+      if (JSON.stringify(next) === JSON.stringify(sunPath)) return;
+      sunPath = next;
+      dirty = true;
+    },
+    get sunPath() {
+      return sunPath;
+    },
     /** Valeurs actuelles d'un élément, prêtes à enregistrer dans un état. */
     capture(target: TimelineTarget): TimelineValues | null {
       const v = sinks.read(target);
