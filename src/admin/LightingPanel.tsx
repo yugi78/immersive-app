@@ -13,6 +13,7 @@ import { useSetTime } from './timelineDrive';
 import { fullCycle } from '../viewer/scene/sunCycle';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { Slider } from './fields';
+import { ColorRamp } from './colorRamp';
 
 /**
  * Lumières de la scène (outliner de l'onglet Outils, administration locale) :
@@ -103,12 +104,27 @@ function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentD
       </div>
       {num('exposure', 'exposure', 0, 1, 0.0001)}
       <Switch label="showSunDisc" hint="Disque du soleil (caché sous l’horizon)" checked={sky.showSunDisc} onChange={(showSunDisc) => set({ showSunDisc })} />
+      <span className="bo-field__label">Soleil et coucher</span>
+      {num('Soleil — taille', 'sunSize', 0.1, 20, 0.1)}
+      {num('Coucher — éclat', 'sunset', 0, 10, 0.1)}
+      <span className="bo-field__hint">Ciel et nuages embrasés quand le soleil est bas, jusqu’à la fin du crépuscule (0 : comme l’exemple).</span>
+      <Switch label="Le soleil prend la couleur du ciel" hint="Sa lumière devient orangée au coucher, comme le disque du shader (multipliée à la couleur du Soleil)" checked={sky.sunColor} onChange={(sunColor) => set({ sunColor })} />
       <span className="bo-field__label">Clouds</span>
       {num('coverage', 'cloudCoverage', 0, 1, 0.01)}
       {num('density', 'cloudDensity', 0, 1, 0.01)}
       {num('elevation', 'cloudElevation', 0, 1, 0.01)}
       <span className="bo-field__label">Nuit</span>
+      <ColorRamp
+        label="Dégradé du ciel de nuit"
+        hint="Couleur du fond de nuit, de l’horizon au zénith. Cliquer sur la barre ajoute une étape ; glisser un repère la déplace."
+        stops={sky.nightRamp}
+        left="Horizon"
+        right="Zénith"
+        onChange={(nightRamp) => set({ nightRamp })}
+      />
+      <ColorField label="Nuages la nuit" value={sky.nightCloud} onChange={(nightCloud) => set({ nightCloud })} />
       {num('Étoiles — intensité', 'stars', 0, 5, 0.01)}
+      {num('Voie lactée — intensité', 'milkyWay', 0, 5, 0.01)}
       {num('Lune — taille', 'moonSize', 0, 5, 0.01)}
       <span className="bo-field__hint">La lune suit la lune du Soleil (à l’opposé du soleil) : elle n’apparaît que si elle y est activée.</span>
       <div className="bo-row">
@@ -119,7 +135,7 @@ function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentD
       <label className="bo-field bo-switch">
         <span className="bo-switch__text">
           <span className="bo-field__label">Le ciel éclaire la scène</span>
-          <span className="bo-field__hint">Sinon il n’est qu’un fond : la lumière ambiante vient de la couleur unie ci-dessous</span>
+          <span className="bo-field__hint">Sinon il n’est qu’un fond : la lumière ambiante vient de la couleur unie ci-dessous. L’Intensité (plus bas) règle sa lumière sur la scène, pas le ciel affiché</span>
         </span>
         <input type="checkbox" role="switch" checked={env.skyLight} onChange={(e) => onChange({ skyLight: e.currentTarget.checked })} />
         <span className="bo-switch__track" aria-hidden="true" />
@@ -226,7 +242,7 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
           {!env.hdrLight && <ColorField label="Couleur de la lumière" value={env.color} onChange={(color) => onChange({ color })} />}
         </>
       )}
-      <Slider label="Intensité" min={0} max={5} step={0.01} unit={null} value={env.intensity} onChange={(intensity) => onChange({ intensity })} />
+      <Slider label={env.mode === 'sky' ? 'Intensité de la lumière' : 'Intensité'} min={0} max={5} step={0.01} unit={null} value={env.intensity} onChange={(intensity) => onChange({ intensity })} />
       {env.mode === 'hdr' && <Slider label="Rotation" min={-180} max={180} step={1} unit="°" value={env.rotation} onChange={(rotation) => onChange({ rotation })} />}
       <ColorField label="Teinte" value={env.tint} onChange={(tint) => onChange({ tint })} />
       <label className="bo-field bo-switch">
@@ -236,7 +252,7 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
             {env.mode === 'hdr' && env.file
               ? 'Le ciel est l’image HDR (multipliée par l’intensité) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
               : env.mode === 'sky'
-                ? 'Le fond est le ciel (multiplié par l’intensité) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
+                ? 'Le fond est le ciel (sa luminosité : exposure) ; la brume se fond dedans. Sinon, le fond reste la couleur de la brume (Rendu)'
                 : 'Sinon, le fond reste la couleur de la brume (Rendu)'}
           </span>
         </span>

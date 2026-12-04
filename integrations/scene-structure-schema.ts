@@ -301,12 +301,21 @@ function environment(e: unknown) {
   const dusk = fade(e.dusk, `${n}.dusk`);
   if (dawn && dusk && dusk[0] < dawn[1]) throw new Error(`${n} : le fondu du soir doit suivre celui du matin`);
   /** Ciel procédural : plages des curseurs de l'exemple de three. */
-  let sky: Record<string, number | boolean> | undefined;
+  let sky: Record<string, number | boolean | string | [number, string][]> | undefined;
+  /** Dégradé de nuit : 1 à 8 étapes [position 0–1, couleur]. */
+  const ramp = (v: unknown, m: string): [number, string][] | undefined => {
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v) || v.length < 1 || v.length > 8) throw new Error(`${m} : 1 à 8 étapes [position, couleur]`);
+    return v.map((st, i) => {
+      if (!Array.isArray(st) || st.length !== 2) throw new Error(`${m}[${i}] : [position, couleur] attendu`);
+      return [range(st[0], `${m}[${i}][0]`, 0, 1) as number, color(st[1], `${m}[${i}][1]`) as string];
+    });
+  };
   if (e.sky !== undefined) {
     if (!isObj(e.sky)) throw new Error(`${n}.sky : objet attendu`);
     const k = e.sky;
     const m = `${n}.sky`;
-    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'stars', 'moonSize'];
+    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'stars', 'moonSize', 'sunSize', 'sunset', 'sunColor', 'milkyWay', 'nightCloud', 'nightRamp'];
     for (const key of Object.keys(k)) if (!known.includes(key)) throw new Error(`${m}.${key} : réglage inconnu`);
     const out = clean({
       turbidity: range(k.turbidity, `${m}.turbidity`, 0, 20),
@@ -320,8 +329,14 @@ function environment(e: unknown) {
       cloudElevation: range(k.cloudElevation, `${m}.cloudElevation`, 0, 1),
       stars: range(k.stars, `${m}.stars`, 0, 5),
       moonSize: range(k.moonSize, `${m}.moonSize`, 0, 5),
+      sunSize: range(k.sunSize, `${m}.sunSize`, 0.1, 20),
+      sunset: range(k.sunset, `${m}.sunset`, 0, 10),
+      sunColor: bool(k.sunColor, `${m}.sunColor`),
+      milkyWay: range(k.milkyWay, `${m}.milkyWay`, 0, 5),
+      nightCloud: color(k.nightCloud, `${m}.nightCloud`),
+      nightRamp: ramp(k.nightRamp, `${m}.nightRamp`),
     });
-    if (Object.keys(out).length) sky = out as Record<string, number | boolean>;
+    if (Object.keys(out).length) sky = out as Record<string, number | boolean | string | [number, string][]>;
   }
   const environment = clean({
     mode: e.mode as 'color' | 'hdr' | 'sky' | undefined,

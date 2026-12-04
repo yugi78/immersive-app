@@ -417,6 +417,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const envTint = new Color();
   const skySunDir = new Vector3();
   const starFrame = new Matrix3();
+  const skySunTint = new Color();
   function syncMistLight() {
     lighting.setHour(timeOfDay.hour);
     // Ciel procédural : soleil, lune et étoiles de la scène (trajectoire, heure, gizmo).
@@ -426,8 +427,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       const el = MathUtils.degToRad(MathUtils.clamp(s.elevation, -89.9, 89.9));
       skySunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
       proceduralSky.setSun(skySunDir, s.enabled && s.moon, cycleStarFrame(timeOfDay.cycle, timeOfDay.hour, starFrame));
+      // La lumière du soleil prend la couleur de l'atmosphère (orangée au coucher).
+      shadows.setSunTint(proceduralSky.sunTint(skySunTint));
       lighting.update(performance.now());
-    }
+    } else shadows.setSunTint(null);
     const e = lighting.settings;
     // Lumière HDR ou ciel : blanche (sa couleur est dans l'image) ; fond seul ou couleur unie : la couleur.
     envLight.set((e.mode === 'hdr' && e.file && e.hdrLight !== false) || (e.mode === 'sky' && e.skyLight !== false) ? '#ffffff' : e.color).multiply(envTint.set(e.tint)).multiplyScalar(e.intensity);

@@ -4,6 +4,7 @@ import {
   EquirectangularReflectionMapping,
   HalfFloatType,
   LinearFilter,
+  MathUtils,
   Matrix3,
   Mesh,
   ShaderMaterial,
@@ -24,8 +25,12 @@ import { DEFAULT_SKY_SHADER, type SkyShaderDef } from '../config/scene-model';
  * exposition et tone mapping ACES comme dans l'exemple), avec :
  * - le soleil de la scène (trajectoire jour / nuit, gizmo, heure) au lieu de ses propres
  *   azimut et hauteur, y compris sous l'horizon (nuit) ;
- * - un ciel étoilé, qui tourne avec la trajectoire du soleil et apparaît la nuit ;
- * - la lune, à l'opposé du soleil (comme la lumière de lune de la scène).
+ * - la taille du disque solaire réglable ;
+ * - un coucher (et un lever) plus éclatant, réglable : ciel et nuages embrasés jusqu'à la
+ *   fin du crépuscule, puis la nuit ;
+ * - la nuit : un dégradé de l'horizon au zénith (« color ramp »), un ciel étoilé avec la
+ *   voie lactée, qui tourne avec la trajectoire du soleil, des nuages couleur de nuit
+ *   éclairés par la lune, et la lune, à l'opposé du soleil.
  *
  * Deux rendus du même shader : la sphère du ciel (arrière-plan, pleine résolution) et une
  * image équirectangulaire réduite (« cuisson »), recalculée quand le soleil ou un réglage
@@ -36,41 +41,107 @@ import { DEFAULT_SKY_SHADER, type SkyShaderDef } from '../config/scene-model';
 type SkyShaderSource = { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }> };
 const SKY_SHADER = Sky.SkyShader as unknown as SkyShaderSource;
 
-/** Étoiles et lune, ajoutées avant les nuages (qui les cachent), en luminance du ciel. */
+/** Étapes du dégradé de nuit au plus. */
+export const MAX_RAMP_STOPS = 8;
+/** Disque solaire de l'exemple (cosinus du demi-angle). */
+const SUN_COS = 0.999956676946448443553574619906976478926848692873900859324;
+
+/** Nuit : dégradé, étoiles, voie lactée et lune, ajoutés après le tone mapping. */
 const NIGHT_GLSL = /* glsl */ `
   uniform float uStars;
+  uniform float uMilky;
   uniform mat3 uStarRot;
   uniform vec3 uMoonDir;
   uniform float uMoonOn;
   uniform float uMoonSize;
   uniform vec3 uMoonColor;
+  uniform vec3 uNightCloud;
+  uniform float uRampPos[${MAX_RAMP_STOPS}];
+  uniform vec3 uRampCol[${MAX_RAMP_STOPS}];
+  uniform int uRampN;
   float skyHash(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.x + p.y) * p.z);
   }
+  /** Dégradé de nuit (« color ramp ») : t = 0 à l'horizon, 1 au zénith. */
+  vec3 nightRamp(float t) {
+    vec3 c = uRampCol[0];
+    for (int i = 1; i < ${MAX_RAMP_STOPS}; i++) {
+      if (i >= uRampN) break;
+      float a = uRampPos[i - 1];
+      float b = uRampPos[i];
+      c = mix(c, uRampCol[i], clamp((t - a) / max(b - a, 1e-4), 0.0, 1.0));
+    }
+    return c;
+  }
+  /** Bruit de valeur 3D (voie lactée). */
+  float skyNoise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = mix(skyHash(i), skyHash(i + vec3(1, 0, 0)), f.x);
+    float b = mix(skyHash(i + vec3(0, 1, 0)), skyHash(i + vec3(1, 1, 0)), f.x);
+    float c = mix(skyHash(i + vec3(0, 0, 1)), skyHash(i + vec3(1, 0, 1)), f.x);
+    float d = mix(skyHash(i + vec3(0, 1, 1)), skyHash(i + vec3(1, 1, 1)), f.x);
+    return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+  }
+  float skyFbm3(vec3 p) {
+    float r = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      r += a * skyNoise3(p);
+      a *= 0.5;
+      p = p * 2.03 + 7.1;
+    }
+    return r;
+  }
   /** Étoiles : une au plus par cellule d'une grille sur la sphère (repère du ciel). */
-  vec3 starField(vec3 dir) {
-    vec3 d = uStarRot * dir;
-    vec3 p = d * 140.0;
+  vec3 starLayer(vec3 d, float scale, float density, float bright, float seed) {
+    vec3 p = d * scale;
     vec3 cell = floor(p);
-    float h = skyHash(cell);
-    if (h > 0.22) return vec3(0.0);
-    vec3 star = cell + vec3(skyHash(cell + 11.7), skyHash(cell + 27.3), skyHash(cell + 41.9));
+    float h = skyHash(cell + seed);
+    if (h > density) return vec3(0.0);
+    vec3 star = cell + vec3(skyHash(cell + 11.7 + seed), skyHash(cell + 27.3 + seed), skyHash(cell + 41.9 + seed));
     float dist = length(p - star);
     // Taille au moins d'un pixel (pas de scintillement en bougeant).
     float r = max(0.07, length(fwidth(p)) * 0.9);
     float a = 1.0 - smoothstep(0.0, r, dist);
-    float mag = pow(skyHash(cell + 5.1), 6.0) * 3.0 + 0.15;
-    vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), skyHash(cell + 3.3));
-    return tint * a * mag;
+    float mag = pow(skyHash(cell + 5.1 + seed), 6.0) * 3.0 + 0.15;
+    vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), skyHash(cell + 3.3 + seed));
+    return tint * a * mag * bright;
   }
-  /** Lune : disque éclairé, bord assombri, quelques mers. */
+  /** Ciel étoilé et voie lactée (bande lumineuse, nuages d'étoiles, bande sombre au centre). */
+  vec3 starField(vec3 dir) {
+    vec3 d = uStarRot * dir;
+    // Plan de la galaxie (incliné) et son centre, plus brillant et plus chaud.
+    vec3 n = normalize(vec3(0.35, 0.62, 0.70));
+    vec3 core = normalize(cross(n, vec3(0.0, 1.0, 0.0)));
+    float off = dot(d, n);
+    float band = exp(-off * off / 0.03);
+    float toward = max(dot(d, core), 0.0);
+    // Bruits calculés seulement dans la bande (le reste du ciel n'en a pas besoin).
+    float cloud = 0.5;
+    vec3 milky = vec3(0.0);
+    if (band * uMilky > 0.004) {
+      cloud = skyFbm3(d * 5.0);
+      float fine = skyFbm3(d * 22.0 + 3.0);
+      float rift = exp(-pow((off - 0.03 * (cloud - 0.5)) / 0.035, 2.0)) * smoothstep(0.35, 0.65, skyFbm3(d * 9.0 + 11.0));
+      float glow = band * (0.35 + 0.9 * cloud * cloud) * (0.6 + 0.6 * fine) * (1.0 - 0.75 * rift) * (0.55 + 0.9 * pow(toward, 3.0));
+      milky = glow * mix(vec3(0.55, 0.62, 0.85), vec3(1.0, 0.85, 0.65), pow(toward, 4.0)) * 0.16 * uMilky;
+    }
+    vec3 s = starLayer(d, 140.0, 0.22, 1.0, 0.0);
+    // Poussière d'étoiles fines, bien plus dense dans la voie lactée.
+    s += starLayer(d, 420.0, 0.06 + 0.5 * band * uMilky * cloud, 0.35, 17.0);
+    return s * uStars + milky;
+  }
+  /** Lune : disque éclairé, bord assombri, quelques mers, halo qui s'éteint en douceur. */
   vec3 moonDisc(vec3 dir) {
     float c = dot(dir, uMoonDir);
     float rad = 0.009 * uMoonSize;
     float ang = acos(clamp(c, -1.0, 1.0));
-    if (ang > rad * 1.6) return vec3(0.0);
+    float halo = exp(-ang / (rad * 2.5)) * 0.06 + exp(-ang / (rad * 18.0)) * 0.025;
+    if (ang > rad * 1.05) return uMoonColor * halo;
     float disc = 1.0 - smoothstep(rad * 0.92, rad, ang);
     vec3 up = abs(uMoonDir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 tx = normalize(cross(up, uMoonDir));
@@ -78,7 +149,6 @@ const NIGHT_GLSL = /* glsl */ `
     vec2 q = vec2(dot(dir, tx), dot(dir, ty)) / rad;
     float limb = sqrt(max(0.0, 1.0 - dot(q, q)));
     float maria = 0.78 + 0.22 * smoothstep(0.2, 0.7, skyHash(floor(vec3(q * 3.0, 1.0))) * 0.6 + skyHash(floor(vec3(q * 7.0, 2.0))) * 0.4);
-    float halo = exp(-ang / (rad * 4.0)) * 0.12;
     return uMoonColor * (disc * mix(0.55, 1.0, limb) * maria * 3.0 + halo);
   }`;
 
@@ -108,34 +178,63 @@ function buildShaders(equirect: boolean) {
       ${equirect ? 'varying vec2 vUv;' : ''}
       uniform float uSkyIntensity;
       uniform float uTwilight;
-      uniform float uSunTrueY;
+      uniform float uNight;
+      uniform float uSunCos;
+      uniform float uSunsetGain;
+      uniform float uSunsetGlow;
+      uniform vec3 uSunsetTint;
+      uniform vec3 uSunFlat;
       #define toneMappingExposure uSkyExposure
       #include <tonemapping_pars_fragment>
       ${NIGHT_GLSL}`,
     ],
+    // Taille du disque solaire réglable.
+    [/const float sunAngularDiameterCos = [\d.]+;/, '#define sunAngularDiameterCos uSunCos'],
     [
       'vec3 direction = normalize( vWorldPosition - cameraPosition );',
       equirect
         ? `float lon = (vUv.x - 0.5) * 2.0 * pi;
       float lat = (vUv.y - 0.5) * pi;
       vec3 direction = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
-      float skyCloudA = 0.0;`
+      float skyCloudA = 0.0;
+      float skyCloudShade = 1.0;`
         : `vec3 direction = normalize( vWorldPosition - cameraPosition );
-      float skyCloudA = 0.0;`,
+      float skyCloudA = 0.0;
+      float skyCloudShade = 1.0;`,
     ],
-    ['float alpha = ( 1.0 - exp( depth * cloudDensity * -12.0 ) ) * horizonFade;', 'float alpha = ( 1.0 - exp( depth * cloudDensity * -12.0 ) ) * horizonFade;\n\t\t\t\tskyCloudA = alpha;'],
+    // Coucher : les nuages restent éclairés (l'exemple les éteint dès que le soleil est bas).
+    ['float dayFactor = smoothstep( -0.08, 0.3, vSunDirection.y );', 'float dayFactor = max( smoothstep( -0.08, 0.3, vSunDirection.y ), uSunsetGlow );'],
+    ['float alpha = ( 1.0 - exp( depth * cloudDensity * -12.0 ) ) * horizonFade;', 'float alpha = ( 1.0 - exp( depth * cloudDensity * -12.0 ) ) * horizonFade;\n\t\t\t\tskyCloudA = alpha;\n\t\t\t\tskyCloudShade = shade;'],
     [
       /#include <tonemapping_fragment>/,
-      `// Exposition et tone mapping ACES de l'exemple de three, toujours : le ciel (et la
+      `// Coucher plus éclatant, puis crépuscule qui s'éteint jusqu'à la nuit.
+      gl_FragColor.rgb *= uSunsetGain * uTwilight * mix(vec3(1.0), uSunsetTint, exp(-max(direction.y, 0.0) / 0.35));
+      // Exposition et tone mapping ACES de l'exemple de three, toujours : le ciel (et la
       // lumière qu'il donne) reste dans la plage d'une couleur unie (blanc = 1).
-      // Crépuscule (soleil sous l'horizon) : couleurs du coucher qui s'éteignent.
-      gl_FragColor.rgb = mix(vec3(0.0, 0.0003, 0.00075), gl_FragColor.rgb, uTwilight);
       gl_FragColor.rgb = ACESFilmicToneMapping(gl_FragColor.rgb);
-      // Nuit : étoiles et lune (cachées par les nuages et sous l'horizon).
-      float above = smoothstep(-0.01, 0.06, direction.y);
-      float night = 1.0 - smoothstep(-0.12, 0.05, uSunTrueY);
-      vec3 nightLight = starField(direction) * uStars * night + moonDisc(direction) * uMoonOn;
-      gl_FragColor.rgb += nightLight * above * (1.0 - skyCloudA) * mix(vec3(1.0), Fex, 0.6);
+      // Coucher : lueur orangée sur tout le bas du ciel, plus forte du côté du soleil, rose
+      // et violette en face ; elle s'éteint avec le crépuscule.
+      if (uSunsetGlow > 0.0) {
+        vec2 hz = normalize(direction.xz + 1e-5);
+        float side = max(dot(hz, uSunFlat.xz), 0.0);
+        float y = max(direction.y, 0.0);
+        vec3 warm = mix(vec3(0.30, 0.05, 0.10), vec3(0.85, 0.22, 0.03), side * side);
+        vec3 glowCol = warm * exp(-y / mix(0.10, 0.28, side)) + vec3(0.04, 0.01, 0.05) * (1.0 - y);
+        gl_FragColor.rgb += glowCol * (0.3 + 0.7 * side) * uSunsetGlow * uTwilight * (1.0 - 0.5 * skyCloudA);
+        // Nuages embrasés par en dessous.
+        gl_FragColor.rgb += vec3(0.9, 0.28, 0.05) * skyCloudA * skyCloudShade * (0.25 + 0.75 * side) * uSunsetGlow * uTwilight * 0.5;
+      }
+      // Nuit : dégradé, étoiles, voie lactée et lune (cachées par les nuages et sous l'horizon).
+      if (uNight > 0.0) {
+        float above = smoothstep(-0.01, 0.06, direction.y);
+        float moonSide = max(dot(direction, uMoonDir), 0.0) * uMoonOn;
+        vec3 base = nightRamp(clamp(direction.y, 0.0, 1.0));
+        // Nuages de nuit : leur couleur, plus claire du côté de la lune.
+        vec3 nightCloud = uNightCloud * mix(0.55, 1.0, skyCloudShade) * (1.0 + 1.5 * pow(moonSide, 8.0));
+        vec3 night = mix(base, nightCloud, skyCloudA);
+        vec3 lights = (starField(direction) + moonDisc(direction) * uMoonOn * (1.0 - 0.6 * skyCloudA)) * above * (1.0 - skyCloudA * 0.9);
+        gl_FragColor.rgb += (night + lights * mix(vec3(1.0), Fex, 0.6)) * uNight;
+      }
       gl_FragColor.rgb *= uSkyIntensity;`,
     ],
   ];
@@ -147,19 +246,33 @@ function buildShaders(equirect: boolean) {
   return { vertex, fragment };
 }
 
+/* Transmission de l'atmosphère vers le soleil (mêmes formules que Sky.js) : couleur de sa lumière. */
+const TOTAL_RAYLEIGH = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
+const MIE_CONST = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
+
 export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobile: boolean) {
   const uniforms = {
     ...(UniformsUtils.clone(SKY_SHADER.uniforms) as Record<'turbidity' | 'rayleigh' | 'mieCoefficient' | 'mieDirectionalG' | 'showSunDisc' | 'cloudCoverage' | 'cloudDensity' | 'cloudElevation' | 'time', { value: number }> & { sunPosition: { value: Vector3 } }),
     uSkyExposure: { value: DEFAULT_SKY_SHADER.exposure },
     uSkyIntensity: { value: 1 },
     uTwilight: { value: 1 },
-    uSunTrueY: { value: 1 },
+    uNight: { value: 0 },
+    uSunCos: { value: SUN_COS },
+    uSunsetGain: { value: 1 },
+    uSunsetGlow: { value: 0 },
+    uSunsetTint: { value: new Vector3(1, 1, 1) },
+    uSunFlat: { value: new Vector3(0, 0, 1) },
     uStars: { value: DEFAULT_SKY_SHADER.stars },
+    uMilky: { value: DEFAULT_SKY_SHADER.milkyWay },
     uStarRot: { value: new Matrix3() },
     uMoonDir: { value: new Vector3(0, -1, 0) },
     uMoonOn: { value: 0 },
     uMoonSize: { value: DEFAULT_SKY_SHADER.moonSize },
     uMoonColor: { value: new Color('#dfe6ff') },
+    uNightCloud: { value: new Color() },
+    uRampPos: { value: new Array<number>(MAX_RAMP_STOPS).fill(0) },
+    uRampCol: { value: Array.from({ length: MAX_RAMP_STOPS }, () => new Color()) },
+    uRampN: { value: 1 },
   };
   const disp = buildShaders(false);
   const material = new ShaderMaterial({
@@ -193,7 +306,27 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
   let baked = -1;
   let bakedTime = 0;
   let lastBake = -Infinity;
-  const sunDir = new Vector3();
+  const sunDir = new Vector3(0, 1, 0);
+
+  /** Uniforms qui dépendent de la hauteur du soleil (et de l'éclat du coucher). */
+  function applySun() {
+    const el = MathUtils.radToDeg(Math.asin(MathUtils.clamp(sunDir.y, -1, 1)));
+    // Crépuscule : le ciel du coucher reste entier jusqu'à −2°, puis s'éteint jusqu'à −12°.
+    uniforms.uTwilight.value = MathUtils.smoothstep(el, -12, -2);
+    // Coucher : plus le soleil est bas (sous 12°), plus le ciel et les nuages s'embrasent.
+    const low = 1 - MathUtils.smoothstep(el, 0, 12);
+    uniforms.uSunsetGain.value = 1 + 0.35 * cfg.sunset * low;
+    const strength = Math.min(1, cfg.sunset / 3);
+    uniforms.uSunsetGlow.value = strength * low;
+    // Teinte chaude du coucher (moins de bleu et de vert dans la diffusion).
+    const w = strength * low;
+    uniforms.uSunsetTint.value.set(1, 1 - 0.35 * w, 1 - 0.7 * w);
+    uniforms.uSunFlat.value.set(sunDir.x, 0, sunDir.z);
+    if (uniforms.uSunFlat.value.lengthSq() < 1e-8) uniforms.uSunFlat.value.set(0, 0, 1);
+    uniforms.uSunFlat.value.normalize();
+    uniforms.uNight.value = 1 - MathUtils.smoothstep(el, -8, 2);
+    uniforms.showSunDisc.value = cfg.showSunDisc && sunDir.y > -0.02 ? 1 : 0;
+  }
 
   function set(p: Partial<SkyShaderDef>) {
     Object.assign(cfg, p);
@@ -202,13 +335,23 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     u.rayleigh.value = cfg.rayleigh;
     u.mieCoefficient.value = cfg.mieCoefficient;
     u.mieDirectionalG.value = cfg.mieDirectionalG;
-    u.showSunDisc.value = cfg.showSunDisc ? 1 : 0;
     u.cloudCoverage.value = cfg.cloudCoverage;
     u.cloudDensity.value = cfg.cloudDensity;
     u.cloudElevation.value = cfg.cloudElevation;
     u.uSkyExposure.value = cfg.exposure;
     u.uStars.value = cfg.stars;
+    u.uMilky.value = cfg.milkyWay;
     u.uMoonSize.value = cfg.moonSize;
+    u.uSunCos.value = Math.cos(Math.acos(SUN_COS) * Math.max(cfg.sunSize, 0.01));
+    u.uNightCloud.value.set(cfg.nightCloud);
+    // Dégradé : étapes triées par position.
+    const stops = [...(cfg.nightRamp?.length ? cfg.nightRamp : DEFAULT_SKY_SHADER.nightRamp)].sort((a, b) => a[0] - b[0]).slice(0, MAX_RAMP_STOPS);
+    u.uRampN.value = stops.length;
+    stops.forEach(([pos, col], i) => {
+      u.uRampPos.value[i] = pos;
+      u.uRampCol.value[i].set(col);
+    });
+    applySun();
     version++;
   }
   set({});
@@ -224,8 +367,8 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
       if (dir.angleTo(sunDir) > 1e-4 || uniforms.uMoonOn.value !== (moon ? 1 : 0)) version++;
       sunDir.copy(dir);
       // Vecteur unitaire, comme l'exemple (setFromSphericalCoords( 1, … )). Sous l'horizon
-      // (au-delà de l'exemple, limité à 0°) : la diffusion garde le soleil à 1° au-dessus et
-      // s'éteint progressivement jusqu'à −14° (crépuscule), puis la nuit.
+      // (au-delà de l'exemple, limité à 0°) : la diffusion garde le soleil à 1° au-dessus,
+      // le crépuscule puis la nuit prennent le relais.
       const minY = Math.sin((1 * Math.PI) / 180);
       const p = uniforms.sunPosition.value.copy(dir);
       if (p.y < minY) {
@@ -233,13 +376,28 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
         const k = Math.sqrt(1 - minY * minY) / flat;
         p.set(p.x * k, minY, p.z * k);
       }
-      const t = Math.min(Math.max((dir.y - Math.sin((-14 * Math.PI) / 180)) / (minY - Math.sin((-14 * Math.PI) / 180)), 0), 1);
-      uniforms.uTwilight.value = t * t * (3 - 2 * t);
-      uniforms.uSunTrueY.value = dir.y;
-      uniforms.showSunDisc.value = cfg.showSunDisc && dir.y > -0.02 ? 1 : 0;
+      applySun();
       uniforms.uMoonDir.value.copy(dir).negate();
       uniforms.uMoonOn.value = moon ? 1 : 0;
       uniforms.uStarRot.value.copy(starRot);
+    },
+    /**
+     * Couleur de la lumière du soleil traversant l'atmosphère (comme le disque du shader) :
+     * blanche-jaune à midi, orangée au coucher ; normalisée (composante la plus forte = 1).
+     * Blanc si le réglage est désactivé.
+     */
+    sunTint(out: Color) {
+      if (!cfg.sunColor) return out.setRGB(1, 1, 1);
+      const y = Math.max(uniforms.sunPosition.value.y, 0);
+      const zen = Math.acos(y);
+      const inv = 1 / (Math.cos(zen) + 0.15 * Math.pow(93.885 - (zen * 180) / Math.PI, -1.253));
+      const fade = 1 - MathUtils.clamp(1 - Math.exp(y / 450000), 0, 1);
+      const rc = cfg.rayleigh - (1 - fade);
+      const mie = 0.434 * (0.2 * cfg.turbidity * 10e-18) * cfg.mieCoefficient;
+      const c = [0, 1, 2].map((i) => Math.exp(-(TOTAL_RAYLEIGH[i] * rc * 8.4e3 * inv + MIE_CONST[i] * mie * 1.25e3 * inv)));
+      const m = Math.max(c[0], c[1], c[2], 1e-6);
+      // Adouci : orangé (et non rouge sang) au coucher, comme la lumière perçue.
+      return out.setRGB(Math.pow(c[0] / m, 0.4), Math.pow(c[1] / m, 0.4), Math.pow(c[2] / m, 0.4));
     },
     setIntensity(i: number) {
       uniforms.uSkyIntensity.value = i;

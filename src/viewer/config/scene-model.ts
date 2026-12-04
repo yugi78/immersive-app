@@ -165,6 +165,21 @@ export interface SkyShaderDef {
   stars: number;
   /** Taille de la lune (1 : taille réelle environ). */
   moonSize: number;
+  /** Taille du disque du soleil (1 : celle de l'exemple). */
+  sunSize: number;
+  /** Éclat du coucher (et du lever) : ciel et nuages embrasés près de l'horizon (0 : comme l'exemple). */
+  sunset: number;
+  /** La lumière du soleil prend la couleur que lui donne l'atmosphère (orangée au coucher). */
+  sunColor: boolean;
+  /** Intensité de la voie lactée (0 : aucune). */
+  milkyWay: number;
+  /** Couleur des nuages la nuit. */
+  nightCloud: string;
+  /**
+   * Dégradé du ciel de nuit, de l'horizon (0) au zénith (1) : étapes [position, couleur],
+   * comme une « color ramp ».
+   */
+  nightRamp: [number, string][];
 }
 export const DEFAULT_SKY_SHADER: SkyShaderDef = {
   turbidity: 10,
@@ -178,6 +193,16 @@ export const DEFAULT_SKY_SHADER: SkyShaderDef = {
   cloudElevation: 0.5,
   stars: 1,
   moonSize: 1,
+  sunSize: 1,
+  sunset: 3,
+  sunColor: true,
+  milkyWay: 1,
+  nightCloud: '#2b3448',
+  nightRamp: [
+    [0, '#1a2238'],
+    [0.3, '#0a1022'],
+    [1, '#020409'],
+  ],
 };
 
 export interface EnvironmentDef {

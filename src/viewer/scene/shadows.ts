@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  Color,
   CylinderGeometry,
   BufferGeometry,
   DirectionalLight,
@@ -91,6 +92,8 @@ export function createShadows(opts: ShadowsOptions) {
   // Tous les calques : l'ombre ne dépend pas de la caméra qui déclenche son calcul.
   light.shadow.camera.layers.enableAll();
   let inScene = false;
+  /** Teinte de la lumière du soleil (ciel procédural), ou null. */
+  let sunTint: Color | null = null;
 
   /** Direction (unitaire) d'un astre à cet azimut / cette hauteur (degrés). */
   const dirOf = (azimuth: number, elevation: number, out = new Vector3()) => {
@@ -168,6 +171,8 @@ export function createShadows(opts: ShadowsOptions) {
     }
     const sky = celestial();
     light.color.set(sky.color);
+    // Ciel procédural : la lumière du soleil prend la couleur que lui donne l'atmosphère.
+    if (!sky.moon && sunTint) light.color.multiply(sunTint);
     // Intensité 1 : face au soleil, un matériau reçoit en plus l'équivalent de sa texture
     // (l'éclairage direct diffus vaut couleur × albedo / π).
     light.intensity = sky.intensity * Math.PI;
@@ -422,6 +427,17 @@ export function createShadows(opts: ShadowsOptions) {
     setSun(patch: SunDef) {
       Object.assign(sun, patch);
       syncSun();
+    },
+    /**
+     * Teinte multipliée à la couleur du soleil (pas de la lune) : la couleur que lui donne
+     * le ciel procédural ; null : aucune. Ne touche qu'à la couleur de la lumière.
+     */
+    setSunTint(tint: Color | null) {
+      if (!tint && !sunTint) return;
+      sunTint = tint ? (sunTint ?? new Color()).copy(tint) : null;
+      const sky = celestial();
+      light.color.set(sky.color);
+      if (!sky.moon && sunTint) light.color.multiply(sunTint);
     },
     /** Azimut / hauteur correspondant à la position actuelle de la poignée (gizmo). */
     sunFromHandle() {

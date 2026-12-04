@@ -264,9 +264,11 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     scene.environmentRotation.set(0, rad, 0);
     scene.backgroundRotation.set(0, rad, 0);
     sky.setRotation(rot);
-    proc.setIntensity(env.intensity);
+    // Ciel procédural : l'intensité ne règle que sa lumière sur la scène ; le ciel affiché
+    // (et la brume qui s'y fond) garde la luminosité du shader (exposure).
+    proc.setIntensity(1);
     proc.set({ ...DEFAULT_SKY_SHADER, ...env.sky });
-    sky.uniforms.uSkyIntensity.value = env.intensity;
+    sky.uniforms.uSkyIntensity.value = skyMode() ? 1 : env.intensity;
     uniforms.uEnvTint.value.set(env.tint);
     if (showBackground) scene.backgroundIntensity = env.intensity;
   }

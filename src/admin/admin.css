@@ -3166,3 +3166,58 @@ select.bo-input {
   opacity: 0.65;
   font-size: 11px;
 }
+
+/* ---- Dégradé à étapes (« color ramp ») ---- */
+.bo-ramp__bar {
+  position: relative;
+  height: 26px;
+  margin: 6px 8px 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  cursor: copy;
+}
+.bo-ramp__stop {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 14px;
+  margin-left: -7px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--bo-line-strong), 0 1px 3px rgb(0 0 0 / 0.25);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bo-ramp__stop.is-on {
+  box-shadow: 0 0 0 2px var(--bo-accent), 0 1px 3px rgb(0 0 0 / 0.25);
+}
+.bo-ramp__ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 2px 0;
+}
+.bo-ramp__edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.bo-ramp__pos {
+  flex: 1;
+  min-width: 0;
+}
+.bo-ramp__del {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bo-ramp__del:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
