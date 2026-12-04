@@ -8,7 +8,7 @@ import { withBase } from '../url';
 import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
-import { createMapUi, type MapUi } from './mapUi';
+import { createMapUi, type MapTimeControls, type MapUi } from './mapUi';
 import { BAR_SCREENS, barItems, buttonElementId, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
@@ -16,6 +16,8 @@ gsap.registerPlugin(ScrollTrigger, SplitText);
 
 export interface TourUiOptions {
   container: HTMLElement;
+  /** Heure de la scène réglable depuis la carte (option « carte » de Jour / nuit). */
+  time?: MapTimeControls;
   tour: Tour;
   camera: PerspectiveCamera;
   /** Caméra qui rend l'aperçu, si ce n'est pas celle de l'expérience (vue de contrôle du back-office). */
@@ -1936,6 +1938,7 @@ export function createTourUi(o: TourUiOptions) {
       showHand,
       hideHand,
       goToWork,
+      time: o.time,
       onToggle: (on) => {
         mapOpen = on;
         applyDesign();

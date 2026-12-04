@@ -40,10 +40,13 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   const uniforms = {
     uEnvTint: { value: new Color(env.tint) },
     uSpecular: { value: 0 },
+    /** 1 : « sans éclairage » (carte) : la texture telle quelle, comme un matériau sans ombrage. */
+    uNeutral: { value: 0 },
   };
   const pars = /* glsl */ `
     uniform vec3 uEnvTint;
-    uniform float uSpecular;`;
+    uniform float uSpecular;
+    uniform float uNeutral;`;
   // Reflets spéculaires éteints (uSpecular = 0) : pur diffus, la texture reste la base.
   const physical = /* glsl */ `
     #include <lights_physical_fragment>
@@ -62,6 +65,12 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     #include <emissivemap_fragment>
     totalEmissiveRadiance *= diffuseColor.rgb;`;
 
+  // Sans éclairage : la couleur de base (texture, réglages de couleur) remplace la lumière
+  // calculée, faces avant seulement (les faces arrière gardent la couleur de coupe).
+  const neutral = /* glsl */ `
+    if (gl_FrontFacing) outgoingLight = mix(outgoingLight, diffuseColor.rgb, uNeutral);
+    #include <opaque_fragment>`;
+
   const done = new WeakSet<Material>();
   /** Injecte teinte et spéculaire dans les matériaux éclairés de `root` (une fois chacun). */
   function apply(root: Object3D) {
@@ -79,7 +88,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
             .replace('#include <common>', `#include <common>\n${pars}`)
             .replace('#include <lights_physical_fragment>', physical)
             .replace('#include <lights_fragment_maps>', maps)
-            .replace('#include <emissivemap_fragment>', emissive);
+            .replace('#include <emissivemap_fragment>', emissive)
+            .replace('#include <opaque_fragment>', neutral);
         };
         m.customProgramCacheKey = () => `${prevKey()}|lighting`;
         m.needsUpdate = true;

@@ -3058,3 +3058,52 @@
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* Carte : heure de la journée (option Jour / nuit) et bouton « sans éclairage ». */
+.pv-map__time {
+  position: absolute;
+  left: 50%;
+  bottom: 38px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.72);
+  color: #fff;
+  transform: translateX(-50%);
+  backdrop-filter: blur(8px);
+}
+.pv-map__time[hidden] {
+  display: none;
+}
+.pv-map__time-label {
+  display: grid;
+  font-size: 11px;
+  line-height: 1.2;
+  opacity: 0.85;
+}
+.pv-map__time-out {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  opacity: 1;
+}
+.pv-map__time-range {
+  width: min(320px, 40vw);
+  accent-color: #ffd43b;
+}
+.pv-map__time-neutral[aria-pressed='true'] {
+  background: #fff;
+  color: #111;
+}
+@media (max-width: 719px) {
+  .pv-map__time {
+    bottom: 104px;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .pv-map__time-range {
+    width: 38vw;
+  }
+}

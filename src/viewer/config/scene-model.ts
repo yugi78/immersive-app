@@ -266,11 +266,68 @@ export const MAX_POINT_LIGHTS = { desktop: 8, mobile: 4 };
 /** Nombre maximal de volumes actifs (tableau d'uniforms du shader d'ombre). */
 export const MAX_CULL_VOLUMES = 16;
 
+/**
+ * Élément piloté par une timeline : 'environment', 'sun', 'pl:<id>' (lumière ponctuelle),
+ * 'mat:<clé>' (matériau). Chaque élément suit au plus une timeline.
+ */
+export type TimelineTarget = string;
+
+/** Valeurs d'un élément enregistrées dans un état (nombres ou couleurs #rrggbb). */
+export type TimelineValues = Record<string, number | string>;
+
+/** État nommé d'une timeline, à une heure de la journée, avec les valeurs de ses éléments. */
+export interface TimelineKey {
+  id: string;
+  name: string;
+  /** Heure (0–24, décimale : 18.5 = 18 h 30). */
+  hour: number;
+  /** Valeurs par élément piloté ; un élément absent d'un état est interpolé entre les autres. */
+  values: Record<TimelineTarget, TimelineValues>;
+}
+
+/**
+ * Timeline jour / nuit : des états nommés sur 24 h (cycle : après le dernier état vient le
+ * premier du lendemain). À une heure donnée, chaque élément piloté prend la valeur
+ * interpolée entre les deux états qui l'encadrent (couleurs en espace linéaire, soleil par
+ * orientation, nombres avec un adoucissement).
+ */
+export interface TimelineDef {
+  id: string;
+  name: string;
+  keys: TimelineKey[];
+  /** Éléments pilotés par cette timeline. */
+  targets: TimelineTarget[];
+}
+
+/**
+ * Heure de la scène dans l'expérience (réglages locaux) : heure au démarrage, heure de
+ * chaque mode, des œuvres et des zones du parcours ; changements d'heure en douceur.
+ */
+export interface TimeDef {
+  /** Heure au démarrage et de la vue extérieure (défaut : midi). */
+  startHour?: number;
+  /** Heure de la visite guidée hors œuvre réglée (absent : inchangée). */
+  tourHour?: number;
+  /** Heure du parcours animé hors zone réglée (absent : inchangée). */
+  motionHour?: number;
+  /** Heure de certaines œuvres (identifiant d'œuvre → heure). */
+  works?: Record<string, number>;
+  /** Heure de certaines zones du parcours animé (identifiant de zone → heure). */
+  zones?: Record<string, number>;
+  /** Durée d'un changement d'heure dans l'expérience (ms). */
+  transitionMs?: number;
+  /** Carte interactive : tirette de l'heure et bouton « sans éclairage » pour le visiteur. */
+  mapControls?: boolean;
+}
+export const DEFAULT_TIME = { startHour: 12, transitionMs: 4000, mapControls: false };
+
 export interface LightingDef {
   environment?: EnvironmentDef;
   sun?: SunDef;
   cullVolumes?: CullVolumeDef[];
   pointLights?: PointLightDef[];
+  timelines?: TimelineDef[];
+  time?: TimeDef;
 }
 export const DEFAULT_ENVIRONMENT: Required<Omit<EnvironmentDef, 'file'>> & { file: string } = {
   mode: 'color',

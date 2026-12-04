@@ -167,6 +167,74 @@ function pointLights(list: unknown) {
   return out.length ? out : undefined;
 }
 
+const TARGET = /^(environment|sun|pl:[\w-]{1,40}|mat:[\w-]{1,40})$/;
+const hourOf = (v: unknown, n: string) => range(v, n, 0, 24);
+
+/** Timelines jour / nuit : états nommés sur 24 h, valeurs (nombres, couleurs) par élément piloté. */
+function timelines(list: unknown) {
+  if (list === undefined) return undefined;
+  if (!Array.isArray(list) || list.length > 16) throw new Error('lighting.timelines : liste (16 au plus) attendue');
+  const ids = new Set<string>();
+  const out = list.map((tl: unknown, i: number) => {
+    const n = `lighting.timelines[${i}]`;
+    if (!isObj(tl)) throw new Error(`${n} : objet attendu`);
+    if (typeof tl.id !== 'string' || !ID.test(tl.id) || ids.has(tl.id)) throw new Error(`${n}.id : identifiant unique attendu`);
+    ids.add(tl.id);
+    const name = str(tl.name, `${n}.name`).slice(0, 60);
+    if (!Array.isArray(tl.targets) || tl.targets.some((t) => typeof t !== 'string' || !TARGET.test(t))) throw new Error(`${n}.targets : éléments pilotés invalides`);
+    if (!Array.isArray(tl.keys) || tl.keys.length > 48) throw new Error(`${n}.keys : liste (48 états au plus) attendue`);
+    const keyIds = new Set<string>();
+    const keys = tl.keys.map((k: unknown, j: number) => {
+      const m = `${n}.keys[${j}]`;
+      if (!isObj(k)) throw new Error(`${m} : objet attendu`);
+      if (typeof k.id !== 'string' || !ID.test(k.id) || keyIds.has(k.id)) throw new Error(`${m}.id : identifiant unique attendu`);
+      keyIds.add(k.id);
+      if (!isObj(k.values)) throw new Error(`${m}.values : objet attendu`);
+      const values: Record<string, Record<string, number | string>> = {};
+      for (const [target, vals] of Object.entries(k.values)) {
+        if (!TARGET.test(target) || !isObj(vals)) throw new Error(`${m}.values.${target} : élément invalide`);
+        values[target] = {};
+        for (const [prop, x] of Object.entries(vals)) {
+          if (!/^\w{1,30}$/.test(prop)) throw new Error(`${m}.values.${target} : propriété invalide`);
+          if (typeof x === 'number' && Number.isFinite(x)) values[target][prop] = x;
+          else if (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)) values[target][prop] = x.toLowerCase();
+          else throw new Error(`${m}.values.${target}.${prop} : nombre ou couleur attendu`);
+        }
+      }
+      return { id: k.id, name: str(k.name, `${m}.name`).slice(0, 60), hour: hourOf(k.hour, `${m}.hour`) ?? 0, values };
+    });
+    return { id: tl.id, name, keys, targets: [...new Set(tl.targets as string[])] };
+  });
+  return out.length ? out : undefined;
+}
+
+/** Heure de l'expérience : démarrage, modes, œuvres, zones, durée des changements. */
+function time(v: unknown) {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) throw new Error('lighting.time : objet attendu');
+  const n = 'lighting.time';
+  const hours = (x: unknown, k: string) => {
+    if (x === undefined) return undefined;
+    if (!isObj(x)) throw new Error(`${n}.${k} : objet attendu`);
+    const o: Record<string, number> = {};
+    for (const [id, h] of Object.entries(x)) {
+      if (!ID.test(id)) throw new Error(`${n}.${k} : identifiant invalide`);
+      o[id] = hourOf(h, `${n}.${k}.${id}`)!;
+    }
+    return Object.keys(o).length ? o : undefined;
+  };
+  const out = clean({
+    startHour: hourOf(v.startHour, `${n}.startHour`),
+    tourHour: hourOf(v.tourHour, `${n}.tourHour`),
+    motionHour: hourOf(v.motionHour, `${n}.motionHour`),
+    works: hours(v.works, 'works'),
+    zones: hours(v.zones, 'zones'),
+    transitionMs: range(v.transitionMs, `${n}.transitionMs`, 0, 60000),
+    mapControls: bool(v.mapControls, `${n}.mapControls`),
+  });
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Ombres d'un objet (absent : valeurs par défaut selon le matériau). */
 function objectShadow(v: unknown, n: string) {
   if (v === undefined || v === null) return undefined;
@@ -198,7 +266,7 @@ function environment(e: unknown) {
 function lighting(v: unknown) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v)) throw new Error('lighting : objet attendu');
-  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes), pointLights: pointLights(v.pointLights) });
+  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes), pointLights: pointLights(v.pointLights), timelines: timelines(v.timelines), time: time(v.time) });
   return Object.keys(out).length ? out : undefined;
 }
 

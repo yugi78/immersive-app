@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
+import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -12,6 +12,7 @@ import { createLighting } from './scene/lighting';
 import { createShadows } from './scene/shadows';
 import { createPointLights } from './scene/pointLights';
 import { createMaterialLook } from './scene/materialLook';
+import { createTimeOfDay, patchPointLight, type TimeOfDay } from './scene/timeOfDay';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
 import { isMobile } from './scene/renderer';
@@ -164,6 +165,29 @@ export interface Viewer {
     pointLightObject(id: string): Object3D | null;
     /** Coût de l'ombre : volumes actifs, mémoire, recalculs. */
     stats(): { activeVolumes: number; max: number; mapMB: number; mapSize: number; updates: number; type: string };
+  };
+  /** Heure de la scène et timelines jour / nuit (back-office : réglages à chaud). */
+  time: {
+    readonly hour: number;
+    /** Change l'heure : immédiatement ou en douceur (ms). */
+    setHour(h: number, ms?: number): void;
+    /** L'heure suit l'expérience (mode, œuvre, zone) ; faux : heure manuelle (curseur). */
+    readonly auto: boolean;
+    setAuto(on: boolean): void;
+    /** « Sans éclairage » : textures telles quelles (bouton de la carte). */
+    readonly neutral: boolean;
+    setNeutral(on: boolean): void;
+    readonly timelines: readonly TimelineDef[];
+    setTimelines(list: TimelineDef[]): void;
+    readonly config: typeof DEFAULT_TIME & TimeDef;
+    setConfig(def: TimeDef): void;
+    /** Valeurs actuelles d'un élément (environment, sun, pl:<id>, mat:<clé>), à enregistrer dans un état. */
+    capture(target: TimelineTarget): TimelineValues | null;
+    /** Timeline qui pilote un élément, ou null. */
+    driverOf(target: TimelineTarget): string | null;
+    /** Réapplique les timelines (après un changement de réglage). */
+    invalidate(): void;
+    onChange(l: (hour: number) => void): () => void;
   };
   /** Aspect des matériaux (exposition, auto-illumination), à chaud. */
   materials: { setLook(key: string, look: Pick<MaterialDef, 'exposure' | 'emissive' | 'emissiveIntensity'>): void };
@@ -381,6 +405,37 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const pointLights = createPointLights(scene, model.lighting?.pointLights, isMobile());
   const materialLook = createMaterialLook();
   for (const a of assets) materialLook.register(objOf(a).material, a.root, matOf(objOf(a)));
+  // Heure de la scène : timelines jour / nuit (environnement, soleil, lumières, matériaux).
+  let timeCfg: TimeDef = { ...model.lighting?.time };
+  const timeOf = () => ({ ...DEFAULT_TIME, ...timeCfg });
+  const timeOfDay: TimeOfDay = createTimeOfDay(
+    {
+      read(target: TimelineTarget): TimelineValues | null {
+        if (target === 'environment') return { ...lighting.settings } as unknown as TimelineValues;
+        if (target === 'sun') return { ...shadows.sun } as unknown as TimelineValues;
+        if (target.startsWith('pl:')) {
+          const l = pointLights.list.find((x) => x.id === target.slice(3));
+          return l ? ({ ...DEFAULT_POINT_LIGHT, ...l } as unknown as TimelineValues) : null;
+        }
+        if (target.startsWith('mat:')) return materialLook.get(target.slice(4)) as TimelineValues | null;
+        return null;
+      },
+      write(target: TimelineTarget, v: TimelineValues) {
+        if (target === 'environment') lighting.set(v as EnvironmentDef);
+        else if (target === 'sun') shadows.setSun(v as SunDef);
+        else if (target.startsWith('pl:')) pointLights.set(patchPointLight(pointLights.list, target.slice(3), v));
+        else if (target.startsWith('mat:')) {
+          const key = target.slice(4);
+          const cur = materialLook.get(key);
+          if (cur) materialLook.set(key, { ...cur, ...v });
+        }
+      },
+    },
+    { timelines: model.lighting?.timelines, hour: timeOf().startHour },
+  );
+  /** Heure voulue par l'expérience (mode, œuvre, zone) ; null : pas encore fixée. */
+  let wantedHour: number | null = null;
+  let autoHour = true;
 
   const setLeakBackground = (on: boolean) => {
     lighting.setFallbackBackground(on ? LEAK_BACKGROUND : background);
@@ -555,6 +610,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   function onReady() {
     tourUi = createTourUi({
       container,
+      time: {
+        enabled: () => timeOf().mapControls,
+        hour: () => timeOfDay.hour,
+        setHour: (h) => timeOfDay.setHour(h),
+        neutral: () => lighting.uniforms.uNeutral.value === 1,
+        setNeutral: (on) => (lighting.uniforms.uNeutral.value = on ? 1 : 0),
+      },
       tour: uiTour,
       camera,
       works: () => tourCfg.works,
@@ -690,6 +752,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       tourUi?.update(delta);
       cutaway.update(camera.position, orbit.controls.target, null);
       scan?.update(mapView.camera, null, undefined, mapView.clip);
+      // Heure réglée depuis la carte (tirette) : lumières et ombre suivent.
+      timeOfDay.update(delta);
+      shadows.beforeRender();
       mapView.render();
       return;
     }
@@ -833,6 +898,19 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     viewCam.updateMatrixWorld();
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
+    // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
+    if (autoHour) {
+      const t = timeOf();
+      const work = tour.active ? tour.status().work : null;
+      const want = tour.active
+        ? ((work ? t.works?.[work.id] : undefined) ?? t.tourHour ?? null)
+        : scenario.inMotion
+          ? ((scenario.zone ? t.zones?.[scenario.zone] : undefined) ?? t.motionHour ?? null)
+          : t.startHour;
+      if (want !== null && want !== wantedHour) timeOfDay.setHour(want, wantedHour === null ? 0 : t.transitionMs);
+      if (want !== null) wantedHour = want;
+    }
+    timeOfDay.update(delta);
     // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé.
     shadows.beforeRender();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
@@ -850,7 +928,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
@@ -1094,6 +1172,45 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setPointLights: (list) => pointLights.set(list),
       pointLightObject: (id) => pointLights.object(id),
       stats: () => shadows.stats(),
+    },
+    time: {
+      get hour() {
+        return timeOfDay.hour;
+      },
+      setHour(h, ms = 0) {
+        timeOfDay.setHour(h, ms);
+      },
+      get auto() {
+        return autoHour;
+      },
+      setAuto(on) {
+        autoHour = on;
+        // Reprise : l'heure voulue par l'expérience est réappliquée en douceur.
+        if (on) wantedHour = -1;
+      },
+      get neutral() {
+        return lighting.uniforms.uNeutral.value === 1;
+      },
+      setNeutral(on) {
+        lighting.uniforms.uNeutral.value = on ? 1 : 0;
+      },
+      get timelines() {
+        return timeOfDay.timelines;
+      },
+      setTimelines(list) {
+        timeOfDay.setTimelines(list);
+      },
+      get config() {
+        return timeOf();
+      },
+      setConfig(def) {
+        timeCfg = { ...def };
+        if (autoHour) wantedHour = -1;
+      },
+      capture: (target) => timeOfDay.capture(target),
+      driverOf: (target) => timeOfDay.driverOf(target)?.id ?? null,
+      invalidate: () => timeOfDay.invalidate(),
+      onChange: (l) => timeOfDay.onChange(l),
     },
     materials: { setLook: (key, look) => materialLook.set(key, look) },
     editor: editorTools,

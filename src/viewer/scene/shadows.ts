@@ -361,16 +361,23 @@ export function createShadows(opts: ShadowsOptions) {
   // ---- Mise à jour de la carte d'ombre -------------------------------------------------
   let dirty = true;
   let updates = 0;
+  // Cadence maximale des recalculs (heure qui défile, gizmo) : le dernier état est
+  // toujours calculé, avec au plus ce retard.
+  const minInterval = mobile ? 200 : 66;
+  let lastUpdate = -Infinity;
   function invalidate() {
     dirty = true;
   }
   /** Avant le rendu principal : un seul recalcul de la carte d'ombre si quelque chose a changé. */
   function beforeRender() {
     if (!dirty) return;
+    const now = performance.now();
+    if (renderer.shadowMap.enabled && now - lastUpdate < minInterval) return;
     dirty = false;
     syncVolumes();
     if (renderer.shadowMap.enabled) {
       renderer.shadowMap.needsUpdate = true;
+      lastUpdate = now;
       updates++;
     }
   }

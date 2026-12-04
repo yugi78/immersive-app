@@ -6,7 +6,17 @@ import type { Tour } from '../tour/tour';
 import { withBase } from '../url';
 import { ICONS } from './icons';
 
+/** Heure de la scène réglable par le visiteur dans la carte (tirette, bouton « sans éclairage »). */
+export interface MapTimeControls {
+  enabled(): boolean;
+  hour(): number;
+  setHour(h: number): void;
+  neutral(): boolean;
+  setNeutral(on: boolean): void;
+}
+
 export interface MapUiOptions {
+  time?: MapTimeControls;
   root: HTMLElement;
   map: MapViewer;
   tour: Tour;
@@ -58,7 +68,12 @@ export function createMapUi(o: MapUiOptions) {
     <div class="pv-map__views" role="tablist" aria-label="Vues">
     </div>
     <button type="button" class="pv-pill pv-pill--dark pv-map__back" data-map="back"><i>${ICONS.play}</i><span class="pv-map__back-text"></span></button>
-    <button type="button" class="pv-round pv-round--dark pv-home pv-map__home" data-map="home" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>`;
+    <button type="button" class="pv-round pv-round--dark pv-home pv-map__home" data-map="home" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
+    <div class="pv-map__time" hidden>
+      <label class="pv-map__time-label"><span>Heure</span><output class="pv-map__time-out"></output></label>
+      <input class="pv-map__time-range" type="range" min="0" max="24" step="0.25" aria-label="Heure de la journée">
+      <button type="button" class="pv-pill pv-pill--dark pv-map__time-neutral" data-map="neutral" aria-pressed="false"><span>Sans éclairage</span></button>
+    </div>`;
   o.root.appendChild(el);
 
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!;
@@ -92,7 +107,30 @@ export function createMapUi(o: MapUiOptions) {
   }
   gsap.set([el, e.card], { autoAlpha: 0 });
   /** Éléments de l'écran qui apparaissent après le glissement du fond. */
-  const chrome = () => [e.head, e.dots, e.views, e.back, e.home];
+  // Heure (option) : tirette et bouton « sans éclairage ».
+  const time = {
+    box: $('.pv-map__time'),
+    range: $<HTMLInputElement>('.pv-map__time-range'),
+    out: $('.pv-map__time-out'),
+    neutral: $('.pv-map__time-neutral'),
+  };
+  const fmtHour = (h: number) => {
+    const m = Math.round(h * 60) % 1440;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  };
+  function syncTime() {
+    const t = o.time;
+    time.box.hidden = !t?.enabled();
+    if (!t || time.box.hidden) return;
+    time.range.value = String(t.hour());
+    time.out.textContent = fmtHour(t.hour());
+    time.neutral.setAttribute('aria-pressed', String(t.neutral()));
+  }
+  time.range.addEventListener('input', () => {
+    o.time?.setHour(Number(time.range.value));
+    time.out.textContent = fmtHour(Number(time.range.value));
+  });
+  const chrome = () => [e.head, e.dots, e.views, e.back, e.home, time.box];
 
   let open = false;
   /** Visite mise en pause par l'ouverture de la carte (reprise à la fermeture). */
@@ -272,6 +310,9 @@ export function createMapUi(o: MapUiOptions) {
       const stop = tour.active;
       close(false);
       if (stop) tour.stop();
+    } else if (act === 'neutral' && o.time) {
+      o.time.setNeutral(!o.time.neutral());
+      syncTime();
     } else if (act === 'card-close') closeCard();
     else if (act === 'go' && card >= 0) {
       const i = card;
@@ -299,6 +340,7 @@ export function createMapUi(o: MapUiOptions) {
       }
     }
     e.backText.innerHTML = tour.active ? 'Retour à<br>la visite' : 'Lancer<br>la visite';
+    syncTime();
     e.bg.style.background = o.ui().map.background;
     o.onToggle(true);
     tl?.kill();

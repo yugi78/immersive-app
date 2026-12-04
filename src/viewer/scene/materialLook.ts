@@ -13,6 +13,7 @@ type Colored = (MeshBasicMaterial | MeshStandardMaterial) & { userData: { baseCo
 
 export function createMaterialLook() {
   const byKey = new Map<string, Set<Colored>>();
+  const looks = new Map<string, Look>();
 
   /** Rattache les matériaux de `root` à la clé de matériau `key`. */
   function register(key: string, root: Object3D, look: Look) {
@@ -31,6 +32,7 @@ export function createMaterialLook() {
   }
 
   function apply(key: string, look: Look) {
+    looks.set(key, { ...look });
     const exposure = look.exposure ?? 1;
     for (const m of byKey.get(key) ?? []) {
       m.color.copy(m.userData.baseColor!).multiplyScalar(exposure);
@@ -41,6 +43,11 @@ export function createMaterialLook() {
     }
   }
 
-  return { register, set: apply };
+  return {
+    register,
+    set: apply,
+    /** Réglage actuel d'un matériau (null : matériau inconnu de la scène chargée). */
+    get: (key: string): Look | null => (byKey.has(key) ? { exposure: 1, emissive: '#000000', emissiveIntensity: 1, ...looks.get(key) } : null),
+  };
 }
 export type MaterialLook = ReturnType<typeof createMaterialLook>;
