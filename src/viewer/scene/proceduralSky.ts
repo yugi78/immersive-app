@@ -87,6 +87,7 @@ const TONE_GLSL = /* glsl */ `
 /** Nuit : dégradé, étoiles, voie lactée et lune, ajoutés après le tone mapping. */
 const NIGHT_GLSL = /* glsl */ `
   uniform float uStars;
+  uniform float uBake;
   uniform float uMilky;
   uniform mat3 uStarRot;
   uniform vec3 uMoonDir;
@@ -135,15 +136,17 @@ const NIGHT_GLSL = /* glsl */ `
     return r;
   }
   /** Étoiles : une au plus par cellule d'une grille sur la sphère (repère du ciel). */
-  vec3 starLayer(vec3 d, float scale, float density, float bright, float seed) {
+  vec3 starLayer(vec3 d, float px, float scale, float density, float bright, float seed) {
     vec3 p = d * scale;
     vec3 cell = floor(p);
     float h = skyHash(cell + seed);
     if (h > density) return vec3(0.0);
     vec3 star = cell + vec3(skyHash(cell + 11.7 + seed), skyHash(cell + 27.3 + seed), skyHash(cell + 41.9 + seed));
     float dist = length(p - star);
-    // Taille au moins d'un pixel (pas de scintillement en bougeant).
-    float r = max(0.07, length(fwidth(p)) * 0.9);
+    // Taille au moins d'un pixel (pas de scintillement en bougeant) : px, mesuré avant tout
+    // branchement (fwidth après un « return » propre à certains pixels n'est pas défini :
+    // Intel et Apple y donnent n'importe quoi, des étoiles énormes).
+    float r = max(0.07, px * scale * 0.9);
     float a = 1.0 - smoothstep(0.0, r, dist);
     float mag = pow(skyHash(cell + 5.1 + seed), 6.0) * 3.0 + 0.15;
     vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), skyHash(cell + 3.3 + seed));
@@ -151,6 +154,8 @@ const NIGHT_GLSL = /* glsl */ `
   }
   /** Ciel étoilé et voie lactée (bande lumineuse, nuages d'étoiles, bande sombre au centre). */
   vec3 starField(vec3 dir) {
+    // Taille angulaire d'un pixel : calculée ici, avant tout branchement.
+    float px = length(fwidth(dir));
     vec3 d = uStarRot * dir;
     // Plan de la galaxie (incliné) et son centre, plus brillant et plus chaud.
     vec3 n = normalize(vec3(0.35, 0.62, 0.70));
@@ -168,9 +173,12 @@ const NIGHT_GLSL = /* glsl */ `
       float glow = band * (0.35 + 0.9 * cloud * cloud) * (0.6 + 0.6 * fine) * (1.0 - 0.75 * rift) * (0.55 + 0.9 * pow(toward, 3.0));
       milky = glow * mix(vec3(0.55, 0.62, 0.85), vec3(1.0, 0.85, 0.65), pow(toward, 4.0)) * 0.16 * uMilky;
     }
-    vec3 s = starLayer(d, 140.0, 0.22, 1.0, 0.0);
+    // Image d'éclairage (cuisson) : sans étoiles, plus petites qu'un de ses texels (elles
+    // n'y feraient que du bruit) et qui n'éclairent pas la scène.
+    if (uBake > 0.5) return milky;
+    vec3 s = starLayer(d, px, 140.0, 0.22, 1.0, 0.0);
     // Poussière d'étoiles fines, bien plus dense dans la voie lactée.
-    s += starLayer(d, 420.0, 0.06 + 0.5 * band * uMilky * cloud, 0.35, 17.0);
+    s += starLayer(d, px, 420.0, 0.06 + 0.5 * band * uMilky * cloud, 0.35, 17.0);
     return s * uStars + milky;
   }
   /** Lune : disque éclairé, bord assombri, quelques mers, halo qui s'éteint en douceur. */
@@ -318,6 +326,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     uSunsetTint: { value: new Vector3(1, 1, 1) },
     uSunFlat: { value: new Vector3(0, 0, 1) },
     uPostTone: { value: 0 },
+    uBake: { value: 0 },
     uPostExposure: { value: 1 },
     uStars: { value: DEFAULT_SKY_SHADER.stars },
     uMilky: { value: DEFAULT_SKY_SHADER.milkyWay },
@@ -353,7 +362,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
   // Cuisson équirectangulaire (lumière, brume) : mêmes uniforms, intensité 1 (appliquée ensuite).
   // Sans disque solaire : le soleil éclaire déjà la scène (lumière directionnelle), et sa
   // radiance brute (Rendu avec tone mapping) éblouirait toute la lumière d'environnement.
-  const bakeUniforms = { ...uniforms, uSkyIntensity: { value: 1 }, showSunDisc: { value: 0 } };
+  const bakeUniforms = { ...uniforms, uSkyIntensity: { value: 1 }, showSunDisc: { value: 0 }, uBake: { value: 1 } };
   const eq = buildShaders(true);
   const bakeMat = new ShaderMaterial({ uniforms: bakeUniforms, vertexShader: eq.vertex, fragmentShader: eq.fragment, depthTest: false, depthWrite: false, toneMapped: false });
   const bakeQuad = new FullScreenQuad(bakeMat);
