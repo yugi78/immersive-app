@@ -18,6 +18,7 @@ import { designField } from './designFields';
 import type { DesignConfig } from '../viewer/config/design';
 import { AdminLayout, type SaveState } from './AdminLayout';
 import { isFull, publishContent } from './backend';
+import { TimelinePanel } from './TimelinePanel';
 import { activeProject, setActiveProject } from './project';
 import './admin.css';
 
@@ -505,6 +506,11 @@ const config: Config<{}, Record<string, unknown>> = {
           <FieldGroup label="Point de focus (centre de l’orbite)">
             {fields.focusOffset}
           </FieldGroup>
+          {isFull && (
+            <FieldGroup label="Jour / nuit (en local)">
+              <TimelinePanel />
+            </FieldGroup>
+          )}
         </FieldTab>
         <FieldTab label={INTERFACE_TAB}>
           <InterfaceTab fields={fields} />

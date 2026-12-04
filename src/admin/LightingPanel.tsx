@@ -6,6 +6,7 @@ import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
+import { TimelineDrive } from './timelineDrive';
 import { Slider } from './fields';
 
 /**
@@ -131,6 +132,7 @@ function EnvironmentEditor({ env, onChange }: { env: Env; onChange: (patch: Envi
           Neutre (comme sans ombrage)
         </Button>
       </div>
+      <TimelineDrive target="environment" label="Intensité, teinte et rotation" />
     </div>
   );
 }
@@ -226,6 +228,7 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
           Ombre {stats.type} · {stats.mapSize} px · {stats.mapMB} Mo de mémoire vidéo · recalculée {stats.updates} fois
         </p>
       )}
+      <TimelineDrive target="sun" label="Position, couleurs, intensités et crépuscule" />
       <div className="bo-row">
         <Button variant="ghost" icon={<Icon.undo size={15} />} onClick={() => onChange({ ...DEFAULT_SUN, enabled: sun.enabled })}>
           Réglages par défaut
@@ -403,6 +406,7 @@ function PointLightEditor({
       <span className="bo-field__hint">Au-delà, plus aucune lumière (0 : sans limite, déconseillé). Sphère en filaire dans l’aperçu.</span>
       <Slider label="Atténuation" min={0} max={2} step={0.05} unit={null} value={d.decay} onChange={(decay) => onChange({ decay })} />
       <span className="bo-field__hint">2 : physique (décroît avec le carré de la distance) ; 0 : constante jusqu’à la portée.</span>
+      <TimelineDrive target={`pl:${light.id}`} label="Couleur, intensité et portée" />
       <div className="bo-row">
         <Button icon={<Icon.copy size={15} />} onClick={onDuplicate}>
           Dupliquer

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IDENTITY, isTiled, NEUTRAL_COLOR, normalizeScene, type LightingDef, type MaterialDef, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { IDENTITY, isTiled, NEUTRAL_COLOR, type MaterialDef, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
-import { activeProject } from './project';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
@@ -12,6 +11,8 @@ import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
+import { saveStructure, setStructure, useStructure } from './structureStore';
+import { TimelineDrive } from './timelineDrive';
 
 /**
  * Onglet « Objets 3D » (administration complète, en local) : outliner des objets de
@@ -26,10 +27,6 @@ import { ColorField, LightingSection } from './LightingPanel';
 type Materials = Record<string, MaterialDef>;
 const usePuck = createUsePuck();
 
-const initial = () => {
-  const m = normalizeScene(activeProject().cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting) as LightingDef | undefined };
-};
 
 function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -164,14 +161,12 @@ function ShadowSection({ object, onChange }: { object: SceneObject; onChange: (s
 
 export function StructurePanel() {
   const viewer = useViewer();
-  const [state, setState] = useState(initial);
-  const saved = useRef(JSON.stringify(state));
+  const { state, dirty, status } = useStructure();
+  const setState = setStructure;
   const [sel, setSel] = useState<string | null>(null);
   const [mat, setMat] = useState<string | null>(null);
   const [gizmo, setGizmo] = useState<'translate' | 'rotate' | 'scale' | null>(null);
-  const [status, setStatus] = useState<{ kind: 'ok' | 'error' | 'busy'; text: string } | null>(null);
   const { objects, materials } = state;
-  const dirty = JSON.stringify(state) !== saved.current;
   const selected = objects.find((o) => o.id === sel) ?? null;
 
   const setObjects = (fn: (list: SceneObject[]) => SceneObject[]) => setState((s) => ({ ...s, objects: fn(s.objects) }));
@@ -252,24 +247,9 @@ export function StructurePanel() {
     setMat(key);
   };
 
-  // ---- Enregistrement -------------------------------------------------------------------
-  async function save() {
-    setStatus({ kind: 'busy', text: 'Enregistrement…' });
-    try {
-      const res = await fetch(`/__admin/scene-structure?project=${encodeURIComponent(activeProject().slug)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(state),
-      });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      saved.current = JSON.stringify(state);
-      // scene.json a changé : le serveur de dev recharge la page avec la nouvelle structure.
-      setStatus({ kind: 'ok', text: 'Structure enregistrée · rechargement de l’aperçu…' });
-    } catch (err) {
-      setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
-    }
-  }
+  // ---- Enregistrement (store partagé avec l'onglet Expérience : timelines, heures) ------
+  const save = saveStructure;
+
 
   const t: ObjectTransform = (selected && !isTiled(selected) && selected.transform) || IDENTITY;
   const m = mat ? materials[mat] : null;
@@ -518,6 +498,7 @@ export function StructurePanel() {
             ) : (
               <span className="bo-field__hint">Exposition visible tout de suite. Auto-illumination : matériaux éclairés seulement.</span>
             )}
+            <TimelineDrive target={`mat:${mat}`} label="Exposition et auto-illumination" />
             <label className="bo-field">
               <span className="bo-field__label">Réglage des couleurs (onglet Scène)</span>
               <select className="bo-input" value={m.grade ?? ''} onChange={(e) => patchMaterial(mat, { grade: (e.currentTarget.value || undefined) as MaterialDef['grade'] })}>

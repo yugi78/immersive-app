@@ -1,0 +1,127 @@
+import { useEffect, useState } from 'react';
+import type { TimelineDef, TimelineKey, TimelineTarget } from '../viewer/config/scene-model';
+import { formatHour } from '../viewer/scene/timeOfDay';
+import { useViewer } from './bridge';
+import { Icon } from './icons';
+import { setLighting, useStructure } from './structureStore';
+import { Button } from './tourFields';
+
+/** Heure de l'aperçu (curseur), suivie en direct. */
+export function useHour() {
+  const viewer = useViewer();
+  const [hour, setHour] = useState(viewer?.time.hour ?? 12);
+  useEffect(() => {
+    if (!viewer) return;
+    setHour(viewer.time.hour);
+    return viewer.time.onChange(setHour);
+  }, [viewer]);
+  return hour;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1 / 120;
+export const newKeyId = () => `etat-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Applique une nouvelle liste de timelines : structure (scene.json) et aperçu. */
+export function useSetTimelines() {
+  const viewer = useViewer();
+  return (fn: (list: TimelineDef[]) => TimelineDef[]) => {
+    let next: TimelineDef[] = [];
+    setLighting((l) => {
+      next = fn(structuredClone(l?.timelines ?? []));
+      return { ...l, timelines: next.length ? next : undefined };
+    });
+    viewer?.time.setTimelines(next);
+  };
+}
+
+/**
+ * Bloc « Timeline » d'un élément (inspecteurs de l'outliner) : timeline qui le pilote, et
+ * « Enregistrer l'état actuel » à l'heure du curseur (dans l'état à cette heure, sinon un
+ * nouvel état).
+ */
+export function TimelineDrive({ target, label }: { target: TimelineTarget; label: string }) {
+  const viewer = useViewer();
+  const { state } = useStructure();
+  const timelines = state.lighting?.timelines ?? [];
+  const setTimelines = useSetTimelines();
+  const hour = useHour();
+  const driver = timelines.find((t) => t.targets.includes(target)) ?? null;
+  const at = driver?.keys.find((k) => near(k.hour, hour)) ?? null;
+  const recorded = driver ? driver.keys.filter((k) => k.values[target]) : [];
+
+  const choose = (id: string) =>
+    setTimelines((list) =>
+      list.map((t) => ({ ...t, targets: t.id === id ? [...new Set([...t.targets, target])] : t.targets.filter((x) => x !== target) })),
+    );
+
+  const record = () => {
+    if (!driver || !viewer) return;
+    const values = viewer.time.capture(target);
+    if (!values) return;
+    setTimelines((list) =>
+      list.map((t) => {
+        if (t.id !== driver.id) return t;
+        const keys: TimelineKey[] = t.keys.some((k) => near(k.hour, hour))
+          ? t.keys.map((k) => (near(k.hour, hour) ? { ...k, values: { ...k.values, [target]: values } } : k))
+          : [...t.keys, { id: newKeyId(), name: formatHour(hour), hour: Math.round(hour * 100) / 100, values: { [target]: values } }].sort((a, b) => a.hour - b.hour);
+        return { ...t, keys };
+      }),
+    );
+  };
+  const forget = (keyId: string) =>
+    setTimelines((list) =>
+      list.map((t) =>
+        t.id !== driver?.id ? t : { ...t, keys: t.keys.map((k) => (k.id !== keyId ? k : { ...k, values: Object.fromEntries(Object.entries(k.values).filter(([x]) => x !== target)) })) },
+      ),
+    );
+
+  return (
+    <div className="bo-field bo-drive">
+      <span className="bo-field__label">Jour / nuit</span>
+      {!timelines.length ? (
+        <span className="bo-field__hint">Aucune timeline : créez-en une dans l’onglet Expérience (Jour / nuit).</span>
+      ) : (
+        <>
+          <label className="bo-field">
+            <span className="bo-field__hint">{label} piloté par la timeline</span>
+            <select className="bo-input" value={driver?.id ?? ''} onChange={(e) => choose(e.currentTarget.value)}>
+              <option value="">Aucune (réglage fixe)</option>
+              {timelines.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {driver && (
+            <>
+              <div className="bo-row">
+                <Button variant="primary" icon={<Icon.check size={15} />} disabled={!viewer} onClick={record}>
+                  Enregistrer l’état actuel · {at ? at.name : formatHour(hour)}
+                </Button>
+              </div>
+              <span className="bo-field__hint">
+                {at ? `Remplace les valeurs de l’état « ${at.name} ».` : `Crée un état à ${formatHour(hour)} (déplacez le curseur de l’heure sur un état pour le modifier).`} Les
+                réglages ci-dessus changent l’aperçu ; ils ne comptent pour la timeline qu’une fois enregistrés dans un état.
+              </span>
+              {recorded.length > 0 && (
+                <div className="bo-chips">
+                  {recorded.map((k) => (
+                    <span key={k.id} className={`bo-chip${near(k.hour, hour) ? ' is-on' : ''}`}>
+                      <button type="button" title="Aller à cet état" onClick={() => viewer && (viewer.time.setAuto(false), viewer.time.setHour(k.hour))}>
+                        {k.name} · {formatHour(k.hour)}
+                      </button>
+                      <button type="button" aria-label={`Retirer cet élément de l’état ${k.name}`} title="Retirer de cet état" onClick={() => forget(k.id)}>
+                        <Icon.close size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
