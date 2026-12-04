@@ -32,7 +32,8 @@ export function liveValues<T extends object>(viewer: ReturnType<typeof useViewer
   return { ...base, ...round } as T;
 }
 
-const near = (a: number, b: number) => Math.abs(a - b) < 1 / 120;
+/** Même état : à moins de 10 min (évite deux états collés, au passage brusque). */
+const near = (a: number, b: number) => Math.min(Math.abs(a - b), 24 - Math.abs(a - b)) < 1 / 6;
 export const newKeyId = () => `etat-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Applique une nouvelle liste de timelines : structure (scene.json) et aperçu. */
@@ -62,6 +63,7 @@ export function TimelineDrive({ target, label }: { target: TimelineTarget; label
   const driver = timelines.find((t) => t.targets.includes(target)) ?? null;
   const at = driver?.keys.find((k) => near(k.hour, hour)) ?? null;
   const recorded = driver ? driver.keys.filter((k) => k.values[target]) : [];
+  const sunPathOn = !!state.lighting?.time?.sunPath?.enabled;
 
   const choose = (id: string) =>
     setTimelines((list) =>
@@ -114,6 +116,13 @@ export function TimelineDrive({ target, label }: { target: TimelineTarget; label
                   Enregistrer l’état actuel · {at ? at.name : formatHour(hour)}
                 </Button>
               </div>
+              {target === 'sun' && (
+                <span className="bo-field__hint">
+                  {sunPathOn
+                    ? 'Course du soleil active : les états n’enregistrent que la couleur, l’intensité, le crépuscule et la lune ; la direction suit l’heure.'
+                    : 'Conseil : pour que le soleil fasse le tour du ciel, activez « Course du soleil sur 24 h » (Expérience → Jour / nuit). Entre deux états, le soleil prend le chemin le plus court et ne peut pas faire le tour.'}
+                </span>
+              )}
               <span className="bo-field__hint">
                 {at ? `Remplace les valeurs de l’état « ${at.name} ».` : `Crée un état à ${formatHour(hour)} (déplacez le curseur de l’heure sur un état pour le modifier).`} Les
                 réglages ci-dessus changent l’aperçu ; ils ne comptent pour la timeline qu’une fois enregistrés dans un état.

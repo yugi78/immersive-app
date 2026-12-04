@@ -185,7 +185,9 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
     capture(target: TimelineTarget): TimelineValues | null {
       const v = sinks.read(target);
       if (!v) return null;
-      const keep = DRIVEN[kindOf(target)] ?? [];
+      let keep = DRIVEN[kindOf(target)] ?? [];
+      // Course du soleil active : sa direction vient de l'heure, pas des états.
+      if (target === 'sun' && sunPath) keep = keep.filter((k) => k !== 'azimuth' && k !== 'elevation');
       return Object.fromEntries(Object.entries(v).filter(([k, x]) => keep.includes(k) && x !== undefined));
     },
     /** Réapplique les timelines à la prochaine image (après un changement de réglage). */

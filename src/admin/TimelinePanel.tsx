@@ -101,6 +101,17 @@ function TimelineCard({ tl, hour, names }: { tl: TimelineDef; hour: number; name
         <span className="bo-timeline__cursor" style={{ left: `${(hour / 24) * 100}%` }} />
       </div>
       <span className="bo-field__label">États ({keys.length})</span>
+      {keys.length > 1 &&
+        keys.map((k, i) => {
+          const next = keys[(i + 1) % keys.length];
+          const gap = (((next.hour - k.hour) % 24) + 24) % 24 || 24;
+          return gap < 0.25 ? (
+            <p key={`gap-${k.id}`} className="bo-warn">
+              « {k.name} » et « {next.name} » sont à {Math.round(gap * 60)} min d’écart : le passage de l’un à l’autre est presque instantané. Supprimez-en un ou
+              écartez-les.
+            </p>
+          ) : null;
+        })}
       {!keys.length && <span className="bo-field__hint">Aucun état. Ajoutez-en (ex. Aube 6 h, Midi 12 h, Crépuscule 19 h, Nuit 23 h), puis enregistrez-y les éléments depuis l’onglet Outils.</span>}
       {keys.map((k) => (
         <div key={k.id} className="bo-row" style={{ alignItems: 'center' }}>
