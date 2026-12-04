@@ -8,6 +8,9 @@ import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
 import { liveValues, TimelineDrive, useHour } from './timelineDrive';
 import { useStructure } from './structureStore';
+import { SunCycleFields } from './sunCycleFields';
+import { useSetTime } from './timelineDrive';
+import { fullCycle } from '../viewer/scene/sunCycle';
 import { Slider } from './fields';
 
 /**
@@ -158,7 +161,21 @@ type Gizmo = 'translate' | 'rotate' | 'scale' | null;
 function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean; onGizmo: () => void; onChange: (patch: SunDef) => void }) {
   const viewer = useViewer();
   const stats = viewer?.lighting.stats();
-  const sunPathOn = !!useStructure().state.lighting?.time?.sunPath?.enabled;
+  const { state } = useStructure();
+  const setTime = useSetTime();
+  const cycleOn = !!state.lighting?.time?.cycleOn;
+  /** Trajectoire jour / nuit ou position fixe (azimut et hauteur réglés à la main). */
+  const setCycleOn = (on: boolean) => {
+    const next = setTime((t) => ({ ...t, cycleOn: on || undefined }));
+    viewer?.time.setAuto(false);
+    if (on) viewer?.time.setCycle(fullCycle(next.cycle), 0);
+    else {
+      viewer?.time.setCycle(null);
+      // Position fixe : celle enregistrée.
+      const fixed = state.lighting?.sun;
+      viewer?.lighting.setSun({ azimuth: fixed?.azimuth ?? DEFAULT_SUN.azimuth, elevation: fixed?.elevation ?? DEFAULT_SUN.elevation });
+    }
+  };
   return (
     <div className="bo-inspector">
       <p className="bo-field__hint">
@@ -167,19 +184,30 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
         placez des volumes de cull d’ombre sur les fenêtres pour laisser entrer la lumière.
       </p>
       <Switch label="Allumé" hint="Éteint : rendu identique à sans soleil, aucun coût" checked={sun.enabled} onChange={(enabled) => onChange({ enabled })} />
-      {sunPathOn && <p className="bo-warn">Course du soleil sur 24 h active (Expérience → Jour / nuit) : l’azimut et la hauteur suivent l’heure.</p>}
-      <Slider label="Azimut" min={-180} max={180} step={0.5} unit="°" value={sun.azimuth} onChange={(azimuth) => onChange({ azimuth })} />
-      <Slider label="Hauteur" min={-90} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
+      {cycleOn ? (
+        <SunCycleFields onFixed={() => setCycleOn(false)} />
+      ) : (
+        <>
+          <div className="bo-row">
+            <Button variant="primary" icon={<Icon.sun size={15} />} onClick={() => setCycleOn(true)}>
+              Trajectoire jour / nuit
+            </Button>
+          </div>
+          <span className="bo-field__hint">Le soleil suit sa course sur 24 h selon l’heure, au lieu d’une position fixe.</span>
+          <Slider label="Azimut" min={-180} max={180} step={0.5} unit="°" value={sun.azimuth} onChange={(azimuth) => onChange({ azimuth })} />
+          <Slider label="Hauteur" min={-90} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
+          <div className="bo-row">
+            <Button on={gizmo} icon={<Icon.move size={15} />} disabled={!viewer?.editor || !sun.enabled} onClick={onGizmo}>
+              Orienter au gizmo
+            </Button>
+          </div>
+          <span className="bo-field__hint">Déplacez la sphère jaune : la lumière vient de sa direction, vers le centre du bâtiment.</span>
+        </>
+      )}
       <span className="bo-field__hint">
         {sun.elevation >= 0 ? 'Jour : le soleil éclaire.' : sun.moon ? 'Nuit : le soleil est couché, la lune éclaire.' : 'Nuit : aucune lumière directe (lune désactivée).'} En dessous
         de 0°, le soleil se couche.
       </span>
-      <div className="bo-row">
-        <Button on={gizmo} icon={<Icon.move size={15} />} disabled={!viewer?.editor || !sun.enabled} onClick={onGizmo}>
-          Orienter au gizmo
-        </Button>
-      </div>
-      <span className="bo-field__hint">Déplacez la sphère jaune : la lumière vient de sa direction, vers le centre du bâtiment.</span>
       <ColorField label="Couleur" value={sun.color} onChange={(color) => onChange({ color })} />
       <Slider label="Intensité" min={0} max={5} step={0.01} unit={null} value={sun.intensity} onChange={(intensity) => onChange({ intensity })} />
       <Slider label="Crépuscule" min={0} max={20} step={0.5} unit="°" value={sun.twilight} onChange={(twilight) => onChange({ twilight })} />
@@ -231,7 +259,7 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
           Ombre {stats.type} · {stats.mapSize} px · {stats.mapMB} Mo de mémoire vidéo · recalculée {stats.updates} fois
         </p>
       )}
-      <TimelineDrive target="sun" label="Position, couleurs, intensités et crépuscule" />
+      <TimelineDrive target="sun" label="Couleurs, intensités et crépuscule" />
       <div className="bo-row">
         <Button variant="ghost" icon={<Icon.undo size={15} />} onClick={() => onChange({ ...DEFAULT_SUN, enabled: sun.enabled })}>
           Réglages par défaut

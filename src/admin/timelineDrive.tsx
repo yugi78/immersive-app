@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TimelineDef, TimelineKey, TimelineTarget } from '../viewer/config/scene-model';
+import type { TimeDef, TimelineDef, TimelineKey, TimelineTarget } from '../viewer/config/scene-model';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
@@ -50,6 +50,23 @@ export function useSetTimelines() {
 }
 
 /**
+ * Modifie les réglages d'heure (lighting.time de scene.json) et l'aperçu. `fn` reçoit les
+ * réglages les plus récents (plusieurs appels par image au gizmo restent cohérents).
+ */
+export function useSetTime() {
+  const viewer = useViewer();
+  return (fn: (t: TimeDef) => TimeDef) => {
+    let next: TimeDef = {};
+    setLighting((l) => {
+      next = Object.fromEntries(Object.entries(fn({ ...l?.time })).filter(([, v]) => v !== undefined)) as TimeDef;
+      return { ...l, time: Object.keys(next).length ? next : undefined };
+    });
+    viewer?.time.setConfig(next);
+    return next;
+  };
+}
+
+/**
  * Bloc « Timeline » d'un élément (inspecteurs de l'outliner) : timeline qui le pilote, et
  * « Enregistrer l'état actuel » à l'heure du curseur (dans l'état à cette heure, sinon un
  * nouvel état).
@@ -63,7 +80,6 @@ export function TimelineDrive({ target, label }: { target: TimelineTarget; label
   const driver = timelines.find((t) => t.targets.includes(target)) ?? null;
   const at = driver?.keys.find((k) => near(k.hour, hour)) ?? null;
   const recorded = driver ? driver.keys.filter((k) => k.values[target]) : [];
-  const sunPathOn = !!state.lighting?.time?.sunPath?.enabled;
 
   const choose = (id: string) =>
     setTimelines((list) =>
@@ -117,11 +133,7 @@ export function TimelineDrive({ target, label }: { target: TimelineTarget; label
                 </Button>
               </div>
               {target === 'sun' && (
-                <span className="bo-field__hint">
-                  {sunPathOn
-                    ? 'Course du soleil active : les états n’enregistrent que la couleur, l’intensité, le crépuscule et la lune ; la direction suit l’heure.'
-                    : 'Conseil : pour que le soleil fasse le tour du ciel, activez « Course du soleil sur 24 h » (Expérience → Jour / nuit). Entre deux états, le soleil prend le chemin le plus court et ne peut pas faire le tour.'}
-                </span>
+                <span className="bo-field__hint">La direction du soleil n’est jamais enregistrée dans un état : elle vient de sa trajectoire jour / nuit (réglages ci-dessus).</span>
               )}
               <span className="bo-field__hint">
                 {at ? `Remplace les valeurs de l’état « ${at.name} ».` : `Crée un état à ${formatHour(hour)} (déplacez le curseur de l’heure sur un état pour le modifier).`} Les

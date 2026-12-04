@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { DEFAULT_SUN_PATH, DEFAULT_TIME, type SunPathDef, type TimeDef, type TimelineDef } from '../viewer/config/scene-model';
+import { DEFAULT_TIME, DEFAULT_TIME_FLOW, type TimeDef, type TimelineDef } from '../viewer/config/scene-model';
 import type { SceneConfig } from '../viewer/config/types';
-import { declination, formatHour } from '../viewer/scene/timeOfDay';
+import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
 import { Slider } from './fields';
 import { Icon } from './icons';
@@ -20,38 +20,8 @@ import { Button } from './tourFields';
 const TARGET_LABEL = (t: string, names: { pl: Record<string, string> }) =>
   t === 'environment' ? 'Environnement' : t === 'sun' ? 'Soleil / lune' : t.startsWith('pl:') ? `Lumière ${names.pl[t.slice(3)] ?? t.slice(3)}` : `Matériau ${t.slice(4)}`;
 
-const LATITUDES: [string, number][] = [
-  ['Paris', 48.85],
-  ['Équateur', 0],
-  ['Cercle polaire', 66.6],
-];
-const SEASONS: [string, number][] = [
-  ['Été (21 juin)', 172],
-  ['Équinoxe', 80],
-  ['Hiver (21 déc.)', 355],
-];
-const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-const dateOf = (day: number) => {
-  const d = new Date(Date.UTC(2025, 0, Math.round(day)));
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-};
-/** Résumé lisible : date, hauteur à midi, lever et coucher (heure solaire). */
-function describeSunPath(p: SunPathDef) {
-  const phi = (p.latitude * Math.PI) / 180;
-  const dec = declination(p.day);
-  const noon = Math.round(90 - Math.abs(p.latitude - (dec * 180) / Math.PI));
-  const c = -Math.tan(phi) * Math.tan(dec);
-  const day =
-    c <= -1
-      ? 'soleil de minuit : il ne se couche pas'
-      : c >= 1
-        ? 'nuit polaire : il ne se lève pas'
-        : (() => {
-            const h0 = (Math.acos(c) * 180) / Math.PI / 15;
-            return `lever ${formatHour(12 - h0)}, coucher ${formatHour(12 + h0)}`;
-          })();
-  return `${dateOf(p.day)} : soleil à ${noon}° au plus haut (midi), ${day}. Heure solaire ; déplacez le curseur de l’heure pour vérifier.`;
-}
+/** Durée lisible (minutes) : 0.5 → « 30 s », 12 → « 12 min ». */
+const formatDuration = (min: number) => (min < 1 ? `${Math.round(min * 60)} s` : `${Math.round(min * 10) / 10} min`.replace('.', ','));
 
 function HourSlider({ label, value, onChange }: { label: string; value: number; onChange: (h: number) => void }) {
   return (
@@ -195,11 +165,7 @@ export function TimelinePanel() {
     });
     viewer?.time.setConfig(next);
   };
-  const sunPath: SunPathDef = { ...DEFAULT_SUN_PATH, ...time.sunPath };
-  const setSunPath = (patch: Partial<SunPathDef>) => {
-    const next = { ...sunPath, ...patch };
-    setTime({ sunPath: next.enabled || time.sunPath ? next : undefined });
-  };
+  const flow = { ...DEFAULT_TIME_FLOW, ...time.flow };
   const setMap = (k: 'works' | 'zones', id: string, h: number | undefined) => {
     const cur = { ...time[k] };
     if (h === undefined) delete cur[id];
@@ -267,40 +233,15 @@ export function TimelinePanel() {
       </div>
 
       <div className="bo-field">
-        <label className="bo-switch">
-          <span className="bo-switch__text">
-            <span className="bo-field__label">Course du soleil sur 24 h</span>
-            <span className="bo-field__hint">
-              Le soleil fait le tour complet du ciel en 24 h, comme le vrai : lever à l’est, au plus haut à midi, coucher à l’ouest, puis sous l’horizon où la
-              lune prend le relais. Sa hauteur et la durée du jour dépendent de la latitude et de la date. Remplace l’azimut et la hauteur du soleil (y compris
-              ceux des timelines) ; sa couleur et son intensité restent réglables et pilotables.
-            </span>
-          </span>
-          <input type="checkbox" role="switch" checked={!!sunPath.enabled} onChange={(e) => setSunPath({ enabled: e.currentTarget.checked })} />
-          <span className="bo-switch__track" aria-hidden="true" />
-        </label>
-        {sunPath.enabled && (
-          <>
-            <Slider label="Nord de la scène" min={-180} max={180} step={1} unit="°" value={sunPath.north} onChange={(north) => setSunPath({ north })} />
-            <span className="bo-field__hint">Azimut du nord dans la scène (même repère que l’azimut du soleil). Pour vérifier : curseur de l’heure à midi, le soleil doit être plein sud (hémisphère nord).</span>
-            <Slider label="Latitude" min={-90} max={90} step={0.1} unit="°" value={sunPath.latitude} onChange={(latitude) => setSunPath({ latitude })} />
-            <div className="bo-row">
-              {LATITUDES.map(([label, lat]) => (
-                <Button key={label} on={Math.abs(sunPath.latitude - lat) < 0.05} onClick={() => setSunPath({ latitude: lat })}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-            <Slider label="Date" min={1} max={365} step={1} unit={null} value={sunPath.day} onChange={(day) => setSunPath({ day })} />
-            <div className="bo-row">
-              {SEASONS.map(([label, day]) => (
-                <Button key={label} on={sunPath.day === day} onClick={() => setSunPath({ day })}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-            <span className="bo-field__hint">{describeSunPath(sunPath)}</span>
-          </>
+        <span className="bo-field__label">Heure qui avance</span>
+        <span className="bo-field__hint">
+          En arrivant sur un moment (mode, œuvre, zone), l’heure et la trajectoire du soleil passent en douceur aux siennes, restent figées un instant, puis
+          l’heure défile. Trajectoire du soleil et heure de chaque moment : Outils → Soleil.
+        </span>
+        <Slider label="Vitesse" min={0} max={12} step={0.1} unit={null} value={flow.speed} onChange={(speed) => setTime({ flow: { ...flow, speed } })} />
+        <span className="bo-field__hint">{flow.speed > 0 ? `${flow.speed} h par minute : une journée en ${formatDuration(24 / flow.speed)}.` : 'Heure figée.'}</span>
+        {flow.speed > 0 && (
+          <Slider label="Figée à l’arrivée" min={0} max={30} step={0.5} unit="s" value={flow.holdMs / 1000} onChange={(sec) => setTime({ flow: { ...flow, holdMs: Math.round(sec * 1000) } })} />
         )}
       </div>
 
