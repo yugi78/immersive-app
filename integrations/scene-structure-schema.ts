@@ -111,7 +111,7 @@ function cullVolumes(list: unknown) {
     if (!isObj(v)) throw new Error(`${n} : objet attendu`);
     if (typeof v.id !== 'string' || !ID.test(v.id) || ids.has(v.id)) throw new Error(`${n}.id : identifiant unique attendu`);
     ids.add(v.id);
-    if (v.shape !== 'box' && v.shape !== 'sphere') throw new Error(`${n}.shape : box ou sphere`);
+    if (v.shape !== 'box' && v.shape !== 'sphere' && v.shape !== 'cylinder') throw new Error(`${n}.shape : box, sphere ou cylinder`);
     const text = (x: unknown, k: string) => {
       if (x === undefined || x === '') return undefined;
       if (typeof x !== 'string') throw new Error(`${n}.${k} : texte attendu`);
@@ -127,7 +127,7 @@ function cullVolumes(list: unknown) {
       id: v.id,
       name: text(v.name, 'name'),
       group: text(v.group, 'group'),
-      shape: v.shape as 'box' | 'sphere',
+      shape: v.shape as 'box' | 'sphere' | 'cylinder',
       position: vec3(v.position, `${n}.position`),
       rotation: vec3(v.rotation, `${n}.rotation`),
       scale: vec3(v.scale, `${n}.scale`),
@@ -233,6 +233,16 @@ function time(v: unknown) {
     zones: hours(v.zones, 'zones'),
     transitionMs: range(v.transitionMs, `${n}.transitionMs`, 0, 60000),
     mapControls: bool(v.mapControls, `${n}.mapControls`),
+    sunPath: (() => {
+      const p = v.sunPath;
+      if (p === undefined) return undefined;
+      if (!isObj(p)) throw new Error(`${n}.sunPath : objet attendu`);
+      return {
+        enabled: bool(p.enabled, `${n}.sunPath.enabled`) ?? false,
+        azimuth: range(p.azimuth, `${n}.sunPath.azimuth`, -360, 360) ?? 180,
+        elevation: range(p.elevation, `${n}.sunPath.elevation`, 1, 90) ?? 60,
+      };
+    })(),
   });
   return Object.keys(out).length ? out : undefined;
 }

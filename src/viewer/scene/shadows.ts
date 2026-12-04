@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  CylinderGeometry,
   BufferGeometry,
   DirectionalLight,
   EdgesGeometry,
@@ -213,7 +214,9 @@ export function createShadows(opts: ShadowsOptions) {
         if (i >= uCullCount) break;
         if (((uCullMask >> i) & 1) == 0) continue;
         vec3 q = (uCullInv[i] * vec4(vCullPos, 1.0)).xyz;
-        bool inside = uCullShape[i] > 0.5 ? dot(q, q) <= 0.25 : all(lessThanEqual(abs(q), vec3(0.5)));
+        // 0 boîte, 1 sphère, 2 cylindre (axe vertical local) ; formes unitaires (diamètre / côté 1).
+        bool inside = uCullShape[i] > 1.5 ? (dot(q.xz, q.xz) <= 0.25 && abs(q.y) <= 0.5)
+          : uCullShape[i] > 0.5 ? dot(q, q) <= 0.25 : all(lessThanEqual(abs(q), vec3(0.5)));
         if (inside) discard;
       }`;
 
@@ -237,6 +240,7 @@ export function createShadows(opts: ShadowsOptions) {
   scene.add(helpers);
   const boxEdges = new EdgesGeometry(new BoxGeometry(1, 1, 1));
   const sphereWire = new WireframeGeometry(new SphereGeometry(0.5, 16, 8));
+  const cylinderEdges = new EdgesGeometry(new CylinderGeometry(0.5, 0.5, 1, 24));
   const volumeMats = {
     on: new LineBasicMaterial({ color: VOLUME_COLOR, depthTest: false, transparent: true, opacity: 0.9 }),
     off: new LineBasicMaterial({ color: VOLUME_OFF, depthTest: false, transparent: true, opacity: 0.5 }),
@@ -252,7 +256,7 @@ export function createShadows(opts: ShadowsOptions) {
     if (!rec) {
       const obj = new Group();
       obj.name = `volume:${v.id}`;
-      const lines = new LineSegments(v.shape === 'sphere' ? sphereWire : boxEdges, volumeMats.on);
+      const lines = new LineSegments(v.shape === 'sphere' ? sphereWire : v.shape === 'cylinder' ? cylinderEdges : boxEdges, volumeMats.on);
       lines.renderOrder = 997;
       obj.add(lines);
       helpers.add(obj);
@@ -285,7 +289,7 @@ export function createShadows(opts: ShadowsOptions) {
       }
     active.forEach((v, i) => {
       cullUniforms.uCullInv.value[i].copy(volumeObjects.get(v.id)!.obj.matrixWorld).invert();
-      cullUniforms.uCullShape.value[i] = v.shape === 'sphere' ? 1 : 0;
+      cullUniforms.uCullShape.value[i] = v.shape === 'cylinder' ? 2 : v.shape === 'sphere' ? 1 : 0;
     });
     cullUniforms.uCullCount.value = active.length;
     for (const [id, e] of entries) {
@@ -453,6 +457,7 @@ export function createShadows(opts: ShadowsOptions) {
       for (const e of entries.values()) e.depth.dispose();
       boxEdges.dispose();
       sphereWire.dispose();
+      cylinderEdges.dispose();
       volumeMats.on.dispose();
       volumeMats.off.dispose();
       sunHandle.geometry.dispose();

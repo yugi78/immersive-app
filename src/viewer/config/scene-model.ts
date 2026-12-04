@@ -230,7 +230,7 @@ export interface CullVolumeDef {
   name?: string;
   /** Groupe dans l'outliner (texte libre). */
   group?: string;
-  shape: 'box' | 'sphere';
+  shape: 'box' | 'sphere' | 'cylinder';
   position: [number, number, number];
   /** Degrés, ordre XYZ. */
   rotation: [number, number, number];
@@ -303,7 +303,23 @@ export interface TimelineDef {
  * Heure de la scène dans l'expérience (réglages locaux) : heure au démarrage, heure de
  * chaque mode, des œuvres et des zones du parcours ; changements d'heure en douceur.
  */
+/**
+ * Course du soleil sur 24 h : lever à 6 h, au plus haut à midi (direction et hauteur
+ * réglées), coucher à 18 h, sous l'horizon la nuit (la lune prend le relais). Remplace
+ * l'azimut et la hauteur du soleil (timelines comprises) ; couleur et intensité restent
+ * réglables et pilotables.
+ */
+export interface SunPathDef {
+  enabled: boolean;
+  /** Azimut du soleil à midi (°). */
+  azimuth: number;
+  /** Hauteur du soleil à midi (°). */
+  elevation: number;
+}
+export const DEFAULT_SUN_PATH: SunPathDef = { enabled: false, azimuth: 180, elevation: 60 };
+
 export interface TimeDef {
+  sunPath?: SunPathDef;
   /** Heure au démarrage et de la vue extérieure (défaut : midi). */
   startHour?: number;
   /** Heure de la visite guidée hors œuvre réglée (absent : inchangée). */

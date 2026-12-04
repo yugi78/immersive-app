@@ -425,7 +425,9 @@ export function createEditorTools(ctx: EditorContext) {
     gizmoRotate = null;
     objectChange = onChange;
     gizmo.setMode(mode);
-    gizmo.setSpace(mode === 'scale' ? 'local' : 'world');
+    // Déplacement et échelle dans le repère de l'objet (après une rotation, les flèches
+    // suivent l'objet) ; rotation autour des axes du monde.
+    gizmo.setSpace(mode === 'rotate' ? 'world' : 'local');
     gizmo.showX = gizmo.showY = gizmo.showZ = true;
     gizmo.attach(o);
     highlight(o);
@@ -535,6 +537,74 @@ export function createEditorTools(ctx: EditorContext) {
   dom.addEventListener('pointermove', onHandleMove);
   dom.addEventListener('pointerup', onHandleUp);
 
+  // ---- Poignées d'un objet (volumes de cull) : une par face, dans le repère de l'objet ----
+  // Même geste que la boîte d'une œuvre : glisser une face, la face opposée reste en place.
+  // L'objet est une forme unitaire (côté / diamètre 1) dont l'échelle donne les dimensions.
+  const objHandles = new Group();
+  objHandles.name = 'object-handles';
+  objHandles.visible = false;
+  scene.add(objHandles);
+  const objHandleSprites = faces.map(({ axis }) => {
+    const s = new Sprite(badgeMaterial(AXIS_COLORS[axis], ''));
+    s.scale.setScalar(SIZE.handle);
+    s.renderOrder = 1001;
+    objHandles.add(s);
+    return s;
+  });
+  let objEdit: { o: Object3D; onChange: (t: ObjTransform) => void } | null = null;
+  const hp = new Vector3();
+  const hq = new Quaternion();
+  const hs = new Vector3();
+  const localAxis = (axis: number, q: Quaternion) => new Vector3().setComponent(axis, 1).applyQuaternion(q);
+  function placeObjHandles() {
+    objHandles.visible = !!objEdit && visibleInScene(objEdit.o);
+    if (!objEdit || !objHandles.visible) return;
+    objEdit.o.updateMatrixWorld();
+    objEdit.o.matrixWorld.decompose(hp, hq, hs);
+    faces.forEach(({ axis, side }, k) => objHandleSprites[k].position.copy(hp).addScaledVector(localAxis(axis, hq), (side * hs.getComponent(axis)) / 2));
+  }
+  let objDrag: { k: number; origin: Vector3; dir: Vector3; start: number; pos: Vector3; scale: Vector3 } | null = null;
+  const onObjHandleDown = (e: PointerEvent) => {
+    if (!objEdit || !objHandles.visible || e.button !== 0 || pickResolve) return;
+    raycaster.setFromCamera(ndcOf(e), viewCam);
+    const hit = raycaster.intersectObjects(objHandleSprites, false)[0];
+    if (!hit) return;
+    e.stopImmediatePropagation();
+    const k = objHandleSprites.indexOf(hit.object as Sprite);
+    const o = objEdit.o;
+    const dir = localAxis(faces[k].axis, o.getWorldQuaternion(hq));
+    const origin = objHandleSprites[k].position.clone();
+    objDrag = { k, origin, dir, start: axisParam(e, origin, dir), pos: o.position.clone(), scale: o.scale.clone() };
+    controls.enabled = false;
+    obsOrbit.enabled = false;
+    try {
+      dom.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointeur déjà relâché : le glisser s'arrêtera au prochain pointerup.
+    }
+  };
+  const onObjHandleMove = (e: PointerEvent) => {
+    if (!objDrag || !objEdit) return;
+    const { axis, side } = faces[objDrag.k];
+    const s0 = objDrag.scale.getComponent(axis);
+    const size = Math.max(s0 + side * (axisParam(e, objDrag.origin, objDrag.dir) - objDrag.start), 0.05);
+    const o = objEdit.o;
+    o.position.copy(objDrag.pos).addScaledVector(objDrag.dir, ((size - s0) * side) / 2);
+    o.scale.setComponent(axis, size);
+    o.updateMatrixWorld(true);
+    placeObjHandles();
+    if (selBox.visible) selBox.setFromObject(o);
+    objEdit.onChange(transformOf(o));
+  };
+  const onObjHandleUp = () => {
+    if (!objDrag) return;
+    objDrag = null;
+    restoreControls();
+  };
+  dom.addEventListener('pointerdown', onObjHandleDown, { capture: true });
+  dom.addEventListener('pointermove', onObjHandleMove);
+  dom.addEventListener('pointerup', onObjHandleUp);
+
   // ---- Vue de contrôle -----------------------------------------------------------
   // Une caméra à part (orbite ou vol libre) regarde l'expérience de l'extérieur :
   // l'expérience continue avec sa propre caméra (dessinée en filaire), ses commandes
@@ -606,7 +676,7 @@ export function createEditorTools(ctx: EditorContext) {
   let focusGoal: Vector3 | null = null;
   const onDblClick = (e: MouseEvent) => {
     if (mode !== 'orbit' || pickResolve) return;
-    const helpers = new Set<Object3D>([tourGroup, orbitGroup, scnGroup, handles, selBox, camGizmo, camTarget, gizmo.getHelper()]);
+    const helpers = new Set<Object3D>([tourGroup, orbitGroup, scnGroup, handles, objHandles, selBox, camGizmo, camTarget, gizmo.getHelper()]);
     const targets = scene.children.filter((o) => o.visible && !helpers.has(o));
     raycaster.setFromCamera(ndcOf(e as PointerEvent), viewCam);
     const hit = raycaster.intersectObjects(targets, true).find((h) => (h.object as Mesh).isMesh && visibleInScene(h.object));
@@ -714,6 +784,7 @@ export function createEditorTools(ctx: EditorContext) {
         drawCamera();
       }
       if (gizmoKey && mode === 'experience') controls.autoRotate = false;
+      placeObjHandles();
       gizmo.getHelper().visible = !!gizmo.object && visibleInScene(gizmo.object);
       gizmo.enabled = gizmo.getHelper().visible;
     },
@@ -728,6 +799,12 @@ export function createEditorTools(ctx: EditorContext) {
     detachGizmo,
     attachObject,
     highlight,
+    /** Poignées de redimensionnement sur les faces d'un objet unitaire (volume) ; null : masque. */
+    editHandles(o: Object3D | null, onChange?: (t: ObjTransform) => void) {
+      objDrag = null;
+      objEdit = o && onChange ? { o, onChange } : null;
+      placeObjHandles();
+    },
     /** Affiche les poignées de la boîte de l'œuvre `work` ; null : masque. */
     editBounds(work: number | null, onChange?: (b: TourBounds) => void) {
       boundsEdit = work === null || !onChange ? null : { work, onChange };
@@ -756,7 +833,7 @@ export function createEditorTools(ctx: EditorContext) {
     async captureThumbnail(width = 960): Promise<Blob> {
       // Tous les repères d'édition masqués le temps du rendu : visite, focus, scénario,
       // poignées, gizmo, cadre de sélection.
-      const hidden = [tourGroup, orbitGroup, scnGroup, handles, selBox, gizmo.getHelper()].map((o) => [o, o.visible] as const);
+      const hidden = [tourGroup, orbitGroup, scnGroup, handles, objHandles, selBox, gizmo.getHelper()].map((o) => [o, o.visible] as const);
       hidden.forEach(([o]) => (o.visible = false));
       try {
         renderer.render(scene, viewCam);
@@ -801,13 +878,16 @@ export function createEditorTools(ctx: EditorContext) {
       dom.removeEventListener('pointerdown', onHandleDown, { capture: true });
       dom.removeEventListener('pointermove', onHandleMove);
       dom.removeEventListener('pointerup', onHandleUp);
+      dom.removeEventListener('pointerdown', onObjHandleDown, { capture: true });
+      dom.removeEventListener('pointermove', onObjHandleMove);
+      dom.removeEventListener('pointerup', onObjHandleUp);
       gizmo.detach();
       gizmo.dispose();
       fly.dispose();
       obsOrbit.dispose();
       dom.removeEventListener('dblclick', onDblClick);
       scene.remove(camGizmo, camTarget);
-      scene.remove(tourGroup, orbitGroup, scnGroup, handles, gizmo.getHelper());
+      scene.remove(tourGroup, orbitGroup, scnGroup, handles, objHandles, gizmo.getHelper());
       for (const m of badgeCache.values()) {
         m.map?.dispose();
         m.dispose();

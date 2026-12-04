@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
 import { TimelineDrive } from './timelineDrive';
+import { useStructure } from './structureStore';
 import { Slider } from './fields';
 
 /**
@@ -157,6 +158,7 @@ type Gizmo = 'translate' | 'rotate' | 'scale' | null;
 function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean; onGizmo: () => void; onChange: (patch: SunDef) => void }) {
   const viewer = useViewer();
   const stats = viewer?.lighting.stats();
+  const sunPathOn = !!useStructure().state.lighting?.time?.sunPath?.enabled;
   return (
     <div className="bo-inspector">
       <p className="bo-field__hint">
@@ -165,6 +167,7 @@ function SunEditor({ sun, gizmo, onGizmo, onChange }: { sun: Sun; gizmo: boolean
         placez des volumes de cull d’ombre sur les fenêtres pour laisser entrer la lumière.
       </p>
       <Switch label="Allumé" hint="Éteint : rendu identique à sans soleil, aucun coût" checked={sun.enabled} onChange={(enabled) => onChange({ enabled })} />
+      {sunPathOn && <p className="bo-warn">Course du soleil sur 24 h active (Expérience → Jour / nuit) : l’azimut et la hauteur suivent l’heure.</p>}
       <Slider label="Azimut" min={-180} max={180} step={0.5} unit="°" value={sun.azimuth} onChange={(azimuth) => onChange({ azimuth })} />
       <Slider label="Hauteur" min={-90} max={90} step={0.5} unit="°" value={sun.elevation} onChange={(elevation) => onChange({ elevation })} />
       <span className="bo-field__hint">
@@ -285,6 +288,7 @@ function VolumeEditor({
             [
               ['box', 'Boîte'],
               ['sphere', 'Sphère'],
+              ['cylinder', 'Cylindre'],
             ] as const
           ).map(([id, label]) => (
             <button key={id} type="button" role="radio" aria-checked={volume.shape === id} className={volume.shape === id ? 'is-on' : ''} onClick={() => onChange({ shape: id })}>
@@ -300,7 +304,7 @@ function VolumeEditor({
         <XYZ value={volume.position as Vec3} onChange={(position) => onChange({ position })} />
         <span className="bo-field__hint">Rotation (°)</span>
         <XYZ value={volume.rotation as Vec3} onChange={(rotation) => onChange({ rotation })} />
-        <span className="bo-field__hint">{volume.shape === 'sphere' ? 'Diamètres (m)' : 'Dimensions (m)'}</span>
+        <span className="bo-field__hint">{volume.shape === 'box' ? 'Dimensions (m)' : volume.shape === 'sphere' ? 'Diamètres (m)' : 'Diamètres et hauteur (m)'}</span>
         <XYZ value={volume.scale as Vec3} onChange={(scale) => onChange({ scale: scale.map((x) => Math.max(0.01, x)) as Vec3 })} />
         <div className="bo-row">
           <Button on={gizmo === 'translate'} icon={<Icon.move size={15} />} disabled={!viewer?.editor} onClick={() => onGizmo('translate')}>
@@ -419,7 +423,9 @@ function PointLightEditor({
   );
 }
 
-const shapeLabel = (v: CullVolumeDef) => (v.shape === 'sphere' ? 'sphère' : 'boîte');
+const shapeLabel = (v: CullVolumeDef) => (v.shape === 'sphere' ? 'sphère' : v.shape === 'cylinder' ? 'cylindre' : 'boîte');
+const shapeIcon = (v: CullVolumeDef) => (v.shape === 'sphere' ? <Icon.globe size={15} /> : v.shape === 'cylinder' ? <Icon.cylinder size={15} /> : <Icon.box size={15} />);
+const SHAPE_NAME = { box: 'Boîte', sphere: 'Sphère', cylinder: 'Cylindre' } as const;
 
 /**
  * Section « Lumières » de l'outliner. `lighting` : état de la structure (scene.json) ;
@@ -470,6 +476,17 @@ export function LightingSection({
     ed.highlight(obj);
     return () => ed.highlight(null);
   }, [viewer, sel]);
+  // Volume sélectionné : poignées sur ses faces pour le redimensionner (comme la zone d'une œuvre).
+  const selVolShape = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4))?.shape : undefined;
+  useEffect(() => {
+    const ed = viewer?.editor;
+    if (!ed || !sel?.startsWith('vol:')) return;
+    const id = sel.slice(4);
+    const obj = viewer.lighting.volumeObject(id);
+    ed.editHandles(obj, (t) => patchVolume(id, { position: t.position, scale: t.scale.map((x) => Math.max(0.01, Math.abs(x))) as Vec3 }));
+    return () => ed.editHandles(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, sel, selVolShape]);
 
   const patchEnv = (patch: EnvironmentDef) => {
     const cur = latest.current;
@@ -568,7 +585,7 @@ export function LightingSection({
     const r = (x: number) => Math.round(x * 100) / 100;
     const id = newId();
     const group = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4))?.group : undefined;
-    const v: CullVolumeDef = { id, name: `${shape === 'sphere' ? 'Sphère' : 'Boîte'} ${id.split('-')[1]}`, shape, position: p ? [r(p.x), r(p.y), r(p.z)] : [0, 0, 0], rotation: [0, 0, 0], scale: [4, 4, 4], ...(group ? { group } : {}) };
+    const v: CullVolumeDef = { id, name: `${SHAPE_NAME[shape]} ${id.split('-')[1]}`, shape, position: p ? [r(p.x), r(p.y), r(p.z)] : [0, 0, 0], rotation: [0, 0, 0], scale: [4, 4, 4], ...(group ? { group } : {}) };
     setVolumes([...volumes, v]);
     setSel(`vol:${id}`);
   };
@@ -684,9 +701,10 @@ export function LightingSection({
         </span>
         <Button variant="ghost" icon={<Icon.box size={15} />} title="Nouvelle boîte (devant la caméra)" onClick={() => addVolume('box')} />
         <Button variant="ghost" icon={<Icon.globe size={15} />} title="Nouvelle sphère (devant la caméra)" onClick={() => addVolume('sphere')} />
+        <Button variant="ghost" icon={<Icon.cylinder size={15} />} title="Nouveau cylindre, vertical (devant la caméra)" onClick={() => addVolume('cylinder')} />
       </div>
       {activeCount > MAX_CULL_VOLUMES && <p className="bo-warn">Plus de {MAX_CULL_VOLUMES} volumes actifs : les suivants (dans l’ordre de la liste) sont ignorés.</p>}
-      {!volumes.length && <p className="bo-field__hint">Aucun volume. Ajoutez une boîte ou une sphère, puis placez-la sur une fenêtre au gizmo.</p>}
+      {!volumes.length && <p className="bo-field__hint">Aucun volume. Ajoutez une boîte, une sphère ou un cylindre, puis placez-la sur une fenêtre au gizmo.</p>}
       <ul className="bo-outliner" role="listbox" aria-label="Volumes de cull d’ombre">
         {byGroup.map(([g, list]) =>
           !list.length ? null : (
@@ -708,7 +726,7 @@ export function LightingSection({
               )}
               <ul className="bo-outliner">
                 {list.map((v) =>
-                  row(`vol:${v.id}`, v.shape === 'sphere' ? <Icon.globe size={15} /> : <Icon.box size={15} />, v.name || v.id, shapeLabel(v), { on: v.enabled !== false, set: (on) => patchVolume(v.id, { enabled: on ? undefined : false }) }, !!g),
+                  row(`vol:${v.id}`, shapeIcon(v), v.name || v.id, shapeLabel(v), { on: v.enabled !== false, set: (on) => patchVolume(v.id, { enabled: on ? undefined : false }) }, !!g),
                 )}
               </ul>
             </li>
@@ -753,7 +771,7 @@ export function LightingSection({
           close={() => setSel(null)}
           title={selVolume.name || selVolume.id}
           subtitle={`Volume de cull d’ombre · ${shapeLabel(selVolume)}${selVolume.group ? ` · ${selVolume.group}` : ''}`}
-          icon={selVolume.shape === 'sphere' ? <Icon.globe size={15} /> : <Icon.box size={15} />}
+          icon={shapeIcon(selVolume)}
         >
           <VolumeEditor
             volume={selVolume}
