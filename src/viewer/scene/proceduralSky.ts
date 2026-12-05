@@ -2,6 +2,7 @@ import {
   BackSide,
   Color,
   EquirectangularReflectionMapping,
+  FloatType,
   HalfFloatType,
   LinearFilter,
   MathUtils,
@@ -9,6 +10,8 @@ import {
   Mesh,
   ShaderMaterial,
   SphereGeometry,
+  SphericalHarmonics3,
+  Vector2,
   UniformsUtils,
   Vector3,
   WebGLRenderTarget,
@@ -223,6 +226,7 @@ function buildShaders(equirect: boolean) {
       `varying vec3 vWorldPosition;
       ${equirect ? 'varying vec2 vUv;' : ''}
       uniform float uSkyIntensity;
+      uniform int uCloudDetail;
       uniform float uTwilight;
       uniform float uNight;
       uniform float uSunCos;
@@ -235,6 +239,8 @@ function buildShaders(equirect: boolean) {
       ${TONE_GLSL}
       ${NIGHT_GLSL}`,
     ],
+    // Détail des nuages réglable : couches de bruit (fbm) au-delà du réglage ignorées.
+    [/for \( int i = 0; i < 4; i \+\+ \) \{(\s*)result \+= amplitude \* noise\( p \);/, 'for ( int i = 0; i < 4; i ++ ) {$1if ( i >= uCloudDetail ) break;$1result += amplitude * noise( p );'],
     // Taille du disque solaire réglable.
     [/const float sunAngularDiameterCos = [\d.]+;/, '#define sunAngularDiameterCos uSunCos'],
     [
@@ -318,6 +324,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     ...(UniformsUtils.clone(SKY_SHADER.uniforms) as Record<'turbidity' | 'rayleigh' | 'mieCoefficient' | 'mieDirectionalG' | 'showSunDisc' | 'cloudCoverage' | 'cloudDensity' | 'cloudElevation' | 'time', { value: number }> & { sunPosition: { value: Vector3 } }),
     uSkyExposure: { value: DEFAULT_SKY_SHADER.exposure },
     uSkyIntensity: { value: 1 },
+    uCloudDetail: { value: DEFAULT_SKY_SHADER.cloudDetail },
     uTwilight: { value: 1 },
     uNight: { value: 0 },
     uSunCos: { value: SUN_COS },
@@ -347,14 +354,17 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     vertexShader: disp.vertex,
     fragmentShader: disp.fragment,
     side: BackSide,
-    depthTest: false,
+    // Dessiné APRÈS la scène opaque, au fond de la profondeur (z = w) : le test de profondeur
+    // écarte tous les pixels déjà couverts (murs, toits). Le shader du ciel, coûteux, ne
+    // tourne plus que là où le ciel se voit (avant : sur tout l'écran, puis recouvert).
+    depthTest: true,
     depthWrite: false,
     toneMapped: false,
   });
   const mesh = new Mesh(new SphereGeometry(1, 64, 32), material);
   mesh.name = 'ciel-procedural';
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1e6;
+  mesh.renderOrder = 1e6;
   mesh.raycast = () => {};
   mesh.visible = false;
   scene.add(mesh);
@@ -368,6 +378,113 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
   const bakeQuad = new FullScreenQuad(bakeMat);
   const bakeRT = new WebGLRenderTarget(mobile ? 256 : 512, mobile ? 128 : 256, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
   bakeRT.texture.mapping = EquirectangularReflectionMapping;
+
+  /*
+   * LUMIÈRE DU CIEL SUR LA SCÈNE, sans carte préfiltrée (PMREM) : l'image cuite est réduite
+   * à 64 × 32 px (moyenne de chaque bloc), relue sans bloquer le GPU, puis résumée en
+   * harmoniques sphériques (9 couleurs : le dégradé du ciel selon la direction, côté soleil
+   * plus chaud au coucher). C'est exactement ce dont un matériau mat a besoin (rugosité 1,
+   * reflets éteints). Coût : une fraction de milliseconde, au lieu d'environ 20 ms par
+   * recalcul de la carte préfiltrée sur un petit GPU (saccades quand l'heure défile).
+   * Sans rendu en flottant (rare) : null, l'éclairage garde l'ancienne carte préfiltrée.
+   */
+  const LW = 64;
+  const LH = 32;
+  const probeSupported = renderer.extensions.has('EXT_color_buffer_float');
+  const lightRT = probeSupported ? new WebGLRenderTarget(LW, LH, { type: FloatType, depthBuffer: false }) : null;
+  const downMat = new ShaderMaterial({
+    uniforms: { tSrc: { value: bakeRT.texture }, uTexel: { value: new Vector2(1 / bakeRT.width, 1 / bakeRT.height) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc;
+      uniform vec2 uTexel;
+      varying vec2 vUv;
+      void main() {
+        // 4 × 4 lectures bilinéaires espacées de 2 texels : tout le bloc (8 × 8 texels) moyenné.
+        vec3 c = vec3(0.0);
+        for (int y = 0; y < 4; y++)
+          for (int x = 0; x < 4; x++) c += texture2D(tSrc, vUv + (vec2(float(x), float(y)) - 1.5) * 2.0 * uTexel).rgb;
+        gl_FragColor = vec4(c / 16.0, 1.0);
+      }`,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const downQuad = new FullScreenQuad(downMat);
+  const lightPixels = new Float32Array(LW * LH * 4);
+  // Base des harmoniques et poids (angle solide) de chaque pixel, calculés une fois.
+  const shBasis = new Float32Array(LW * LH * 9);
+  const shWeight = new Float32Array(LW * LH);
+  {
+    const b = new Array<number>(9);
+    const d = new Vector3();
+    for (let j = 0; j < LH; j++) {
+      const lat = ((j + 0.5) / LH - 0.5) * Math.PI;
+      for (let i = 0; i < LW; i++) {
+        const lon = ((i + 0.5) / LW - 0.5) * 2 * Math.PI;
+        // Même direction que la cuisson (vUv → direction).
+        d.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
+        SphericalHarmonics3.getBasisAt(d, b);
+        const k = j * LW + i;
+        for (let n = 0; n < 9; n++) shBasis[k * 9 + n] = b[n];
+        shWeight[k] = Math.cos(lat);
+      }
+    }
+  }
+  const lightSH = new SphericalHarmonics3();
+  const lightListeners = new Set<(sh: SphericalHarmonics3) => void>();
+  let reading: Promise<void> | null = null;
+  let readAgain = false;
+  let probeOk = probeSupported;
+  /** Lumière demandée (le ciel éclaire la scène) : sinon, pas de réduction ni de lecture. */
+  let lightWanted = false;
+
+  function projectSH() {
+    const c = lightSH.coefficients;
+    for (const v of c) v.set(0, 0, 0);
+    let total = 0;
+    for (let k = 0; k < LW * LH; k++) {
+      const w = shWeight[k];
+      const r = lightPixels[k * 4] * w;
+      const g = lightPixels[k * 4 + 1] * w;
+      const bl = lightPixels[k * 4 + 2] * w;
+      for (let n = 0; n < 9; n++) {
+        const bn = shBasis[k * 9 + n];
+        c[n].x += r * bn;
+        c[n].y += g * bn;
+        c[n].z += bl * bn;
+      }
+      total += w;
+    }
+    const norm = (4 * Math.PI) / total;
+    for (const v of c) v.multiplyScalar(norm);
+  }
+
+  /** Relit l'image réduite (sans attendre le GPU) puis prévient les abonnés. */
+  function readLight(): Promise<void> {
+    if (!lightRT || !probeOk) return Promise.resolve();
+    if (reading) {
+      readAgain = true;
+      return reading;
+    }
+    reading = renderer
+      .readRenderTargetPixelsAsync(lightRT, 0, 0, LW, LH, lightPixels)
+      .then(() => {
+        projectSH();
+        for (const l of lightListeners) l(lightSH);
+      })
+      .catch((err) => {
+        probeOk = false;
+        console.warn('[ciel] lecture de la lumière du ciel impossible : carte préfiltrée à la place', err);
+      })
+      .finally(() => {
+        reading = null;
+        if (readAgain) {
+          readAgain = false;
+          void readLight();
+        }
+      });
+    return reading;
+  }
 
   const cfg: SkyShaderDef = { ...DEFAULT_SKY_SHADER };
   let version = 0;
@@ -406,6 +523,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     u.cloudCoverage.value = cfg.cloudCoverage;
     u.cloudDensity.value = cfg.cloudDensity;
     u.cloudElevation.value = cfg.cloudElevation;
+    u.uCloudDetail.value = Math.round(MathUtils.clamp(cfg.cloudDetail ?? 4, 1, 4));
     u.uSkyExposure.value = cfg.exposure;
     u.uStars.value = cfg.stars;
     u.uMilky.value = cfg.milkyWay;
@@ -483,26 +601,50 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     },
     /** Nuages animés (secondes), comme l'exemple. */
     setTime(t: number) {
-      uniforms.time.value = t;
+      // Nuages figés : le temps ne bouge plus (dessin identique, pas de recalcul pour eux).
+      if (cfg.cloudMotion !== false) uniforms.time.value = t;
     },
     /**
      * Recalcule l'image équirectangulaire si le ciel a changé (au plus toutes les 100 ms,
      * 250 ms sur mobile ; nuages : toutes les 2 s). Retourne vrai si elle a été recalculée.
      */
     bake(now: number, force = false) {
-      const clouds = cfg.cloudCoverage > 0 && now - bakedTime > 2000;
+      const clouds = cfg.cloudCoverage > 0 && cfg.cloudMotion !== false && now - bakedTime > 2000;
       if (!force && baked === version && !clouds) return false;
       if (!force && now - lastBake < (mobile ? 250 : 100)) return false;
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(bakeRT);
       bakeQuad.render(renderer);
+      if (lightRT && probeOk && lightWanted) {
+        renderer.setRenderTarget(lightRT);
+        downQuad.render(renderer);
+      }
       renderer.setRenderTarget(prev);
+      if (lightRT && probeOk && lightWanted) void readLight();
       baked = version;
       bakedTime = lastBake = now;
       return true;
     },
     texture: bakeRT.texture,
+    /** Vrai si la lumière du ciel peut passer par les harmoniques (sinon : carte préfiltrée). */
+    get probeReady() {
+      return probeOk;
+    },
+    /** Lumière du ciel en harmoniques sphériques, à chaque cuisson (abonnement ; retourne le désabonnement). */
+    onLight(cb: (sh: SphericalHarmonics3) => void) {
+      lightListeners.add(cb);
+      return () => lightListeners.delete(cb);
+    },
+    /** Le ciel éclaire la scène : réduire et relire l'image à chaque cuisson. */
+    setLightWanted(on: boolean) {
+      lightWanted = on;
+    },
+    /** Lecture en cours de la lumière (fin de la première cuisson). */
+    lightSettled: () => reading ?? Promise.resolve(),
     dispose() {
+      lightRT?.dispose();
+      downMat.dispose();
+      downQuad.dispose();
       scene.remove(mesh);
       mesh.geometry.dispose();
       material.dispose();

@@ -315,7 +315,7 @@ function environment(e: unknown) {
     if (!isObj(e.sky)) throw new Error(`${n}.sky : objet attendu`);
     const k = e.sky;
     const m = `${n}.sky`;
-    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'stars', 'moonSize', 'sunSize', 'sunset', 'sunColor', 'milkyWay', 'nightCloud', 'nightRamp'];
+    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'cloudDetail', 'cloudMotion', 'stars', 'moonSize', 'sunSize', 'sunset', 'sunColor', 'milkyWay', 'nightCloud', 'nightRamp'];
     for (const key of Object.keys(k)) if (!known.includes(key)) throw new Error(`${m}.${key} : réglage inconnu`);
     const out = clean({
       turbidity: range(k.turbidity, `${m}.turbidity`, 0, 20),
@@ -327,6 +327,8 @@ function environment(e: unknown) {
       cloudCoverage: range(k.cloudCoverage, `${m}.cloudCoverage`, 0, 1),
       cloudDensity: range(k.cloudDensity, `${m}.cloudDensity`, 0, 1),
       cloudElevation: range(k.cloudElevation, `${m}.cloudElevation`, 0, 1),
+      cloudDetail: k.cloudDetail === undefined ? undefined : Math.round(range(k.cloudDetail, `${m}.cloudDetail`, 1, 4) as number),
+      cloudMotion: bool(k.cloudMotion, `${m}.cloudMotion`),
       stars: range(k.stars, `${m}.stars`, 0, 5),
       moonSize: range(k.moonSize, `${m}.moonSize`, 0, 5),
       sunSize: range(k.sunSize, `${m}.sunSize`, 0.1, 20),

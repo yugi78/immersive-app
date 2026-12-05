@@ -113,6 +113,9 @@ function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentD
       {num('coverage', 'cloudCoverage', 0, 1, 0.01)}
       {num('density', 'cloudDensity', 0, 1, 0.01)}
       {num('elevation', 'cloudElevation', 0, 1, 0.01)}
+      {num('Détail (couches de bruit)', 'cloudDetail', 1, 4, 1)}
+      <span className="bo-field__hint">4 : comme l’exemple. Moins de couches : nuages plus doux et ciel plus léger à dessiner.</span>
+      <Switch label="Nuages animés" hint="Figés : même dessin, mais la lumière du ciel n’est plus recalculée pour eux" checked={sky.cloudMotion} onChange={(cloudMotion) => set({ cloudMotion })} />
       <span className="bo-field__label">Nuit</span>
       <ColorRamp
         label="Dégradé du ciel de nuit"

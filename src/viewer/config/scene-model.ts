@@ -161,6 +161,10 @@ export interface SkyShaderDef {
   cloudCoverage: number;
   cloudDensity: number;
   cloudElevation: number;
+  /** Détail des nuages : couches de bruit (1 à 4 ; 4 : comme l'exemple). Moins = plus léger. */
+  cloudDetail: number;
+  /** Nuages qui avancent (faux : figés, ciel recalculé moins souvent). */
+  cloudMotion: boolean;
   /** Intensité des étoiles la nuit (0 : aucune). */
   stars: number;
   /** Taille de la lune (1 : taille réelle environ). */
@@ -191,6 +195,8 @@ export const DEFAULT_SKY_SHADER: SkyShaderDef = {
   cloudCoverage: 0.4,
   cloudDensity: 0.4,
   cloudElevation: 0.5,
+  cloudDetail: 4,
+  cloudMotion: true,
   stars: 1,
   moonSize: 1,
   sunSize: 1,

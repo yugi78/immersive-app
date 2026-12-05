@@ -2,7 +2,10 @@ import {
   Color,
   EquirectangularReflectionMapping,
   HalfFloatType,
+  LightProbe,
   ShaderMaterial,
+  SphericalHarmonics3,
+  Vector3,
   WebGLRenderTarget,
   Mesh,
   MeshStandardMaterial,
@@ -30,7 +33,8 @@ import { nightMix, type Sky } from './sky';
  * lumières (soleil, lumières ponctuelles) s'y AJOUTENT.
  *
  * Coût : une lecture de la carte d'environnement préfiltrée (PMREM) par pixel ; la carte
- * n'est recalculée qu'au changement de couleur ou de fichier (pas à chaque image).
+ * n'est recalculée qu'au changement de couleur ou de fichier (pas à chaque image). Ciel
+ * procédural : une sonde en harmoniques sphériques à la place (voir proceduralSky.ts).
  * Les matériaux sans ombrage (MeshBasicMaterial) ne sont pas concernés.
  */
 export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: EnvironmentDef | undefined, withBase: (p: string) => string, sky: Sky, proc: ProceduralSky) {
@@ -155,8 +159,36 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   /** Ciel procédural, et s'il éclaire la scène. */
   const skyMode = () => env.mode === 'sky';
   const skyLit = () => skyMode() && env.skyLight !== false;
-  /** Lumière du ciel procédural (recalculée à chaque cuisson). */
+  /** Lumière du ciel procédural (recalculée à chaque cuisson), si les harmoniques sont indisponibles. */
   let skyEnv: WebGLRenderTarget | null = null;
+  /**
+   * Lumière du ciel procédural : sonde en harmoniques sphériques (dégradé du ciel selon la
+   * direction), mise à jour à chaque cuisson, sans carte préfiltrée. Intensité et teinte de
+   * l'environnement appliquées ici (comme sur la carte d'environnement).
+   */
+  const skyProbe = new LightProbe();
+  skyProbe.name = 'lumière-du-ciel';
+  const skySH = new SphericalHarmonics3();
+  const tintVec = new Vector3();
+  const useProbe = () => skyLit() && proc.probeReady;
+  function applyProbe() {
+    skyProbe.sh.copy(skySH);
+    const t = uniforms.uEnvTint.value;
+    tintVec.set(t.r, t.g, t.b);
+    for (const c of skyProbe.sh.coefficients) c.multiply(tintVec);
+    skyProbe.intensity = env.intensity;
+  }
+  proc.onLight((sh) => {
+    skySH.copy(sh);
+    applyProbe();
+  });
+  /** Sonde dans la scène seulement quand elle éclaire (sinon aucun coût). */
+  function syncProbe() {
+    const on = useProbe() && built.indexOf('sky:') === 0;
+    proc.setLightWanted(on);
+    if (on && !skyProbe.parent) scene.add(skyProbe);
+    if (!on && skyProbe.parent) skyProbe.removeFromParent();
+  }
 
   /** Recalcule les cartes (couleur ou HDR) : seulement si couleur, fichiers ou rôle changent. */
   let built = '';
@@ -179,7 +211,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       if (night) nightEnv = pmrem.fromEquirectangular(night);
     } else if (skyLit()) dayEnv = null;
     else dayEnv = fromColor(env.color);
-    if (!skyLit()) {
+    if (!skyLit() || proc.probeReady) {
       skyEnv?.dispose();
       skyEnv = null;
     }
@@ -191,16 +223,19 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       }
     }
     built = key;
+    syncProbe();
     if (skyMode()) {
       // Brume : l'image cuite du ciel procédural.
       sky.uniforms.tSkyDay.value = sky.uniforms.tSkyNight.value = proc.texture;
       proc.bake(performance.now(), true);
-      if (skyLit()) skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
+      if (useProbe()) await proc.lightSettled();
+      else if (skyLit()) skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
     } else {
       sky.uniforms.tSkyDay.value = day;
       sky.uniforms.tSkyNight.value = night ?? day;
     }
     sync();
+    syncProbe();
     applyMix(true);
     syncBackground();
   }
@@ -234,7 +269,9 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
         target = mixEnv;
       }
     }
-    if (target) scene.environment = target.texture;
+    // Ciel éclairant en harmoniques : pas de carte d'environnement (la sonde éclaire).
+    if (built.indexOf('sky:') === 0 && useProbe()) scene.environment = null;
+    else if (target) scene.environment = target.texture;
   }
 
   function syncBackground() {
@@ -271,6 +308,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     sky.uniforms.uSkyIntensity.value = skyMode() ? 1 : env.intensity;
     uniforms.uEnvTint.value.set(env.tint);
     if (showBackground) scene.backgroundIntensity = env.intensity;
+    applyProbe();
   }
 
   sync();
@@ -305,6 +343,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       if (!skyMode() || built.indexOf('sky:') !== 0) return;
       proc.setTime(now / 1000);
       if (!proc.bake(now)) return;
+      // Harmoniques : relues par le ciel lui-même à la cuisson (abonnement plus haut).
+      if (useProbe()) return;
       if (skyLit()) {
         skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
         scene.environment = skyEnv.texture;
@@ -320,6 +360,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       if (!showBackground && !sky.mesh.visible) scene.background = bg;
     },
     dispose() {
+      skyProbe.removeFromParent();
       for (const t of [dayEnv, nightEnv, mixEnv, blendRT, skyEnv]) t?.dispose();
       proc.dispose();
       for (const t of hdrs.values()) t.dispose();
