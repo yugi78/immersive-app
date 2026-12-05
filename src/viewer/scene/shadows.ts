@@ -468,6 +468,8 @@ export function createShadows(opts: ShadowsOptions) {
       syncVolumes();
       invalidate();
     },
+    /** Volumes actifs (matrices, formes) : repris par la capture des sondes (ouvertures). */
+    cullUniforms,
     /** Repère 3D d'un volume (cible du gizmo). */
     volumeObject: (id: string) => volumeObjects.get(id)?.obj ?? null,
     /** Un objet a bougé ou changé de visibilité : l'ombre sera recalculée. */

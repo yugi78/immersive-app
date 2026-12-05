@@ -3,6 +3,7 @@ import {
   EquirectangularReflectionMapping,
   HalfFloatType,
   LightProbe,
+  ShaderChunk,
   ShaderMaterial,
   SphericalHarmonics3,
   Vector3,
@@ -51,11 +52,14 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     uSpecular: { value: 0 },
     /** 1 : « sans éclairage » (carte) : la texture telle quelle, comme un matériau sans ombrage. */
     uNeutral: { value: 0 },
+    /** Gain de la lumière des sondes (dans leur volume). */
+    uProbeGain: { value: 1 },
   };
   const pars = /* glsl */ `
     uniform vec3 uEnvTint;
     uniform float uSpecular;
-    uniform float uNeutral;`;
+    uniform float uNeutral;
+    uniform float uProbeGain;`;
   // Reflets spéculaires éteints (uSpecular = 0) : pur diffus, la texture reste la base.
   const physical = /* glsl */ `
     #include <lights_physical_fragment>
@@ -76,6 +80,19 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
 
   // Sans éclairage : la couleur de base (texture, réglages de couleur) remplace la lumière
   // calculée, faces avant seulement (les faces arrière gardent la couleur de coupe).
+  // Sondes de lumière : dans leur volume, elles REMPLACENT la lumière globale du ciel
+  // (three les ajoute) ; hors volume, rien ne change.
+  // Gain des sondes (uProbeGain) : l'œil qui s'adapte à l'intérieur, appliqué à leur lumière.
+  const probeGrid =
+    ShaderChunk.lights_fragment_begin.replace(
+      'irradiance += getLightProbeGridIrradiance(',
+      'irradiance += uProbeGain * getLightProbeGridIrradiance(',
+    ) +
+    /* glsl */ `
+    #if defined( RE_IndirectDiffuse ) && defined( USE_LIGHT_PROBES ) && NUM_LIGHT_PROBE_GRIDS > 0
+      if ( probeGrid >= 0 ) irradiance -= getLightProbeIrradiance( lightProbe, geometryNormal );
+    #endif`;
+
   const neutral = /* glsl */ `
     if (gl_FrontFacing) outgoingLight = mix(outgoingLight, diffuseColor.rgb, uNeutral);
     #include <opaque_fragment>`;
@@ -98,6 +115,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
             .replace('#include <lights_physical_fragment>', physical)
             .replace('#include <lights_fragment_maps>', maps)
             .replace('#include <emissivemap_fragment>', emissive)
+            .replace('#include <lights_fragment_begin>', probeGrid)
             .replace('#include <opaque_fragment>', neutral);
         };
         m.customProgramCacheKey = () => `${prevKey()}|lighting`;
@@ -180,6 +198,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   let sunElevation = 45;
   let sunRising = 0.5;
   const rampLinear = new Color();
+  const captureColor = new Color();
+  const tintColor = new Color();
   /** Harmoniques d'une lumière uniforme : seule la bande 0 (radiance L → L × 2√π). */
   function rampSH() {
     rampColor(fullRamp(env.skyLightRamp), sunElevation, sunRising, rampLinear);
@@ -398,6 +418,34 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     setSun(elevation: number, rising: number) {
       sunElevation = elevation;
       sunRising = rising;
+    },
+    /**
+     * Capture des sondes : lumière globale coupée ; le fond (vu par les ouvertures) est la
+     * source de cette lumière : ciel cuit (sans disque solaire), couleur du dégradé, ou
+     * couleur unie, à l'intensité et la teinte de l'environnement. false : remise en état.
+     */
+    setCapture(on: boolean) {
+      if (on) {
+        skyProbe.removeFromParent();
+        scene.environment = null;
+        proc.mesh.visible = false;
+        sky.mesh.visible = false;
+        if ((skyLit() && !rampLit()) || hdrLit()) {
+          scene.background = skyLit() ? proc.texture : day;
+          scene.backgroundIntensity = env.intensity;
+        } else {
+          const c = rampLit() ? rampColor(fullRamp(env.skyLightRamp), sunElevation, sunRising, captureColor) : captureColor.set(env.color);
+          c.multiply(tintColor.set(env.tint)).multiplyScalar(env.intensity);
+          scene.background = c;
+          scene.backgroundIntensity = 1;
+        }
+        scene.backgroundRotation.set(0, 0, 0);
+        return;
+      }
+      syncProbe();
+      applyMix(true);
+      syncBackground();
+      sync();
     },
     /** Heure de la scène (chaque image) : fondu jour / nuit des images HDR. */
     setHour(h: number) {

@@ -8,6 +8,7 @@ import { createSky, createSkyUniforms } from './scene/sky';
 import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
 import { risingWeight, sunSlope } from './scene/skyLightRamp';
+import { createProbes } from './scene/probes';
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
@@ -473,6 +474,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     mobile: lowGfx,
   });
   for (const a of assets) shadows.addObject(objOf(a).id, a.root, objOf(a).shadow);
+  // Sondes de lumière (prototype, debug) : illumination globale approchée dans un volume.
+  const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }> });
+  for (const a of assets) probes.apply(a.root);
   // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
   const pointLights = createPointLights(scene, model.lighting?.pointLights, lowGfx);
   const materialLook = createMaterialLook();
@@ -582,6 +586,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     applyGrade(scan.root, m);
     if (m.mist !== false) mist.apply(scan.root);
     lighting.apply(scan.root);
+    probes.apply(scan.root);
     shadows.addObject(tiled.id, scan.root, tiled.shadow);
     materialLook.register(tiled.material, scan.root, m);
     if (tiled.visible === false) scan.root.visible = false;
@@ -1053,7 +1058,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight };
+  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   return {
