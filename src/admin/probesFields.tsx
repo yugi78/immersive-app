@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_PROBES, type ProbeShapeDef, type ProbesDef } from '../viewer/config/scene-model';
+import { DEFAULT_PROBES, type ProbeShapeDef, type ProbesDef, type SkyLightRampDef } from '../viewer/config/scene-model';
 import type { Vec3 } from '../viewer/config/types';
-import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
-import { activeProject } from './project';
+import { ProbeMomentsField } from './probeMoments';
 import { Icon } from './icons';
 import { Slider } from './fields';
 import { Button, XYZ } from './tourFields';
@@ -146,20 +145,25 @@ export function ProbeShapeEditor({
 }
 
 /** Réglages et capture des sondes (ligne « Réglages et capture » de l'outliner). */
-export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDef; objects: { id: string; name?: string }[]; onChange: (patch: Partial<ProbesDef>) => void }) {
+export function ProbesSettings({
+  probes,
+  objects,
+  ramp,
+  onChange,
+}: {
+  probes: ProbesDef;
+  objects: { id: string; name?: string }[];
+  /** Dégradé de la lumière du ciel : couleurs de la frise des moments. */
+  ramp?: Partial<SkyLightRampDef>;
+  onChange: (patch: Partial<ProbesDef>) => void;
+}) {
   const viewer = useViewer();
   const api = viewer?.lighting.probes;
   const s = { ...DEFAULT_PROBES, ...probes };
   const layout = api?.layout() ?? null;
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /** Taille du fichier enregistré à la dernière capture (Ko). */
-  const [savedKb, setSavedKb] = useState<number | null>(null);
   const [dots, setDots] = useState(false);
   const [preview, setPreview] = useState(false);
   const [, bump] = useState(0);
-  const captured = api?.captured ?? null;
-  const stale = api?.stale() ?? false;
 
   // Sondes et aperçu retirés en quittant le panneau.
   useEffect(
@@ -170,36 +174,6 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
     [api],
   );
 
-  const capture = async () => {
-    if (!api || progress !== null) return;
-    setError(null);
-    setPreview(false);
-    api.preview(false);
-    setProgress(0);
-    try {
-      const r = await api.capture((p) => setProgress(p));
-      if (r && r.count) msPerProbePass = r.ms / (r.count * (s.bounces + 2));
-      // Fichier compact dans public/projects/<projet>/probes/ (publié avec le site), référencé
-      // dans la structure : le site le charge au démarrage.
-      const buf = api.file();
-      if (r && buf) {
-        try {
-          const res = await fetch(`/__admin/probes?project=${encodeURIComponent(activeProject().slug)}&name=capture`, { method: 'POST', body: buf });
-          const j = (await res.json()) as { file?: string; error?: string };
-          if (!res.ok || !j.file) throw new Error(j.error ?? `erreur ${res.status}`);
-          setSavedKb(Math.max(1, Math.round(buf.byteLength / 1024)));
-          onChange({ capture: { file: j.file, v: Date.now(), key: r.key, hour: Math.round(r.hour * 100) / 100 } });
-        } catch (e) {
-          setError(`capture faite mais pas enregistrée (${e instanceof Error ? e.message : String(e)}) : elle sera perdue au rechargement de la page.`);
-        }
-      }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setProgress(null);
-      bump((n) => n + 1);
-    }
-  };
   const ignore = probes.ignore ?? [];
   /** Formes dont l'angle (autour de la verticale) peut orienter la grille. */
   const alignable = (probes.shapes ?? []).filter((v) => v.shape === 'box').map((v) => ({ id: v.id, name: v.name || v.id, yaw: gridAngle(v.rotation[1]) }));
@@ -208,7 +182,8 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
     <div className="bo-inspector">
       <p className="bo-field__hint">
         La lumière qui entre par les ouvertures (volumes de cull d’ombre) et rebondit à l’intérieur, capturée par une grille de sondes posées
-        dans la forme de remplissage. Après un changement de forme ou d’espacement, capturer à nouveau.
+        dans la forme de remplissage, à plusieurs moments de la journée. Après un changement de forme, d’espacement ou d’orientation, capturer
+        à nouveau.
       </p>
       <Switch label="Lumière des sondes" hint="Éteinte : seule la lumière globale du ciel éclaire l’intérieur" checked={s.enabled !== false} onChange={(v) => onChange({ enabled: v ? undefined : false })} />
       <Slider label="Espacement entre sondes (m)" min={0.5} max={20} step={0.5} unit={null} value={s.spacing} onChange={(spacing) => onChange({ spacing })} />
@@ -284,28 +259,18 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
           api?.preview(v);
         }}
       />
-      <div className="bo-field">
-        <Button icon={<Icon.camera size={15} />} disabled={!api || !layout || layout.tooBig || progress !== null} onClick={capture}>
-          {progress !== null ? `Capture… ${Math.round(progress * 100)} %` : 'Capturer'}
-        </Button>
-        {progress !== null && (
-          <div className="bo-probes__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-            <span style={{ width: `${progress * 100}%` }} />
-          </div>
-        )}
-        {error && <p className="bo-warn">Capture interrompue : {error}</p>}
-        {captured ? (
-          <span className={`bo-field__hint${stale ? ' bo-warn' : ''}`}>
-            {stale ? 'Forme ou espacement changés depuis la capture : capturer à nouveau. ' : ''}Capturée à {formatHour(captured.hour)} ·{' '}
-            {captured.count.toLocaleString('fr-FR')} sondes, dont {captured.walls.toLocaleString('fr-FR')} dans les murs · {captured.ms ? duration(captured.ms / 1000) : 'chargée'}.{' '}
-            {probes.capture?.key === captured.key
-              ? `Fichier ${probes.capture.file.split('/').slice(-2).join('/')}${savedKb ? ` (${savedKb.toLocaleString('fr-FR')} Ko)` : ''}, chargé par le site : enregistrer la structure pour le garder.`
-              : 'Non enregistrée : perdue au rechargement de la page.'}
-          </span>
-        ) : (
-          <span className="bo-field__hint">Pas encore de capture.</span>
-        )}
-      </div>
+      <ProbeMomentsField
+        probes={probes}
+        ramp={ramp}
+        cycle={viewer?.time.cycle ?? null}
+        layoutKey={layout && !layout.tooBig ? layout.key : null}
+        canCapture={!!api && !!layout && !layout.tooBig && layout.count > 0}
+        onChange={onChange}
+        onTimed={(ms, count) => {
+          msPerProbePass = ms / (count * (s.bounces + 2));
+          bump((n) => n + 1);
+        }}
+      />
     </div>
   );
 }

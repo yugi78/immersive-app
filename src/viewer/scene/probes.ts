@@ -33,6 +33,7 @@ import {
 import { LightProbeGridWebGL } from 'three/examples/jsm/lighting/LightProbeGridWebGL.js';
 import { DEFAULT_PROBES, MAX_CULL_VOLUMES, MAX_PROBE_SHAPES, type ProbeShapeDef, type ProbesDef } from '../config/scene-model';
 import type { Lighting } from './lighting';
+import { momentWeights } from './probeMoments';
 import type { Shadows } from './shadows';
 
 /**
@@ -239,10 +240,50 @@ export function createProbes(o: {
   let def: ProbesDef = structuredClone(o.initial ?? {});
   const settings = () => ({ ...DEFAULT_PROBES, ...def });
   let captured: { key: string; hour: number; ms: number; count: number; walls: number } | null = null;
-  /** Données lues de la dernière capture (atlas complet) et validité par sonde. */
+  /** Grille en place (tranches), lumière affichée (moments mélangés) et validité par sonde. */
   let lastLayout: Layout | null = null;
   let lastData: Float32Array | null = null;
   let lastValid: Uint8Array | null = null;
+
+  /**
+   * Moments capturés (ou chargés), par identifiant : grille à plat et soleil de la capture.
+   * Seuls ceux de la grille en place (même forme) sont mélangés.
+   */
+  type Moment = { L: Layout; data: Float32Array; valid: Uint8Array; walls: number; elevation: number; rising: boolean };
+  const moments = new Map<string, Moment>();
+  /** Soleil actuel (chaque image) et poids appliqués. */
+  const sun = { elevation: 45, rising: 0.5 };
+  let weights = new Map<string, number>();
+  let blendBuf: Float32Array | null = null;
+  const usable = () => [...moments].filter(([, m]) => !!lastLayout && m.L.key === lastLayout.key);
+  /**
+   * Lumière des sondes : moments mélangés selon le soleil. Réécrite seulement quand un poids
+   * change de plus de 0,2 % (le soleil bouge lentement) ou sur demande (`force`).
+   */
+  function blend(force = false) {
+    const L = lastLayout;
+    if (!L || capturing) return;
+    const list = usable();
+    if (!list.length) return;
+    const w = momentWeights(
+      list.map(([, m]) => m),
+      sun.elevation,
+      sun.rising,
+    );
+    const same = weights.size === list.length && list.every(([id], i) => Math.abs((weights.get(id) ?? -1) - w[i]) < 0.002);
+    if (same && !force) return;
+    weights = new Map(list.map(([id], i) => [id, w[i]]));
+    const out = blendBuf && blendBuf.length === L.total * N ? blendBuf.fill(0) : (blendBuf = new Float32Array(L.total * N));
+    list.forEach(([, m], k) => {
+      const wk = w[k];
+      if (wk < 1e-4) return;
+      const d = m.data;
+      for (let j = 0; j < out.length; j++) out[j] += wk * d[j];
+    });
+    writeAll(L, out);
+    lastData = out;
+    if (dotsOn) refreshDots();
+  }
 
   // ---- Repères des formes (back-office) ---------------------------------------------------
   const helpers = new Group();
@@ -664,7 +705,7 @@ export function createProbes(o: {
    * Charge une capture enregistrée (fichier « PRB1 ») : grille, forme et lumière telles qu'à
    * la capture, sans rien recalculer. `key` : forme au moment de la capture (voir `stale`).
    */
-  async function load(url: string, ref: { key: string; hour: number }) {
+  async function load(url: string, id: string, ref: { key: string; elevation: number; rising: boolean }) {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`Capture des sondes introuvable (${r.status})`);
     const f = decodeProbes(await r.arrayBuffer());
@@ -675,37 +716,42 @@ export function createProbes(o: {
     for (const m of f.mask) count += m;
     const total = f.res[0] * f.res[1] * f.res[2];
     const L: Layout = { box, rot: new Matrix4().makeRotationY(yaw), rotInv: new Matrix4().makeRotationY(-yaw), res, spacing: f.spacing, mask: f.mask, count, total, key: ref.key };
-    const ranges = slabRanges(L);
-    if (!ranges) throw new Error('Capture des sondes trop grande pour cet appareil');
-    buildSlabs(L, ranges);
-    for (const s of slabs) {
-      const g = s.grid as unknown as { _ensureTextures(): void };
-      g._ensureTextures();
-      renderer.initRenderTarget(rtOf(s.grid));
+    // Première capture chargée : sa grille est mise en place ; les suivantes de même forme s'y
+    // mélangent (une autre forme : gardée, mais pas affichée).
+    if (!lastLayout) {
+      const ranges = slabRanges(L);
+      if (!ranges) throw new Error('Capture des sondes trop grande pour cet appareil');
+      buildSlabs(L, ranges);
+      for (const s of slabs) {
+        const g = s.grid as unknown as { _ensureTextures(): void };
+        g._ensureTextures();
+        renderer.initRenderTarget(rtOf(s.grid));
+      }
+      lastLayout = L;
     }
-    writeAll(L, f.data);
-    lastLayout = L;
-    lastData = f.data;
-    lastValid = f.valid;
-    captured = { key: ref.key, hour: ref.hour, ms: 0, count, walls: f.walls };
+    if (lastLayout.key === L.key) L.mask = lastLayout.mask;
+    moments.set(id, { L: lastLayout.key === L.key ? lastLayout : L, data: f.data, valid: f.valid, walls: f.walls, elevation: ref.elevation, rising: ref.rising });
+    if (lastLayout.key === L.key) lastValid = f.valid;
     syncGrid();
+    blend(true);
     refreshDots();
-    return captured;
+    return { count, walls: f.walls };
   }
 
-  /** Dernière capture en fichier « PRB1 » (null : aucune). */
-  function save() {
-    const L = lastLayout;
-    if (!L || !lastData || !lastValid) return null;
+  /** Capture d'un moment en fichier « PRB1 » (null : pas capturé). */
+  function save(id: string) {
+    const m = moments.get(id);
+    if (!m) return null;
+    const L = m.L;
     return encodeProbes({
       res: [L.res.x, L.res.y, L.res.z],
       spacing: L.spacing,
       yaw: MathUtils.radToDeg(Math.atan2(L.rot.elements[8], L.rot.elements[0])),
       min: [L.box.min.x, L.box.min.y, L.box.min.z],
-      data: lastData,
+      data: m.data,
       mask: L.mask,
-      valid: lastValid,
-      walls: captured?.walls ?? 0,
+      valid: m.valid,
+      walls: m.walls,
     });
   }
 
@@ -713,8 +759,8 @@ export function createProbes(o: {
    * Capture la forme à l'heure actuelle : validité, puis lumière directe et rebonds.
    * `hide` : objets inutiles à l'intérieur (ville), masqués pendant la capture.
    */
-  async function capture(opts: { cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void } = {}) {
-    const { cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
+  async function capture(opts: { moment: { id: string; elevation: number; rising: boolean }; cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void }) {
+    const { moment, cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
     const L = layout();
     if (!L || !L.count) throw new Error('Aucune sonde : ajoutez une forme (boîte, sphère ou cylindre).');
     const ranges = L.tooBig ? null : slabRanges(L);
@@ -763,11 +809,13 @@ export function createProbes(o: {
       lastLayout = L;
       lastData = data;
       lastValid = valid;
+      moments.set(moment.id, { L, data: data!, valid, walls, elevation: moment.elevation, rising: moment.rising });
       captured = { key: L.key, hour, ms: Math.round(performance.now() - t0), count: L.count, walls };
     } finally {
       leave();
     }
     syncGrid();
+    blend(true);
     refreshDots();
     return captured;
   }
@@ -790,7 +838,7 @@ export function createProbes(o: {
     if (!dotsOn) return;
     const L = layout();
     if (!L || !L.count || L.tooBig) return;
-    const fresh = !!captured && !!lastLayout && !!lastData && !!lastValid && captured.key === L.key;
+    const fresh = !!lastLayout && !!lastData && !!lastValid && lastLayout.key === L.key;
     probeDots = new InstancedMesh(dotGeo, dotMat, L.count);
     probeDots.name = 'sondes-points';
     probeDots.renderOrder = 996;
@@ -842,9 +890,29 @@ export function createProbes(o: {
     /** Formes et réglages, à chaud (la capture n'est pas refaite : voir `stale`). */
     set(next: ProbesDef) {
       def = structuredClone(next);
+      // Moments supprimés : retirés du mélange.
+      const ids = new Set((def.moments ?? []).map((m) => m.id));
+      let gone = false;
+      for (const id of [...moments.keys()])
+        if (!ids.has(id)) {
+          moments.delete(id);
+          gone = true;
+        }
       syncShapes();
       syncGrid();
+      if (gone) blend(true);
       refreshDots();
+    },
+    /** Soleil actuel (chaque image) : hauteur (°) et part du lever ; mélange des moments. */
+    setSun(elevation: number, rising: number) {
+      sun.elevation = elevation;
+      sun.rising = rising;
+      blend();
+    },
+    /** Moments capturés ou chargés : forme de leur capture, sondes dans les murs, poids actuel. */
+    momentInfo(id: string) {
+      const m = moments.get(id);
+      return m ? { key: m.L.key, count: m.L.count, walls: m.walls, weight: weights.get(id) ?? 0 } : null;
     },
     shapeObject: (id: string) => shapeObjects.get(id)?.obj ?? null,
     showHelpers(on: boolean) {
@@ -859,8 +927,8 @@ export function createProbes(o: {
     get captured() {
       return captured;
     },
-    /** Formes ou espacement changés depuis la capture. */
-    stale: () => !!captured && layout()?.key !== captured.key,
+    /** Forme, espacement ou orientation changés depuis la capture affichée. */
+    stale: () => !!lastLayout && layout()?.key !== lastLayout.key,
     /** Grilles de la capture (une par tranche). */
     get grids() {
       return slabs.map((s) => s.grid);
@@ -877,6 +945,8 @@ export function createProbes(o: {
       captured = lastLayout = null;
       lastData = null;
       lastValid = null;
+      moments.clear();
+      weights = new Map();
       refreshDots();
     },
     dispose() {

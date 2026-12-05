@@ -198,13 +198,18 @@ export interface Viewer {
       /** Repère 3D d'une forme (cible du gizmo). */
       shapeObject(id: string): Object3D | null;
       /** Sondes de la forme (nombre, grille) ; null : aucune forme active. */
-      layout(): { count: number; total: number; resolution: [number, number, number]; tooBig: boolean } | null;
-      /** Capture à l'heure actuelle (objets ignorés masqués). */
-      capture(onProgress?: (p: number) => void): Promise<{ key: string; hour: number; ms: number; count: number; walls: number } | null>;
+      layout(): { count: number; total: number; resolution: [number, number, number]; tooBig: boolean; key: string } | null;
+      /**
+       * Capture d'un moment : l'heure passe à `hour` (figée pendant la capture), objets ignorés
+       * masqués. Renvoie aussi le soleil de la capture (hauteur, sens).
+       */
+      capture(id: string, hour: number, onProgress?: (p: number) => void): Promise<{ key: string; hour: number; ms: number; count: number; walls: number; elevation: number; rising: boolean } | null>;
       /** Dernière capture (ou capture enregistrée chargée) ; `key` : forme à ce moment ; null : aucune. */
       readonly captured: { key: string; hour: number; ms: number; count: number; walls: number } | null;
-      /** Dernière capture en fichier compact, à enregistrer (null : aucune). */
-      file(): ArrayBuffer | null;
+      /** Capture d'un moment en fichier compact, à enregistrer (null : pas capturé). */
+      file(id: string): ArrayBuffer | null;
+      /** Moment capturé ou chargé : forme de sa capture, sondes dans les murs, poids dans le mélange actuel. */
+      moment(id: string): { key: string; count: number; walls: number; weight: number } | null;
       /** Formes ou espacement changés depuis la capture. */
       stale(): boolean;
       /** Sondes affichées en sphères. */
@@ -472,7 +477,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       // La lumière du soleil prend la couleur de l'atmosphère (orangée au coucher).
       shadows.setSunTint(proceduralSky.sunTint(skySunTint));
       // Lumière en dégradé : hauteur du soleil et sens de sa course (lever ou coucher).
-      lighting.setSun(s.elevation, risingWeight(sunSlope(timeOfDay.cycle, timeOfDay.hour)));
+      const rising = risingWeight(sunSlope(timeOfDay.cycle, timeOfDay.hour));
+      lighting.setSun(s.elevation, rising);
+      probes.setSun(s.elevation, rising);
       lighting.update(performance.now());
     } else shadows.setSunTint(null);
     const e = lighting.settings;
@@ -504,9 +511,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Sondes de lumière : illumination globale approchée dans la forme définie au back-office.
   const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }>, initial: model.lighting?.probes });
   for (const a of assets) probes.apply(a.root);
-  // Capture enregistrée : chargée telle quelle (le site ne capture jamais).
-  const probeRef = model.lighting?.probes?.capture;
-  if (probeRef) probes.load(`${withBase(probeRef.file)}?v=${probeRef.v}`, probeRef).catch((e) => console.warn('[viewer] sondes :', e));
+  // Moments capturés : chargés tels quels, l'un après l'autre (le site ne capture jamais).
+  void (async () => {
+    for (const m of model.lighting?.probes?.moments ?? []) {
+      if (!m.capture) continue;
+      await probes.load(`${withBase(m.capture.file)}?v=${m.capture.v}`, m.id, m.capture).catch((e) => console.warn(`[viewer] sondes (${m.name ?? m.id}) :`, e));
+    }
+  })();
   // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
   const pointLights = createPointLights(scene, model.lighting?.pointLights, lowGfx);
   const materialLook = createMaterialLook();
@@ -1360,18 +1371,30 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         shapeObject: (id) => probes.shapeObject(id),
         layout() {
           const L = probes.layout();
-          return L && { count: L.count, total: L.total, resolution: L.res.toArray() as [number, number, number], tooBig: !!L.tooBig };
+          return L && { count: L.count, total: L.total, resolution: L.res.toArray() as [number, number, number], tooBig: !!L.tooBig, key: L.key };
         },
-        capture: (onProgress) => {
-          // Objets ignorés à la capture (la ville, vue seulement par les ouvertures) : plus rapide.
-          const ignore = probes.def.ignore ?? [];
-          const hide = assets.filter((a) => ignore.includes(objOf(a).id)).map((a) => a.root);
-          return probes.capture({ hour: timeOfDay.hour, onProgress, hide });
+        async capture(id, hour, onProgress) {
+          // Heure du moment, figée pendant la capture ; ciel et lumière laissés se poser.
+          editHoldUntil = Infinity;
+          try {
+            timeOfDay.setHour(hour, 0);
+            for (let i = 0; i < 45; i++) await new Promise((r) => requestAnimationFrame(r));
+            const elevation = shadows.sun.elevation;
+            const rising = sunSlope(timeOfDay.cycle, timeOfDay.hour) >= 0;
+            // Objets ignorés à la capture (la ville, vue seulement par les ouvertures) : plus rapide.
+            const ignore = probes.def.ignore ?? [];
+            const hide = assets.filter((a) => ignore.includes(objOf(a).id)).map((a) => a.root);
+            const r = await probes.capture({ moment: { id, elevation, rising }, hour: timeOfDay.hour, onProgress, hide });
+            return r && { ...r, elevation, rising };
+          } finally {
+            editHoldUntil = performance.now() + 5000;
+          }
         },
         get captured() {
           return probes.captured;
         },
-        file: () => probes.save(),
+        file: (id) => probes.save(id),
+        moment: (id) => probes.momentInfo(id),
         stale: () => probes.stale(),
         showProbes: (on) => probes.showProbes(on),
         preview: (on) => {

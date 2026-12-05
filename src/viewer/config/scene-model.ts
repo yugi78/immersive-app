@@ -560,9 +560,22 @@ export interface ProbesDef {
   enabled?: boolean;
   /** Objets masqués pendant la capture (ex. la ville, vue seulement par les ouvertures). */
   ignore?: string[];
-  /** Capture enregistrée (fichier chargé par le site, en ligne comme en local). */
+  /**
+   * Moments de la journée capturés (nuit, coucher, jour…) : la lumière des sondes passe de
+   * l'un à l'autre selon la hauteur du soleil, comme le dégradé de la lumière du ciel.
+   */
+  moments?: ProbeMomentDef[];
+}
+/** Un moment de la journée et sa capture. */
+export interface ProbeMomentDef {
+  id: string;
+  name?: string;
+  /** Heure de la capture (le soleil y est à la hauteur voulue). */
+  hour: number;
+  /** Capture enregistrée (fichier chargé par le site) ; absente : pas encore capturé. */
   capture?: ProbeCaptureDef;
 }
+export const MAX_PROBE_MOMENTS = 8;
 /** Capture de sondes enregistrée (public/projects/<projet>/probes/). */
 export interface ProbeCaptureDef {
   /** Fichier depuis la racine du site (« /projects/<projet>/probes/<nom>.bin »). */
@@ -571,10 +584,11 @@ export interface ProbeCaptureDef {
   v: number;
   /** Forme, espacement et orientation au moment de la capture : capture à refaire s'ils changent. */
   key: string;
-  /** Heure de la capture. */
-  hour: number;
+  /** Hauteur du soleil à la capture (°) et sens de sa course (vrai : il montait). */
+  elevation: number;
+  rising: boolean;
 }
-export const DEFAULT_PROBES: Required<Omit<ProbesDef, 'shapes' | 'ignore' | 'capture'>> = { spacing: 3, yaw: 0, gain: 6, bounces: 2, enabled: true };
+export const DEFAULT_PROBES: Required<Omit<ProbesDef, 'shapes' | 'ignore' | 'moments'>> = { spacing: 3, yaw: 0, gain: 6, bounces: 2, enabled: true };
 export const MAX_PROBE_SHAPES = 32;
 
 export interface LightingDef {

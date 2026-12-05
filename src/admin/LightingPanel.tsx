@@ -1063,7 +1063,7 @@ export function LightingSection({
       )}
       {sel === 'probes' && (
         <Inspect id="light:probes" open close={() => setSel(null)} title="Sondes de lumière" subtitle="Réglages et capture" icon={<Icon.gear size={15} />}>
-          <ProbesSettings probes={probes} objects={objects} onChange={patchProbes} />
+          <ProbesSettings probes={probes} objects={objects} ramp={lighting?.environment?.skyLightRamp} onChange={patchProbes} />
         </Inspect>
       )}
       {selShape && (

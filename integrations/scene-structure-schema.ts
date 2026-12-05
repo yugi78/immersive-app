@@ -389,7 +389,7 @@ function environment(e: unknown) {
 function probes(v: unknown) {
   if (v === undefined) return undefined;
   if (!isObj(v)) throw new Error('lighting.probes : objet attendu');
-  for (const key of Object.keys(v)) if (!['shapes', 'spacing', 'yaw', 'gain', 'bounces', 'enabled', 'ignore', 'capture'].includes(key)) throw new Error(`lighting.probes.${key} : réglage inconnu`);
+  for (const key of Object.keys(v)) if (!['shapes', 'spacing', 'yaw', 'gain', 'bounces', 'enabled', 'ignore', 'moments'].includes(key)) throw new Error(`lighting.probes.${key} : réglage inconnu`);
   let shapes: Json[] | undefined;
   if (v.shapes !== undefined) {
     if (!Array.isArray(v.shapes) || v.shapes.length > 32) throw new Error('lighting.probes.shapes : liste (32 au plus) attendue');
@@ -432,16 +432,32 @@ function probes(v: unknown) {
       if (!Array.isArray(v.ignore) || v.ignore.length > 64 || v.ignore.some((t) => typeof t !== 'string' || !ID.test(t))) throw new Error("lighting.probes.ignore : liste d'objets attendue");
       return v.ignore.length ? (v.ignore as string[]) : undefined;
     })(),
-    capture: (() => {
-      const c = v.capture;
-      if (c === undefined) return undefined;
-      const n = 'lighting.probes.capture';
-      if (!isObj(c)) throw new Error(`${n} : objet attendu`);
-      for (const key of Object.keys(c)) if (!['file', 'v', 'key', 'hour'].includes(key)) throw new Error(`${n}.${key} : réglage inconnu`);
-      if (typeof c.file !== 'string' || !/^\/projects\/[a-z0-9][a-z0-9-]{0,62}\/probes\/[\w-]{1,60}\.bin$/.test(c.file)) throw new Error(`${n}.file : fichier de sondes attendu (/projects/<projet>/probes/<nom>.bin)`);
-      if (typeof c.v !== 'number' || !Number.isFinite(c.v) || c.v < 0) throw new Error(`${n}.v : nombre attendu`);
-      if (typeof c.key !== 'string' || c.key.length > 20000) throw new Error(`${n}.key : texte attendu`);
-      return { file: c.file, v: Math.round(c.v), key: c.key, hour: range(c.hour, `${n}.hour`, 0, 24) ?? 0 };
+    moments: (() => {
+      if (v.moments === undefined) return undefined;
+      if (!Array.isArray(v.moments) || v.moments.length > 8) throw new Error('lighting.probes.moments : liste (8 au plus) attendue');
+      const ids = new Set<string>();
+      const list = v.moments.map((m: unknown, i: number) => {
+        const n = `lighting.probes.moments[${i}]`;
+        if (!isObj(m)) throw new Error(`${n} : objet attendu`);
+        for (const key of Object.keys(m)) if (!['id', 'name', 'hour', 'capture'].includes(key)) throw new Error(`${n}.${key} : réglage inconnu`);
+        if (typeof m.id !== 'string' || !ID.test(m.id) || ids.has(m.id)) throw new Error(`${n}.id : identifiant unique attendu`);
+        ids.add(m.id);
+        if (m.name !== undefined && typeof m.name !== 'string') throw new Error(`${n}.name : texte attendu`);
+        let capture: Json | undefined;
+        const c = m.capture;
+        if (c !== undefined) {
+          const cn = `${n}.capture`;
+          if (!isObj(c)) throw new Error(`${cn} : objet attendu`);
+          for (const key of Object.keys(c)) if (!['file', 'v', 'key', 'elevation', 'rising'].includes(key)) throw new Error(`${cn}.${key} : réglage inconnu`);
+          if (typeof c.file !== 'string' || !/^\/projects\/[a-z0-9][a-z0-9-]{0,62}\/probes\/[\w-]{1,60}\.bin$/.test(c.file)) throw new Error(`${cn}.file : fichier de sondes attendu (/projects/<projet>/probes/<nom>.bin)`);
+          if (typeof c.v !== 'number' || !Number.isFinite(c.v) || c.v < 0) throw new Error(`${cn}.v : nombre attendu`);
+          if (typeof c.key !== 'string' || c.key.length > 20000) throw new Error(`${cn}.key : texte attendu`);
+          if (typeof c.rising !== 'boolean') throw new Error(`${cn}.rising : vrai ou faux attendu`);
+          capture = { file: c.file, v: Math.round(c.v), key: c.key, elevation: range(c.elevation, `${cn}.elevation`, -90, 90) ?? 0, rising: c.rising };
+        }
+        return clean({ id: m.id, name: typeof m.name === 'string' ? m.name.trim().slice(0, 40).trim() || undefined : undefined, hour: range(m.hour, `${n}.hour`, 0, 24) ?? 0, capture });
+      });
+      return list.length ? list : undefined;
     })(),
   });
   return Object.keys(out).length ? out : undefined;
