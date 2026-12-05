@@ -14,6 +14,7 @@ import { fullCycle } from '../viewer/scene/sunCycle';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { Slider } from './fields';
 import { ColorRamp } from './colorRamp';
+import { SkyLightRampField } from './skyLightRampField';
 
 /**
  * Lumières de la scène (outliner de l'onglet Outils, administration locale) :
@@ -78,7 +79,7 @@ function FadeField({ label, value, min, max, onChange }: { label: string; value:
  */
 function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentDef) => void }) {
   const viewer = useViewer();
-  useHour();
+  const hour = useHour();
   const sky: SkyShaderDef = { ...DEFAULT_SKY_SHADER, ...env.sky };
   const set = (patch: Partial<SkyShaderDef>) => onChange({ sky: { ...env.sky, ...patch } });
   const sun = viewer?.lighting.sun;
@@ -145,6 +146,17 @@ function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentD
       </label>
       {!env.skyLight && <ColorField label="Couleur de la lumière" value={env.color} onChange={(color) => onChange({ color })} />}
       {env.skyLight && (
+        <Switch
+          label="Lumière unie en dégradé selon l’heure"
+          hint="Au lieu de la lumière cuite du ciel affiché : une couleur unie, la même dans toutes les directions, qui suit la hauteur du soleil (nuit, lever, lumière dorée, jour, coucher). Le ciel affiché ne change pas"
+          checked={env.skyLightMode === 'ramp'}
+          onChange={(on) => onChange({ skyLightMode: on ? 'ramp' : 'bake' })}
+        />
+      )}
+      {env.skyLight && env.skyLightMode === 'ramp' && (
+        <SkyLightRampField ramp={env.skyLightRamp} cycle={viewer?.time.cycle ?? null} hour={hour} onChange={(skyLightRamp) => onChange({ skyLightRamp })} />
+      )}
+      {env.skyLight && env.skyLightMode !== 'ramp' && (
         <>
           {num('Lumière du ciel — contraste dessus / côtés', 'lightContrast', 0, 1.5, 0.01)}
           <span className="bo-field__hint">

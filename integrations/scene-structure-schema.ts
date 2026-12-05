@@ -341,6 +341,30 @@ function environment(e: unknown) {
     });
     if (Object.keys(out).length) sky = out as Record<string, number | boolean | string | [number, string][]>;
   }
+  /** Dégradé de la lumière du ciel : couleurs et hauteurs du soleil, dans l'ordre. */
+  let skyLightRamp: Record<string, string | number> | undefined;
+  if (e.skyLightRamp !== undefined) {
+    if (!isObj(e.skyLightRamp)) throw new Error(`${n}.skyLightRamp : objet attendu`);
+    const k = e.skyLightRamp;
+    const m = `${n}.skyLightRamp`;
+    const known = ['night', 'sunrise', 'golden', 'day', 'sunset', 'nightElevation', 'goldenElevation', 'dayElevation'];
+    for (const key of Object.keys(k)) if (!known.includes(key)) throw new Error(`${m}.${key} : réglage inconnu`);
+    const out = clean({
+      night: color(k.night, `${m}.night`),
+      sunrise: color(k.sunrise, `${m}.sunrise`),
+      golden: color(k.golden, `${m}.golden`),
+      day: color(k.day, `${m}.day`),
+      sunset: color(k.sunset, `${m}.sunset`),
+      nightElevation: range(k.nightElevation, `${m}.nightElevation`, -30, -0.5),
+      goldenElevation: range(k.goldenElevation, `${m}.goldenElevation`, 0.5, 45),
+      dayElevation: range(k.dayElevation, `${m}.dayElevation`, 1, 60),
+    });
+    const g = (out.goldenElevation as number | undefined) ?? 8;
+    const d = (out.dayElevation as number | undefined) ?? 30;
+    if (d <= g) throw new Error(`${m} : le plein jour doit être plus haut que la lumière dorée`);
+    if (Object.keys(out).length) skyLightRamp = out as Record<string, string | number>;
+  }
+  if (e.skyLightMode !== undefined && e.skyLightMode !== 'bake' && e.skyLightMode !== 'ramp') throw new Error(`${n}.skyLightMode : bake ou ramp`);
   const environment = clean({
     mode: e.mode as 'color' | 'hdr' | 'sky' | undefined,
     color: color(e.color, `${n}.color`),
@@ -349,6 +373,8 @@ function environment(e: unknown) {
     hdrLight: bool(e.hdrLight, `${n}.hdrLight`),
     sky,
     skyLight: bool(e.skyLight, `${n}.skyLight`),
+    skyLightMode: e.skyLightMode as 'bake' | 'ramp' | undefined,
+    skyLightRamp,
     dawn,
     dusk,
     intensity: range(e.intensity, `${n}.intensity`, 0, 20),

@@ -259,6 +259,14 @@ export interface EnvironmentDef {
   sky?: Partial<SkyShaderDef>;
   /** Le ciel procédural éclaire la scène (vrai par défaut) ; sinon : couleur unie. */
   skyLight?: boolean;
+  /**
+   * Lumière du ciel sur la scène : « bake » = cuite depuis le ciel affiché (dessus bleu,
+   * côtés plus clairs) ; « ramp » = couleur unie, la même dans toutes les directions,
+   * prise dans un dégradé selon la hauteur du soleil (le ciel affiché ne change pas).
+   */
+  skyLightMode?: 'bake' | 'ramp';
+  /** Dégradé de la lumière unie (mode « ramp »). */
+  skyLightRamp?: Partial<SkyLightRampDef>;
   /** Intensité (1 : neutre). */
   intensity?: number;
   /** Rotation autour de la verticale (degrés). */
@@ -268,6 +276,42 @@ export interface EnvironmentDef {
   /** Afficher l'environnement en arrière-plan (sinon : la couleur de la brume). */
   background?: boolean;
 }
+/**
+ * Dégradé de la lumière du ciel selon la hauteur du soleil (mode « ramp ») : une couleur
+ * par étape de la journée, placée par la hauteur du soleil, pas par l'heure. Les étapes
+ * suivent donc le cycle (lever, coucher, décalage d'heure) sans être déplacées à la main.
+ * Couleurs = lumière reçue (× intensité de l'environnement) : blanc pur = environnement
+ * blanc. Entre deux étapes, courbe douce sans dépassement ; à l'horizon, lever le matin, coucher le soir.
+ */
+export interface SkyLightRampDef {
+  /** Nuit (soleil sous nightElevation). */
+  night: string;
+  /** Lever du soleil (soleil à l'horizon, montant). */
+  sunrise: string;
+  /** Lumière dorée (soleil à goldenElevation, matin et soir) : entre l'orangé et le jour. */
+  golden: string;
+  /** Plein jour (soleil au-dessus de dayElevation). */
+  day: string;
+  /** Coucher du soleil (soleil à l'horizon, descendant). */
+  sunset: string;
+  /** Hauteur du soleil (°) où commence la nuit (sous l'horizon). */
+  nightElevation: number;
+  /** Hauteur du soleil (°) de la lumière dorée. */
+  goldenElevation: number;
+  /** Hauteur du soleil (°) où commence le plein jour. */
+  dayElevation: number;
+}
+/** Valeurs proches de la lumière cuite du ciel par défaut, sans son bleu (mesurées). */
+export const DEFAULT_SKY_LIGHT_RAMP: SkyLightRampDef = {
+  night: '#2a2f42',
+  sunrise: '#815030',
+  golden: '#b89a5c',
+  day: '#dbd7cf',
+  sunset: '#815030',
+  nightElevation: -10,
+  goldenElevation: 8,
+  dayElevation: 30,
+};
 /**
  * Soleil : lumière directionnelle unique, avec ombre portée. La lumière qu'il apporte
  * s'AJOUTE à celle de l'environnement (la texture contient déjà le jour photographié).
@@ -492,6 +536,8 @@ export const DEFAULT_ENVIRONMENT: Required<EnvironmentDef> = {
   dusk: [19.5, 21.5],
   sky: {},
   skyLight: true,
+  skyLightMode: 'bake',
+  skyLightRamp: {},
   intensity: 1,
   rotation: 0,
   tint: '#ffffff',

@@ -3193,6 +3193,55 @@ select.bo-input {
 .bo-ramp__stop.is-on {
   box-shadow: 0 0 0 2px var(--bo-accent), 0 1px 3px rgb(0 0 0 / 0.25);
 }
+.bo-skyramp__bar {
+  cursor: default;
+}
+/* Repères fins : le dégradé reste visible entre le lever et le jour, rapprochés. */
+.bo-skyramp__bar .bo-ramp__stop {
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+}
+.bo-skyramp__now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+.bo-skyramp__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.bo-skyramp__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  cursor: pointer;
+}
+.bo-skyramp__step.is-on {
+  box-shadow: 0 0 0 2px var(--bo-accent);
+}
+.bo-skyramp__chip {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
+}
 .bo-ramp__ends {
   display: flex;
   justify-content: space-between;

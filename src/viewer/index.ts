@@ -7,6 +7,7 @@ import { createMist } from './scene/mist';
 import { createSky, createSkyUniforms } from './scene/sky';
 import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
+import { risingWeight, sunSlope } from './scene/skyLightRamp';
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
@@ -442,6 +443,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       proceduralSky.setPostTone(post.settings.toneMapping, post.settings.exposure);
       // La lumière du soleil prend la couleur de l'atmosphère (orangée au coucher).
       shadows.setSunTint(proceduralSky.sunTint(skySunTint));
+      // Lumière en dégradé : hauteur du soleil et sens de sa course (lever ou coucher).
+      lighting.setSun(s.elevation, risingWeight(sunSlope(timeOfDay.cycle, timeOfDay.hour)));
       lighting.update(performance.now());
     } else shadows.setSunTint(null);
     const e = lighting.settings;

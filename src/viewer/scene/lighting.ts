@@ -21,6 +21,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, type EnvironmentDef } from '../config/scene-model';
 import type { ProceduralSky } from './proceduralSky';
 import { nightMix, type Sky } from './sky';
+import { fullRamp, rampColor } from './skyLightRamp';
 
 /**
  * Éclairage des matériaux éclairés (MeshStandardMaterial) : ENVIRONNEMENT (lumière ambiante
@@ -172,7 +173,23 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   /** Lumière visée (teinte et contraste appliqués) ; la sonde la rejoint en douceur. */
   const skyTarget = new SphericalHarmonics3();
   const tintVec = new Vector3();
-  const useProbe = () => skyLit() && proc.probeReady;
+  /** Lumière unie en dégradé selon la hauteur du soleil (sans lecture du ciel cuit). */
+  const rampLit = () => skyLit() && env.skyLightMode === 'ramp';
+  const useProbe = () => skyLit() && (rampLit() || proc.probeReady);
+  /** Soleil de la scène (fixé par le viewer à chaque image) : hauteur (°) et part du lever. */
+  let sunElevation = 45;
+  let sunRising = 0.5;
+  const rampLinear = new Color();
+  /** Harmoniques d'une lumière uniforme : seule la bande 0 (radiance L → L × 2√π). */
+  function rampSH() {
+    rampColor(fullRamp(env.skyLightRamp), sunElevation, sunRising, rampLinear);
+    skySH.zero();
+    skySH.coefficients[0].set(rampLinear.r, rampLinear.g, rampLinear.b).multiplyScalar(2 * Math.sqrt(Math.PI));
+    // Calculée (pas lue avec retard comme la lumière cuite) : appliquée telle quelle, la
+    // courbe du dégradé est déjà douce (mesuré : un lissage n'apporte rien).
+    snapProbe = true;
+    applyProbe();
+  }
   /** Prochaine lumière reçue appliquée telle quelle (premier calcul, changement de mode). */
   let snapProbe = true;
   let probeMoving = false;
@@ -196,6 +213,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     } else probeMoving = true;
   }
   proc.onLight((sh) => {
+    // Lecture encore en vol au passage au dégradé : ignorée.
+    if (rampLit()) return;
     skySH.copy(sh);
     applyProbe();
   });
@@ -223,7 +242,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   /** Sonde dans la scène seulement quand elle éclaire (sinon aucun coût). */
   function syncProbe() {
     const on = useProbe() && built.indexOf('sky:') === 0;
-    proc.setLightWanted(on);
+    proc.setLightWanted(on && !rampLit());
     if (on && !skyProbe.parent) {
       scene.add(skyProbe);
       snapProbe = true;
@@ -237,7 +256,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   async function rebuild() {
     const hdrMode = env.mode === 'hdr' && !!env.file;
     const key = skyMode()
-      ? `sky:${env.skyLight !== false ? 'lit' : `color:${env.color}`}`
+      ? `sky:${env.skyLight !== false ? `lit:${env.skyLightMode}` : `color:${env.color}`}`
       : hdrMode
         ? `hdr:${env.file}|${env.nightFile}|${env.hdrLight !== false ? 'lit' : `color:${env.color}`}`
         : `color:${env.color}`;
@@ -252,7 +271,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       if (night) nightEnv = pmrem.fromEquirectangular(night);
     } else if (skyLit()) dayEnv = null;
     else dayEnv = fromColor(env.color);
-    if (!skyLit() || proc.probeReady) {
+    if (!skyLit() || useProbe()) {
       skyEnv?.dispose();
       skyEnv = null;
     }
@@ -269,7 +288,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       // Brume : l'image cuite du ciel procédural.
       sky.uniforms.tSkyDay.value = sky.uniforms.tSkyNight.value = proc.texture;
       proc.bake(performance.now(), true);
-      if (useProbe()) await proc.lightSettled();
+      if (rampLit()) rampSH();
+      else if (useProbe()) await proc.lightSettled();
       else if (skyLit()) skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
     } else {
       sky.uniforms.tSkyDay.value = day;
@@ -371,6 +391,14 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       pending = pending.then(rebuild).then(syncBackground);
       return pending;
     },
+    /**
+     * Soleil de la scène (chaque image, avant update) : hauteur (°) et part du lever
+     * (0 : coucher, 1 : lever), pour la lumière en dégradé.
+     */
+    setSun(elevation: number, rising: number) {
+      sunElevation = elevation;
+      sunRising = rising;
+    },
     /** Heure de la scène (chaque image) : fondu jour / nuit des images HDR. */
     setHour(h: number) {
       hour = h;
@@ -386,6 +414,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       // Harmoniques : relues par le ciel lui-même à la cuisson (abonnement plus haut).
       if (useProbe()) {
         proc.bake(now);
+        if (rampLit()) rampSH();
         smoothProbe(now);
         return;
       }
