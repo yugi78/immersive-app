@@ -169,24 +169,65 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   const skyProbe = new LightProbe();
   skyProbe.name = 'lumière-du-ciel';
   const skySH = new SphericalHarmonics3();
+  /** Lumière visée (teinte et contraste appliqués) ; la sonde la rejoint en douceur. */
+  const skyTarget = new SphericalHarmonics3();
   const tintVec = new Vector3();
   const useProbe = () => skyLit() && proc.probeReady;
+  /** Prochaine lumière reçue appliquée telle quelle (premier calcul, changement de mode). */
+  let snapProbe = true;
+  let probeMoving = false;
+  let lastNow = 0;
   function applyProbe() {
-    skyProbe.sh.copy(skySH);
+    skyTarget.copy(skySH);
     const t = uniforms.uEnvTint.value;
     tintVec.set(t.r, t.g, t.b);
-    for (const c of skyProbe.sh.coefficients) c.multiply(tintVec);
+    // Contraste haut / côtés : 1 = la lumière du ciel telle quelle (côtés éclairés par
+    // l'horizon, dessus par le zénith) ; 0 = même lumière dans toutes les directions.
+    const k = env.sky?.lightContrast ?? DEFAULT_SKY_SHADER.lightContrast;
+    skyTarget.coefficients.forEach((c, i) => {
+      c.multiply(tintVec);
+      if (i > 0) c.multiplyScalar(k);
+    });
     skyProbe.intensity = env.intensity;
+    if (snapProbe) {
+      skyProbe.sh.copy(skyTarget);
+      snapProbe = false;
+      probeMoving = false;
+    } else probeMoving = true;
   }
   proc.onLight((sh) => {
     skySH.copy(sh);
     applyProbe();
   });
+  /**
+   * La sonde rejoint la lumière visée en quelques images (constante de temps 40 ms) : la
+   * lecture du ciel arrive une à deux images après la cuisson, parfois deux d'un coup ;
+   * sans ce lissage, un léger à-coup se verrait sur toute l'image pendant une transition.
+   */
+  function smoothProbe(now: number) {
+    const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.1) : 0;
+    lastNow = now;
+    if (!probeMoving || dt <= 0) return;
+    const a = 1 - Math.exp(-dt / 0.04);
+    let left = 0;
+    skyProbe.sh.coefficients.forEach((c, i) => {
+      const t = skyTarget.coefficients[i];
+      c.lerp(t, a);
+      left = Math.max(left, Math.abs(c.x - t.x), Math.abs(c.y - t.y), Math.abs(c.z - t.z));
+    });
+    if (left < 1e-5) {
+      skyProbe.sh.copy(skyTarget);
+      probeMoving = false;
+    }
+  }
   /** Sonde dans la scène seulement quand elle éclaire (sinon aucun coût). */
   function syncProbe() {
     const on = useProbe() && built.indexOf('sky:') === 0;
     proc.setLightWanted(on);
-    if (on && !skyProbe.parent) scene.add(skyProbe);
+    if (on && !skyProbe.parent) {
+      scene.add(skyProbe);
+      snapProbe = true;
+    }
     if (!on && skyProbe.parent) skyProbe.removeFromParent();
   }
 
@@ -342,9 +383,14 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     update(now: number) {
       if (!skyMode() || built.indexOf('sky:') !== 0) return;
       proc.setTime(now / 1000);
-      if (!proc.bake(now)) return;
       // Harmoniques : relues par le ciel lui-même à la cuisson (abonnement plus haut).
-      if (useProbe()) return;
+      if (useProbe()) {
+        proc.bake(now);
+        smoothProbe(now);
+        return;
+      }
+      // Carte préfiltrée (sans rendu flottant) : coûteuse, recalcul espacé.
+      if (!proc.bake(now, false, true)) return;
       if (skyLit()) {
         skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
         scene.environment = skyEnv.texture;

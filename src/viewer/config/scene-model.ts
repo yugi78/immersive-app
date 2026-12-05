@@ -197,6 +197,11 @@ export interface SkyShaderDef {
   sunColor: boolean;
   /** Intensité de la voie lactée (0 : aucune). */
   milkyWay: number;
+  /**
+   * Contraste de la lumière du ciel sur la scène, entre le dessus et les côtés (1 : tel que le
+   * ciel l'envoie, côtés éclairés par l'horizon et dessus par le zénith ; 0 : même lumière partout).
+   */
+  lightContrast: number;
   /** Couleur des nuages la nuit. */
   nightCloud: string;
   /**
@@ -223,6 +228,7 @@ export const DEFAULT_SKY_SHADER: SkyShaderDef = {
   sunset: 3,
   sunColor: true,
   milkyWay: 1,
+  lightContrast: 1,
   nightCloud: '#2b3448',
   nightRamp: [
     [0, '#1a2238'],

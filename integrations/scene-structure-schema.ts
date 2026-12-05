@@ -315,7 +315,7 @@ function environment(e: unknown) {
     if (!isObj(e.sky)) throw new Error(`${n}.sky : objet attendu`);
     const k = e.sky;
     const m = `${n}.sky`;
-    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'cloudDetail', 'cloudMotion', 'stars', 'moonSize', 'sunSize', 'sunset', 'sunColor', 'milkyWay', 'nightCloud', 'nightRamp'];
+    const known = ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'exposure', 'showSunDisc', 'cloudCoverage', 'cloudDensity', 'cloudElevation', 'cloudDetail', 'cloudMotion', 'stars', 'moonSize', 'sunSize', 'sunset', 'sunColor', 'milkyWay', 'lightContrast', 'nightCloud', 'nightRamp'];
     for (const key of Object.keys(k)) if (!known.includes(key)) throw new Error(`${m}.${key} : réglage inconnu`);
     const out = clean({
       turbidity: range(k.turbidity, `${m}.turbidity`, 0, 20),
@@ -335,6 +335,7 @@ function environment(e: unknown) {
       sunset: range(k.sunset, `${m}.sunset`, 0, 10),
       sunColor: bool(k.sunColor, `${m}.sunColor`),
       milkyWay: range(k.milkyWay, `${m}.milkyWay`, 0, 5),
+      lightContrast: range(k.lightContrast, `${m}.lightContrast`, 0, 1.5),
       nightCloud: color(k.nightCloud, `${m}.nightCloud`),
       nightRamp: ramp(k.nightRamp, `${m}.nightRamp`),
     });

@@ -410,7 +410,9 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     depthWrite: false,
   });
   const downQuad = new FullScreenQuad(downMat);
-  const lightPixels = new Float32Array(LW * LH * 4);
+  /** Lectures en cours (au plus 3, chacune avec son tampon) : une nouvelle à chaque cuisson. */
+  const readBuffers = [0, 1, 2].map(() => new Float32Array(LW * LH * 4));
+  let lightPixels = readBuffers[0];
   // Base des harmoniques et poids (angle solide) de chaque pixel, calculés une fois.
   const shBasis = new Float32Array(LW * LH * 9);
   const shWeight = new Float32Array(LW * LH);
@@ -433,6 +435,9 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
   const lightSH = new SphericalHarmonics3();
   const lightListeners = new Set<(sh: SphericalHarmonics3) => void>();
   let reading: Promise<void> | null = null;
+  const busy = new Set<Float32Array>();
+  let readSeq = 0;
+  let appliedSeq = 0;
   let readAgain = false;
   let probeOk = probeSupported;
   /** Lumière demandée (le ciel éclaire la scène) : sinon, pas de réduction ni de lecture. */
@@ -459,16 +464,26 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
     for (const v of c) v.multiplyScalar(norm);
   }
 
-  /** Relit l'image réduite (sans attendre le GPU) puis prévient les abonnés. */
+  /**
+   * Relit l'image réduite sans attendre le GPU (résultat une à deux images plus tard), puis
+   * prévient les abonnés. Plusieurs lectures peuvent se chevaucher ; un résultat plus ancien
+   * que le dernier appliqué est ignoré.
+   */
   function readLight(): Promise<void> {
     if (!lightRT || !probeOk) return Promise.resolve();
-    if (reading) {
+    const buf = readBuffers.find((b) => !busy.has(b));
+    if (!buf) {
       readAgain = true;
-      return reading;
+      return reading ?? Promise.resolve();
     }
-    reading = renderer
-      .readRenderTargetPixelsAsync(lightRT, 0, 0, LW, LH, lightPixels)
+    busy.add(buf);
+    const seq = ++readSeq;
+    const p = renderer
+      .readRenderTargetPixelsAsync(lightRT, 0, 0, LW, LH, buf)
       .then(() => {
+        if (seq < appliedSeq) return;
+        appliedSeq = seq;
+        lightPixels = buf;
         projectSH();
         for (const l of lightListeners) l(lightSH);
       })
@@ -477,13 +492,16 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
         console.warn('[ciel] lecture de la lumière du ciel impossible : carte préfiltrée à la place', err);
       })
       .finally(() => {
-        reading = null;
-        if (readAgain) {
+        busy.delete(buf);
+        if (reading === p) reading = null;
+        if (readAgain && probeOk) {
           readAgain = false;
+          // Image réduite déjà à jour (dernière cuisson) : relue.
           void readLight();
         }
       });
-    return reading;
+    reading = p;
+    return p;
   }
 
   const cfg: SkyShaderDef = { ...DEFAULT_SKY_SHADER };
@@ -605,13 +623,18 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
       if (cfg.cloudMotion !== false) uniforms.time.value = t;
     },
     /**
-     * Recalcule l'image équirectangulaire si le ciel a changé (au plus toutes les 100 ms,
-     * 250 ms sur mobile ; nuages : toutes les 2 s). Retourne vrai si elle a été recalculée.
+     * Recalcule l'image équirectangulaire si le ciel a changé : à CHAQUE image tant qu'il
+     * change (soleil, heure, réglages), pour que la brume et la lumière suivent le ciel sans
+     * palier (une transition jour / nuit rapide en paliers de 100 à 250 ms « clignotait » :
+     * toute l'image change d'un coup). Coût : le ciel sur 512 × 256 px (256 × 128 sur
+     * mobile), bien moins que l'écran. Nuages seuls qui dérivent : 4 fois par seconde.
+     * `throttled` (lumière par carte préfiltrée, coûteuse) : au plus toutes les 100 ms
+     * (250 ms sur mobile). Retourne vrai si elle a été recalculée.
      */
-    bake(now: number, force = false) {
-      const clouds = cfg.cloudCoverage > 0 && cfg.cloudMotion !== false && now - bakedTime > 2000;
+    bake(now: number, force = false, throttled = false) {
+      const clouds = cfg.cloudCoverage > 0 && cfg.cloudMotion !== false && now - bakedTime > 250;
       if (!force && baked === version && !clouds) return false;
-      if (!force && now - lastBake < (mobile ? 250 : 100)) return false;
+      if (!force && throttled && now - lastBake < (mobile ? 250 : 100)) return false;
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(bakeRT);
       bakeQuad.render(renderer);

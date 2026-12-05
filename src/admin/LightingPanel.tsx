@@ -144,6 +144,15 @@ function SkyFields({ env, onChange }: { env: Env; onChange: (patch: EnvironmentD
         <span className="bo-switch__track" aria-hidden="true" />
       </label>
       {!env.skyLight && <ColorField label="Couleur de la lumière" value={env.color} onChange={(color) => onChange({ color })} />}
+      {env.skyLight && (
+        <>
+          {num('Lumière du ciel — contraste dessus / côtés', 'lightContrast', 0, 1.5, 0.01)}
+          <span className="bo-field__hint">
+            1 : comme le ciel l’envoie (côtés éclairés par l’horizon, plus clair ; dessus par le zénith, plus bleu). 0 : même lumière dans toutes les
+            directions.
+          </span>
+        </>
+      )}
     </>
   );
 }
