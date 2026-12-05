@@ -3271,3 +3271,18 @@ select.bo-input {
   opacity: 0.4;
   cursor: default;
 }
+
+/* Sondes de lumière : progression de la capture. */
+.bo-probes__bar {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--bo-line, rgba(127, 127, 127, 0.25));
+  overflow: hidden;
+}
+.bo-probes__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--bo-accent, #22b8cf);
+  transition: width 0.2s;
+}

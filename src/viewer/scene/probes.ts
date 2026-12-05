@@ -1,37 +1,203 @@
-import { Box3, Line, Material, Mesh, MeshStandardMaterial, Points, Sprite, Vector3, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import {
+  Box3,
+  BoxGeometry,
+  Color,
+  CylinderGeometry,
+  Data3DTexture,
+  DoubleSide,
+  EdgesGeometry,
+  FloatType,
+  Group,
+  InstancedMesh,
+  Line,
+  LineBasicMaterial,
+  LineSegments,
+  Material,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Points,
+  RGBAFormat,
+  ShaderMaterial,
+  SphereGeometry,
+  Sprite,
+  Vector3,
+  WireframeGeometry,
+  type Object3D,
+  type Scene,
+  type WebGL3DRenderTarget,
+  type WebGLRenderer,
+} from 'three';
 import { LightProbeGridWebGL } from 'three/examples/jsm/lighting/LightProbeGridWebGL.js';
-import { LightProbeGridHelperWebGL } from 'three/examples/jsm/helpers/LightProbeGridHelperWebGL.js';
-import { MAX_CULL_VOLUMES } from '../config/scene-model';
+import { DEFAULT_PROBES, MAX_CULL_VOLUMES, MAX_PROBE_SHAPES, type ProbeShapeDef, type ProbesDef } from '../config/scene-model';
 import type { Lighting } from './lighting';
 import type { Shadows } from './shadows';
 
 /**
- * SONDES DE LUMIÈRE (prototype) : illumination globale approchée dans un volume.
+ * SONDES DE LUMIÈRE : illumination globale approchée dans une FORME faite de primitives.
  *
- * Une grille de sondes (LightProbeGridWebGL de three) : à la capture, chaque sonde
- * photographie à 360° ce qu'elle voit (scène éclairée par le soleil, ciel vu par les
- * ouvertures), puis en garde la moyenne par direction (harmoniques sphériques). Les passes
- * suivantes ajoutent les rebonds. Dans le volume, cette lumière REMPLACE la lumière
- * globale du ciel (voir lighting.ts) ; hors du volume, rien ne change.
+ * Forme : réunion des primitives « ajouter », moins les primitives « retirer » (boîtes,
+ * sphères, cylindres). Une grille régulière (espacement réglable) couvre la forme ; seules
+ * les sondes à l'intérieur sont capturées. La grille est une LightProbeGridWebGL de three :
+ * chaque sonde photographie à 360° ce qu'elle voit, puis en garde la moyenne par direction
+ * (harmoniques sphériques) ; les passes suivantes ajoutent les rebonds.
  *
- * Pendant la capture (et seulement là) :
- * - les volumes de cull d'ombre deviennent des OUVERTURES : la géométrie y est jetée, les
- *   sondes voient le ciel à travers ;
- * - la découpe est coupée (pas de faux trou dans le bâtiment) ;
- * - la lumière globale du ciel est coupée ; le ciel vu par les ouvertures est la source
- *   de cette lumière (ciel cuit, ou couleur du dégradé), sans disque solaire ;
- * - les repères (lignes, sprites) sont masqués.
+ * Après chaque passe (lecture de la grille) :
+ * - les sondes prises dans les murs (elles voient surtout des faces arrière) et celles hors
+ *   de la forme prennent la moyenne de leurs voisines valides ;
+ * - chaque sonde reçoit un poids « dans la forme » (0 ou 1, place libre des données) : au
+ *   rendu, la lumière des sondes se fond dans la lumière globale au bord de la forme.
+ *
+ * Pendant la capture seulement : volumes de cull = ouvertures (géométrie jetée), découpe
+ * coupée, lumière globale coupée (le ciel vu par les ouvertures la remplace), repères masqués.
  */
+
+const SHAPE_ADD = '#22b8cf';
+const SHAPE_REMOVE = '#f03e3e';
+const SHAPE_OFF = '#868e96';
+/** Une sonde qui voit plus que cette part de faces arrière est dans un mur. */
+const WALL_THRESHOLD = 0.3;
+/** Projection d'une radiance uniforme de 1 sur la bande 0 (4π × Y00). */
+const SH_UNIT = 4 * Math.PI * 0.282095;
+const PAD = 1;
+/** Limites de la grille (mémoire de l'atlas, taille des textures 3D). */
+const MAX_PROBE_GRID = 250_000;
+const MAX_PROBE_AXIS = 250;
+const toRad = MathUtils.degToRad;
+
+type Layout = {
+  box: Box3;
+  res: Vector3;
+  spacing: number;
+  /** 1 : sonde dans la forme. Index three : x, puis z, puis y. */
+  mask: Uint8Array;
+  count: number;
+  total: number;
+  key: string;
+  /** Grille au-delà des limites : ni masque ni capture. */
+  tooBig?: boolean;
+};
+
 export function createProbes(o: {
   renderer: WebGLRenderer;
   scene: Scene;
   lighting: Lighting;
   shadows: Shadows;
   cutUniforms: Record<string, { value: unknown }>;
+  initial?: ProbesDef;
 }) {
   const { renderer, scene, lighting, shadows } = o;
-  let grid: LightProbeGridWebGL | null = null;
-  let helper: LightProbeGridHelperWebGL | null = null;
+  let def: ProbesDef = structuredClone(o.initial ?? {});
+  const settings = () => ({ ...DEFAULT_PROBES, ...def });
+  let captured: { key: string; hour: number; ms: number; count: number; walls: number } | null = null;
+  /** Données lues de la dernière capture (atlas complet) et validité par sonde. */
+  let lastLayout: Layout | null = null;
+  let lastData: Float32Array | null = null;
+  let lastValid: Uint8Array | null = null;
+
+  // ---- Repères des formes (back-office) ---------------------------------------------------
+  const helpers = new Group();
+  helpers.name = 'sondes-formes';
+  helpers.visible = false;
+  scene.add(helpers);
+  const boxEdges = new EdgesGeometry(new BoxGeometry(1, 1, 1));
+  const sphereWire = new WireframeGeometry(new SphereGeometry(0.5, 16, 8));
+  const cylinderEdges = new EdgesGeometry(new CylinderGeometry(0.5, 0.5, 1, 24));
+  const mats = {
+    add: new LineBasicMaterial({ color: SHAPE_ADD, depthTest: false, transparent: true, opacity: 0.85 }),
+    remove: new LineBasicMaterial({ color: SHAPE_REMOVE, depthTest: false, transparent: true, opacity: 0.85 }),
+    off: new LineBasicMaterial({ color: SHAPE_OFF, depthTest: false, transparent: true, opacity: 0.4 }),
+  };
+  const shapeObjects = new Map<string, { obj: Group; lines: LineSegments; shape: ProbeShapeDef['shape'] }>();
+  function shapeObject(v: ProbeShapeDef) {
+    let rec = shapeObjects.get(v.id);
+    if (rec && rec.shape !== v.shape) {
+      helpers.remove(rec.obj);
+      rec = undefined;
+    }
+    if (!rec) {
+      const obj = new Group();
+      obj.name = `sondes:${v.id}`;
+      const lines = new LineSegments(v.shape === 'sphere' ? sphereWire : v.shape === 'cylinder' ? cylinderEdges : boxEdges, mats.add);
+      lines.renderOrder = 997;
+      obj.add(lines);
+      helpers.add(obj);
+      rec = { obj, lines, shape: v.shape };
+      shapeObjects.set(v.id, rec);
+    }
+    rec.obj.position.fromArray(v.position);
+    rec.obj.rotation.set(toRad(v.rotation[0]), toRad(v.rotation[1]), toRad(v.rotation[2]), 'XYZ');
+    rec.obj.scale.fromArray(v.scale.map((s) => Math.max(Math.abs(s), 1e-3)));
+    rec.obj.updateMatrixWorld(true);
+    rec.lines.material = v.enabled === false ? mats.off : v.mode === 'remove' ? mats.remove : mats.add;
+    return rec;
+  }
+  const shapes = () => (def.shapes ?? []).slice(0, MAX_PROBE_SHAPES);
+  function syncShapes() {
+    const seen = new Set<string>();
+    for (const v of shapes()) {
+      shapeObject(v);
+      seen.add(v.id);
+    }
+    for (const [id, rec] of shapeObjects)
+      if (!seen.has(id)) {
+        helpers.remove(rec.obj);
+        shapeObjects.delete(id);
+      }
+  }
+
+  // ---- Forme et grille ------------------------------------------------------------------------
+  const inv = new Matrix4();
+  const q = new Vector3();
+  /** Point dans une primitive (forme unité : boîte de côté 1, sphère / cylindre de diamètre 1). */
+  function inside(v: ProbeShapeDef, p: Vector3, m: Matrix4 = inv.copy(shapeObjects.get(v.id)!.obj.matrixWorld).invert()) {
+    q.copy(p).applyMatrix4(m);
+    if (v.shape === 'sphere') return q.lengthSq() <= 0.25;
+    if (v.shape === 'cylinder') return q.x * q.x + q.z * q.z <= 0.25 && Math.abs(q.y) <= 0.5;
+    return Math.abs(q.x) <= 0.5 && Math.abs(q.y) <= 0.5 && Math.abs(q.z) <= 0.5;
+  }
+  /** Dernière grille calculée (le back-office la redemande à chaque rendu). */
+  let layoutMemo: Layout | null = null;
+  /**
+   * Grille couvrant les formes « ajouter » actives, et sondes dans la forme. null : aucune forme.
+   * Grille trop grande (espacement trop fin) : `tooBig`, sans masque ni capture possible.
+   */
+  function layout(): Layout | null {
+    syncShapes();
+    const on = shapes().filter((v) => v.enabled !== false);
+    const adds = on.filter((v) => v.mode !== 'remove');
+    const removes = on.filter((v) => v.mode === 'remove');
+    if (!adds.length) return null;
+    const key = JSON.stringify([settings().spacing, on.map((v) => [v.shape, v.mode ?? 'add', v.position, v.rotation, v.scale])]);
+    if (layoutMemo?.key === key) return layoutMemo;
+    const box = new Box3();
+    for (const v of adds) box.union(new Box3().setFromObject(shapeObjects.get(v.id)!.obj));
+    const spacing = Math.max(settings().spacing, 0.25);
+    const size = box.getSize(new Vector3());
+    const res = new Vector3(Math.max(1, Math.ceil(size.x / spacing)), Math.max(1, Math.ceil(size.y / spacing)), Math.max(1, Math.ceil(size.z / spacing)));
+    // Boîte agrandie à un nombre entier d'espacements (même centre).
+    box.setFromCenterAndSize(box.getCenter(new Vector3()), res.clone().multiplyScalar(spacing));
+    const { x: nx, y: ny, z: nz } = res;
+    const total = nx * ny * nz;
+    if (total > MAX_PROBE_GRID || Math.max(nx, ny, nz) > MAX_PROBE_AXIS) return (layoutMemo = { box, res, spacing, mask: new Uint8Array(0), count: total, total, key, tooBig: true });
+    const mask = new Uint8Array(total);
+    const p = new Vector3();
+    const invOf = new Map(on.map((v) => [v.id, new Matrix4().copy(shapeObjects.get(v.id)!.obj.matrixWorld).invert()]));
+    let count = 0;
+    for (let i = 0; i < total; i++) {
+      const ix = i % nx;
+      const iz = Math.floor(i / nx) % nz;
+      const iy = Math.floor(i / (nx * nz));
+      p.set(box.min.x + (ix + 0.5) * spacing, box.min.y + (iy + 0.5) * spacing, box.min.z + (iz + 0.5) * spacing);
+      if (adds.some((v) => inside(v, p, invOf.get(v.id))) && !removes.some((v) => inside(v, p, invOf.get(v.id)))) {
+        mask[i] = 1;
+        count++;
+      }
+    }
+    return (layoutMemo = { box, res, spacing, mask, count, total, key });
+  }
 
   // ---- Ouvertures (volumes de cull) pendant la capture ----------------------------------
   let capturing = false;
@@ -102,7 +268,7 @@ export function createProbes(o: {
     const hidden: Object3D[] = [];
     scene.traverse((x) => {
       if (!x.visible) return;
-      const helper = x instanceof Line || x instanceof Points || x instanceof Sprite || (x as Mesh).material && ((x as Mesh).material as Material).depthTest === false;
+      const helper = x instanceof Line || x instanceof Points || x instanceof Sprite || x === probeDots || ((x as Mesh).material && ((x as Mesh).material as Material).depthTest === false);
       if (helper) hidden.push(x);
     });
     for (const x of hide) if (x.visible) hidden.push(x);
@@ -110,10 +276,9 @@ export function createProbes(o: {
     lighting.setCapture(true);
     setCapturing(true);
     // Rebonds au vrai niveau de lumière : le gain (adaptation de l'œil) ne vaut qu'à l'affichage.
-    const gain = lighting.uniforms.uProbeGain.value;
     lighting.uniforms.uProbeGain.value = 1;
     return () => {
-      lighting.uniforms.uProbeGain.value = gain;
+      lighting.uniforms.uProbeGain.value = settings().gain;
       setCapturing(false);
       lighting.setCapture(false);
       for (const x of hidden) x.visible = true;
@@ -121,80 +286,374 @@ export function createProbes(o: {
     };
   }
 
+  // ---- Tranches, lecture, correction et écriture de la grille ------------------------------
+  /**
+   * three capture une grille en rangeant une ligne par sonde dans une texture (9 × sondes) :
+   * au-delà de la taille maximale des textures, la capture échoue sans bruit. La grille est
+   * donc découpée en TRANCHES horizontales (couches y) qui partagent une rangée, chacune
+   * sous la limite ; le shader raccorde les tranches sans saut (voir lighting.ts).
+   */
+  type Slab = { grid: LightProbeGridWebGL; y0: number; ny: number };
+  let slabs: Slab[] = [];
+  function slabRanges(L: Layout) {
+    const layer = L.res.x * L.res.z;
+    const per = Math.min(L.res.y, Math.floor(renderer.capabilities.maxTextureSize / layer));
+    if (per < 1 || (per < 2 && L.res.y > 1)) return null;
+    const out: { y0: number; ny: number }[] = [];
+    for (let y0 = 0; ; ) {
+      const ny = Math.min(per, L.res.y - y0);
+      out.push({ y0, ny });
+      if (y0 + ny >= L.res.y) break;
+      y0 += ny - 1;
+    }
+    return out;
+  }
+  function clearSlabs() {
+    for (const s of slabs) {
+      s.grid.removeFromParent();
+      s.grid.dispose();
+    }
+    slabs = [];
+  }
+  const rtOf = (g: LightProbeGridWebGL) => (g as unknown as { _renderTarget: WebGL3DRenderTarget })._renderTarget;
+  /** Atlas d'une grille (nx × ny × 7 (nz + 2) texels RGBA). */
+  function readAtlas(nx: number, ny: number, nz: number, rt: WebGL3DRenderTarget) {
+    const D = 7 * (nz + 2 * PAD);
+    const data = new Float32Array(nx * ny * D * 4);
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const prev = renderer.getRenderTarget();
+    for (let z = 0; z < D; z++) {
+      renderer.setRenderTarget(rt, z);
+      gl.readPixels(0, 0, nx, ny, gl.RGBA, gl.FLOAT, data.subarray(z * nx * ny * 4, (z + 1) * nx * ny * 4));
+    }
+    renderer.setRenderTarget(prev);
+    return data;
+  }
+  /** Indice dans un atlas (nx, ny, nz) : sous-volume t, sonde (ix, iy, iz), composante c. */
+  const atIn = (nx: number, ny: number, nz: number, t: number, ix: number, iy: number, iz: number, c: number) => (((t * (nz + 2 * PAD) + PAD + iz) * ny + iy) * nx + ix) * 4 + c;
+  /**
+   * Grille complète, à plat : 28 valeurs par sonde (7 × RGBA), sonde i = ix + iz nx + iy nx nz
+   * (l'ordre de three).
+   */
+  const N = 28;
+  /** Lit toutes les tranches dans la grille à plat. */
+  function readAll(L: Layout) {
+    const { x: nx, z: nz } = L.res;
+    const v = new Float32Array(L.total * N);
+    for (const s of slabs) {
+      const a = readAtlas(nx, s.ny, nz, rtOf(s.grid));
+      for (let ly = 0; ly < s.ny; ly++)
+        for (let iz = 0; iz < nz; iz++)
+          for (let ix = 0; ix < nx; ix++) {
+            const i = ix + iz * nx + (s.y0 + ly) * nx * nz;
+            for (let t = 0; t < 7; t++) for (let c = 0; c < 4; c++) v[i * N + t * 4 + c] = a[atIn(nx, s.ny, nz, t, ix, ly, iz, c)];
+          }
+    }
+    return v;
+  }
+  /** Écrit la grille à plat dans chaque tranche (tranches de bord recopiées). */
+  function writeAll(L: Layout, v: Float32Array) {
+    const { x: nx, z: nz } = L.res;
+    for (const s of slabs) {
+      const D = 7 * (nz + 2 * PAD);
+      const a = new Float32Array(nx * s.ny * D * 4);
+      for (let ly = 0; ly < s.ny; ly++)
+        for (let iz = 0; iz < nz; iz++)
+          for (let ix = 0; ix < nx; ix++) {
+            const i = ix + iz * nx + (s.y0 + ly) * nx * nz;
+            for (let t = 0; t < 7; t++) for (let c = 0; c < 4; c++) a[atIn(nx, s.ny, nz, t, ix, ly, iz, c)] = v[i * N + t * 4 + c];
+          }
+      const layer = nx * s.ny * 4;
+      for (let t = 0; t < 7; t++) {
+        const base = t * (nz + 2 * PAD);
+        a.copyWithin(base * layer, (base + PAD) * layer, (base + PAD + 1) * layer);
+        a.copyWithin((base + PAD + nz) * layer, (base + PAD + nz - 1) * layer, (base + PAD + nz) * layer);
+      }
+      const tex = new Data3DTexture(a, nx, s.ny, D);
+      tex.format = RGBAFormat;
+      tex.type = FloatType;
+      renderer.copyTextureToTexture(tex, rtOf(s.grid).texture);
+      tex.dispose();
+    }
+  }
+  /**
+   * Sondes hors forme ou dans un mur : moyenne de leurs voisines valides (de proche en
+   * proche) ; poids « dans la forme » dans la place libre (4e composante du dernier sous-volume).
+   */
+  function fixUp(L: Layout, v: Float32Array, valid: Uint8Array) {
+    const { x: nx, y: ny, z: nz } = L.res;
+    const idx = (ix: number, iy: number, iz: number) => ix + iz * nx + iy * nx * nz;
+    let known = new Uint8Array(L.total);
+    for (let i = 0; i < L.total; i++) known[i] = L.mask[i] && valid[i] ? 1 : 0;
+    const sum = new Float32Array(N);
+    for (let pass = 0; pass < 256; pass++) {
+      const next = known.slice();
+      let missing = 0;
+      for (let iy = 0; iy < ny; iy++)
+        for (let iz = 0; iz < nz; iz++)
+          for (let ix = 0; ix < nx; ix++) {
+            const i = idx(ix, iy, iz);
+            if (known[i]) continue;
+            sum.fill(0);
+            let n = 0;
+            for (let dy = -1; dy <= 1; dy++)
+              for (let dz = -1; dz <= 1; dz++)
+                for (let dx = -1; dx <= 1; dx++) {
+                  const x = ix + dx;
+                  const y = iy + dy;
+                  const z = iz + dz;
+                  if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
+                  const j = idx(x, y, z);
+                  if (!known[j]) continue;
+                  for (let c = 0; c < N; c++) sum[c] += v[j * N + c];
+                  n++;
+                }
+            if (!n) {
+              missing++;
+              continue;
+            }
+            for (let c = 0; c < N; c++) v[i * N + c] = sum[c] / n;
+            next[i] = 1;
+          }
+      known = next;
+      if (!missing) break;
+    }
+    for (let i = 0; i < L.total; i++) {
+      if (!known[i]) v.fill(0, i * N, (i + 1) * N);
+      v[i * N + 6 * 4 + 3] = L.mask[i] ? 1 : 0;
+    }
+  }
+
+  /** Validité : chaque sonde voit des faces avant (0) ou arrière (1) ; la bande 0 en donne la part. */
+  const validityMat = new ShaderMaterial({
+    side: DoubleSide,
+    vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'void main() { gl_FragColor = vec4(gl_FrontFacing ? 0.0 : 1.0, 0.0, 0.0, 1.0); }',
+  });
+
   const frame = () => new Promise((r) => requestAnimationFrame(r));
 
   /**
-   * Capture une grille dans `box` (une sonde tous les `spacing` m environ), avec `bounces`
-   * rebonds. Par tranches de `chunk` sondes, une image entre deux (page qui reste vivante).
+   * Passe `pass` de toutes les tranches, sondes de la forme seulement, par suites contiguës.
+   * Les autres tranches montrent la passe précédente (copie prise au début) ; à la passe 0
+   * (lumière directe), elles sont retirées de la scène.
+   */
+  async function bakePass(L: Layout, pass: number, opts: { cubemapSize: number; far: number; chunk: number }, tick: (n: number) => void) {
+    const base = { cubemapSize: opts.cubemapSize, near: 0.05, far: opts.far, pass };
+    const layer = L.res.x * L.res.z;
+    type Internal = { texture: unknown; _bounceTarget: WebGL3DRenderTarget | null };
+    // Une passe de rebond commence à la sonde 0 de chaque tranche : copie de la passe précédente.
+    if (pass > 0) for (const s of slabs) s.grid.bake(renderer, scene, { ...base, start: 0, count: 1 });
+    let since = 0;
+    for (const s of slabs) {
+      const others = slabs.filter((o) => o !== s);
+      if (pass === 0) for (const o of others) o.grid.removeFromParent();
+      else for (const o of others) (o.grid as unknown as Internal).texture = (o.grid as unknown as Internal)._bounceTarget!.texture;
+      try {
+        const off = s.y0 * layer;
+        const total = s.ny * layer;
+        for (let i = 0; i < total; ) {
+          if (!L.mask[off + i]) {
+            i++;
+            continue;
+          }
+          let j = i;
+          while (j < total && L.mask[off + j] && j - i < opts.chunk) j++;
+          s.grid.bake(renderer, scene, { ...base, start: i, count: j - i });
+          tick(j - i);
+          since += j - i;
+          i = j;
+          if (since >= opts.chunk) {
+            since = 0;
+            await frame();
+          }
+        }
+      } finally {
+        for (const o of others) {
+          if (pass === 0) scene.add(o.grid);
+          else (o.grid as unknown as Internal).texture = rtOf(o.grid).texture;
+        }
+      }
+    }
+  }
+
+  /**
+   * Capture la forme à l'heure actuelle : validité, puis lumière directe et rebonds.
    * `hide` : objets inutiles à l'intérieur (ville), masqués pendant la capture.
    */
-  async function capture(box: Box3, opts: { spacing?: number; bounces?: number; cubemapSize?: number; chunk?: number; hide?: Object3D[]; onProgress?: (p: number) => void } = {}) {
-    const { spacing = 6, bounces = 1, cubemapSize = 16, chunk = 64, hide = [], onProgress } = opts;
-    const size = box.getSize(new Vector3());
-    const res = size.clone().divideScalar(spacing).round().max(new Vector3(1, 1, 1));
-    grid?.removeFromParent();
-    grid?.dispose();
-    grid = new LightProbeGridWebGL(size.x, size.y, size.z, res.x, res.y, res.z);
-    grid.name = 'sondes';
-    box.getCenter(grid.position);
-    grid.updateMatrixWorld();
-    grid.updateBoundingBox();
-    // Dans la scène dès la capture : chaque passe éclaire la suivante (rebonds).
-    scene.add(grid);
-    const total = res.x * res.y * res.z;
+  async function capture(opts: { cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void } = {}) {
+    const { cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
+    const L = layout();
+    if (!L || !L.count) throw new Error('Aucune sonde : ajoutez une forme (boîte, sphère ou cylindre).');
+    const ranges = L.tooBig ? null : slabRanges(L);
+    if (!ranges) throw new Error('Grille trop grande : augmentez l’espacement entre sondes.');
+    const bounces = settings().bounces;
+    clearSlabs();
+    const size = L.box.getSize(new Vector3());
+    for (const r of ranges) {
+      const g = new LightProbeGridWebGL(size.x, r.ny * L.spacing, size.z, L.res.x, r.ny, L.res.z);
+      g.name = 'sondes';
+      g.position.set(L.box.min.x + size.x / 2, L.box.min.y + (r.y0 + r.ny / 2) * L.spacing, L.box.min.z + size.z / 2);
+      g.updateMatrixWorld();
+      g.updateBoundingBox();
+      scene.add(g);
+      slabs.push({ grid: g, y0: r.y0, ny: r.ny });
+    }
+    lighting.uniforms.uProbeFloor.value = L.box.min.y;
     const far = size.length() * 2 + 200;
+    const overlap = (ranges.length - 1) * L.res.x * L.res.z;
+    const work = (L.count + overlap) * (bounces + 2);
+    let doneWork = 0;
+    const tick = (n: number) => {
+      doneWork += n;
+      onProgress?.(Math.min(doneWork / work, 1));
+    };
     const t0 = performance.now();
     const leave = enterCapture(hide);
     shadows.beforeRender();
     try {
-      for (let pass = 0; pass <= bounces; pass++) {
-        for (let start = 0; start < total; start += chunk) {
-          grid.bake(renderer, scene, { cubemapSize, near: 0.05, far, start, count: Math.min(chunk, total - start), pass });
-          onProgress?.((pass * total + start + chunk) / ((bounces + 1) * total));
-          await frame();
-        }
+      // 1. Validité (faces avant / arrière), fond noir, sans lumière.
+      const bg = scene.background;
+      scene.background = new Color(0);
+      scene.overrideMaterial = validityMat;
+      try {
+        await bakePass(L, 0, { cubemapSize, far, chunk: chunk * 2 }, tick);
+      } finally {
+        scene.overrideMaterial = null;
+        scene.background = bg;
       }
+      const vdata = readAll(L);
+      const valid = new Uint8Array(L.total);
+      let walls = 0;
+      for (let i = 0; i < L.total; i++) {
+        if (!L.mask[i]) continue;
+        valid[i] = vdata[i * N] / SH_UNIT < WALL_THRESHOLD ? 1 : 0;
+        if (!valid[i]) walls++;
+      }
+      // 2. Lumière directe, puis rebonds ; chaque passe corrigée avant la suivante.
+      let data: Float32Array | null = null;
+      for (let pass = 0; pass <= bounces; pass++) {
+        await bakePass(L, pass, { cubemapSize, far, chunk }, tick);
+        data = readAll(L);
+        fixUp(L, data, valid);
+        writeAll(L, data);
+      }
+      lastLayout = L;
+      lastData = data;
+      lastValid = valid;
+      captured = { key: L.key, hour, ms: Math.round(performance.now() - t0), count: L.count, walls };
     } finally {
       leave();
     }
-    return { probes: total, resolution: res.toArray(), ms: Math.round(performance.now() - t0) };
+    syncGrid();
+    refreshDots();
+    return captured;
   }
+
+  // ---- Sondes affichées (back-office) ---------------------------------------------------------
+  let dotsOn = false;
+  let probeDots: InstancedMesh | null = null;
+  const dotGeo = new SphereGeometry(1, 10, 6);
+  const dotMat = new MeshBasicMaterial({ toneMapped: false });
+  const m4 = new Matrix4();
+  const col = new Color();
+  /**
+   * Sondes de la forme en petites sphères : grises avant capture ; ensuite, couleur de la
+   * lumière reçue (gain compris), rouges si prises dans un mur.
+   */
+  function refreshDots() {
+    probeDots?.removeFromParent();
+    probeDots?.dispose();
+    probeDots = null;
+    if (!dotsOn) return;
+    const L = layout();
+    if (!L || !L.count || L.tooBig) return;
+    const fresh = !!captured && !!lastLayout && !!lastData && !!lastValid && captured.key === L.key;
+    probeDots = new InstancedMesh(dotGeo, dotMat, L.count);
+    probeDots.name = 'sondes-points';
+    probeDots.renderOrder = 996;
+    const r = L.spacing * 0.08;
+    const p = new Vector3();
+    const gain = settings().gain;
+    let k = 0;
+    for (let i = 0; i < L.total; i++) {
+      if (!L.mask[i]) continue;
+      const ix = i % L.res.x;
+      const iz = Math.floor(i / L.res.x) % L.res.z;
+      const iy = Math.floor(i / (L.res.x * L.res.z));
+      p.set(L.box.min.x + (ix + 0.5) * L.spacing, L.box.min.y + (iy + 0.5) * L.spacing, L.box.min.z + (iz + 0.5) * L.spacing);
+      m4.makeScale(r, r, r).setPosition(p);
+      probeDots.setMatrixAt(k, m4);
+      if (fresh && !lastValid![i]) col.set('#ff2020');
+      else if (fresh) {
+        const d = lastData!;
+        // Lumière moyenne reçue par la sonde (bande 0), gain compris.
+        col.setRGB(d[i * N], d[i * N + 1], d[i * N + 2]).multiplyScalar((gain * 0.886227) / Math.PI);
+      } else col.set('#c8c8c8');
+      probeDots.setColorAt(k, col);
+      k++;
+    }
+    scene.add(probeDots);
+  }
+
+  /** Grille dans la scène si la capture existe et que la lumière des sondes est utilisée. */
+  function syncGrid() {
+    lighting.uniforms.uProbeGain.value = settings().gain;
+    const on = settings().enabled !== false;
+    for (const s of slabs) {
+      if (on && !s.grid.parent) scene.add(s.grid);
+      if (!on) s.grid.removeFromParent();
+    }
+  }
+
+  syncShapes();
 
   return {
     apply,
     capture,
-    get grid() {
-      return grid;
+    layout,
+    get def(): Readonly<ProbesDef> {
+      return def;
     },
-    /**
-     * Aperçu de ce que voient les sondes (ouvertures, sans découpe ni lumière globale), dans
-     * la vue normale. Renvoie la remise en état.
-     */
+    /** Formes et réglages, à chaud (la capture n'est pas refaite : voir `stale`). */
+    set(next: ProbesDef) {
+      def = structuredClone(next);
+      syncShapes();
+      syncGrid();
+      refreshDots();
+    },
+    shapeObject: (id: string) => shapeObjects.get(id)?.obj ?? null,
+    showHelpers(on: boolean) {
+      helpers.visible = on;
+    },
+    /** Dernière capture (heure, durée, sondes, sondes dans les murs) ; null : aucune. */
+    get captured() {
+      return captured;
+    },
+    /** Formes ou espacement changés depuis la capture. */
+    stale: () => !!captured && layout()?.key !== captured.key,
+    /** Grilles de la capture (une par tranche). */
+    get grids() {
+      return slabs.map((s) => s.grid);
+    },
+    /** Sondes affichées en sphères (placement, puis lumière capturée). */
+    showProbes(on: boolean) {
+      dotsOn = on;
+      refreshDots();
+    },
+    /** Aperçu de ce que voient les sondes (ouvertures, sans découpe ni lumière globale) ; renvoie la remise en état. */
     preview: (hide: Object3D[] = []) => enterCapture(hide),
-    /** Sondes affichées en sphères (couleur = lumière reçue) : repérer celles prises dans les murs. */
-    showHelper(on: boolean, size = 0.4) {
-      helper?.removeFromParent();
-      helper?.dispose();
-      helper = null;
-      if (on && grid) {
-        helper = new LightProbeGridHelperWebGL(grid, size);
-        helper.name = 'sondes-repère';
-        scene.add(helper);
-      }
-    },
-    /** Affiche ou coupe la lumière des sondes (comparaison). */
-    setOn(on: boolean) {
-      if (!grid) return;
-      if (on && !grid.parent) scene.add(grid);
-      if (!on) grid.removeFromParent();
-    },
     clear() {
-      grid?.removeFromParent();
-      grid?.dispose();
-      grid = null;
+      clearSlabs();
+      captured = lastLayout = null;
+      lastData = null;
+      lastValid = null;
+      refreshDots();
     },
     dispose() {
-      grid?.dispose();
+      clearSlabs();
+      probeDots?.dispose();
+      helpers.removeFromParent();
     },
   };
 }

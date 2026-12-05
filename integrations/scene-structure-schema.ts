@@ -385,11 +385,61 @@ function environment(e: unknown) {
   return Object.keys(environment).length ? environment : undefined;
 }
 
+/** Sondes de lumière : formes de remplissage (32 au plus) et réglages. */
+function probes(v: unknown) {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) throw new Error('lighting.probes : objet attendu');
+  for (const key of Object.keys(v)) if (!['shapes', 'spacing', 'gain', 'bounces', 'enabled', 'ignore'].includes(key)) throw new Error(`lighting.probes.${key} : réglage inconnu`);
+  let shapes: Json[] | undefined;
+  if (v.shapes !== undefined) {
+    if (!Array.isArray(v.shapes) || v.shapes.length > 32) throw new Error('lighting.probes.shapes : liste (32 au plus) attendue');
+    const ids = new Set<string>();
+    shapes = v.shapes.map((x: unknown, i: number) => {
+      const n = `lighting.probes.shapes[${i}]`;
+      if (!isObj(x)) throw new Error(`${n} : objet attendu`);
+      if (typeof x.id !== 'string' || !ID.test(x.id) || ids.has(x.id)) throw new Error(`${n}.id : identifiant unique attendu`);
+      ids.add(x.id);
+      if (x.shape !== 'box' && x.shape !== 'sphere' && x.shape !== 'cylinder') throw new Error(`${n}.shape : box, sphere ou cylinder`);
+      if (x.mode !== undefined && x.mode !== 'add' && x.mode !== 'remove') throw new Error(`${n}.mode : add ou remove`);
+      const text = (t: unknown, k: string) => {
+        if (t === undefined || t === '') return undefined;
+        if (typeof t !== 'string') throw new Error(`${n}.${k} : texte attendu`);
+        return t.trim().slice(0, 60).trim() || undefined;
+      };
+      return clean({
+        id: x.id,
+        name: text(x.name, 'name'),
+        group: text(x.group, 'group'),
+        shape: x.shape,
+        mode: x.mode === 'remove' ? 'remove' : undefined,
+        position: vec3(x.position, `${n}.position`),
+        rotation: vec3(x.rotation, `${n}.rotation`),
+        scale: vec3(x.scale, `${n}.scale`),
+        enabled: x.enabled === false ? false : undefined,
+      });
+    });
+    if (!shapes.length) shapes = undefined;
+  }
+  const out = clean({
+    shapes,
+    spacing: range(v.spacing, 'lighting.probes.spacing', 0.5, 20),
+    gain: range(v.gain, 'lighting.probes.gain', 0, 30),
+    bounces: v.bounces === undefined ? undefined : Math.round(range(v.bounces, 'lighting.probes.bounces', 0, 4) as number),
+    enabled: bool(v.enabled, 'lighting.probes.enabled'),
+    ignore: (() => {
+      if (v.ignore === undefined) return undefined;
+      if (!Array.isArray(v.ignore) || v.ignore.length > 64 || v.ignore.some((t) => typeof t !== 'string' || !ID.test(t))) throw new Error("lighting.probes.ignore : liste d'objets attendue");
+      return v.ignore.length ? (v.ignore as string[]) : undefined;
+    })(),
+  });
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Éclairage (environnement, soleil, volumes) ; absent ou vide : environnement blanc neutre, sans soleil. */
 function lighting(v: unknown) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v)) throw new Error('lighting : objet attendu');
-  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes), pointLights: pointLights(v.pointLights), timelines: timelines(v.timelines), time: time(v.time) });
+  const out = clean({ environment: environment(v.environment), sun: sun(v.sun), cullVolumes: cullVolumes(v.cullVolumes), probes: probes(v.probes), pointLights: pointLights(v.pointLights), timelines: timelines(v.timelines), time: time(v.time) });
   return Object.keys(out).length ? out : undefined;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, DEFAULT_POINT_LIGHT, type SkyShaderDef, DEFAULT_SUN, MAX_CULL_VOLUMES, MAX_POINT_LIGHTS, type CullVolumeDef, type PointLightDef, type EnvironmentDef, type LightingDef, type SunDef } from '../viewer/config/scene-model';
+import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, DEFAULT_POINT_LIGHT, type SkyShaderDef, DEFAULT_SUN, MAX_CULL_VOLUMES, MAX_POINT_LIGHTS, type CullVolumeDef, type PointLightDef, type EnvironmentDef, type LightingDef, type SunDef, type ProbeShapeDef, type ProbesDef, MAX_PROBE_SHAPES } from '../viewer/config/scene-model';
 import type { Vec3 } from '../viewer/config/types';
 import { activeProject } from './project';
 import { useViewer } from './bridge';
@@ -15,6 +15,7 @@ import { formatHour } from '../viewer/scene/timeOfDay';
 import { Slider } from './fields';
 import { ColorRamp } from './colorRamp';
 import { SkyLightRampField } from './skyLightRampField';
+import { ProbeShapeEditor, ProbesSettings, probeShapeIcon, probeShapeLabel } from './probesFields';
 
 /**
  * Lumières de la scène (outliner de l'onglet Outils, administration locale) :
@@ -654,7 +655,13 @@ export function LightingSection({
     if (!ed) return;
     ed.detachGizmo();
     setGizmo(null);
-    const obj = sel?.startsWith('vol:') ? viewer.lighting.volumeObject(sel.slice(4)) : sel?.startsWith('pl:') ? viewer.lighting.pointLightObject(sel.slice(3)) : null;
+    const obj = sel?.startsWith('vol:')
+      ? viewer.lighting.volumeObject(sel.slice(4))
+      : sel?.startsWith('pl:')
+        ? viewer.lighting.pointLightObject(sel.slice(3))
+        : sel?.startsWith('ps:')
+          ? viewer.lighting.probes.shapeObject(sel.slice(3))
+          : null;
     ed.highlight(obj);
     viewer.lighting.focusHelper(sel);
     return () => {
@@ -673,6 +680,19 @@ export function LightingSection({
     return () => ed.editHandles(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, sel, selVolShape]);
+  // Forme de sondes sélectionnée : mêmes poignées.
+  const probes = lighting?.probes ?? {};
+  const shapes = probes.shapes ?? [];
+  const selShapeKind = sel?.startsWith('ps:') ? shapes.find((v) => v.id === sel.slice(3))?.shape : undefined;
+  useEffect(() => {
+    const ed = viewer?.editor;
+    if (!ed || !sel?.startsWith('ps:')) return;
+    const id = sel.slice(3);
+    const obj = viewer.lighting.probes.shapeObject(id);
+    ed.editHandles(obj, (t) => patchShape(id, { position: t.position, scale: t.scale.map((x) => Math.max(0.01, Math.abs(x))) as Vec3 }));
+    return () => ed.editHandles(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, sel, selShapeKind]);
 
   const patchEnv = (patch: EnvironmentDef) => {
     const cur = latest.current;
@@ -789,6 +809,62 @@ export function LightingSection({
     setSel(null);
   };
 
+  // ---- Sondes de lumière : formes de remplissage et réglages ----
+  const setProbes = (next: ProbesDef) => {
+    const cur = latest.current;
+    const clean = Object.fromEntries(Object.entries(next).filter(([, x]) => x !== undefined && !(Array.isArray(x) && !x.length))) as ProbesDef;
+    commit({ ...cur, probes: Object.keys(clean).length ? clean : undefined });
+    viewer?.lighting.probes.set(clean);
+  };
+  const patchProbes = (patch: Partial<ProbesDef>) => setProbes({ ...latest.current?.probes, ...patch });
+  const setShapes = (list: ProbeShapeDef[]) => patchProbes({ shapes: list.length ? list : undefined });
+  const patchShape = (id: string, patch: Partial<ProbeShapeDef>) => {
+    const list = (latest.current?.probes?.shapes ?? []).map((v) => (v.id === id ? (Object.fromEntries(Object.entries({ ...v, ...patch }).filter(([, x]) => x !== undefined)) as unknown as ProbeShapeDef) : v));
+    setShapes(list);
+    const obj = viewer?.lighting.probes.shapeObject(id);
+    if (obj && sel === `ps:${id}`) viewer?.editor?.highlight(obj);
+  };
+  const newShapeId = () => {
+    let i = shapes.length + 1;
+    while (shapes.some((v) => v.id === `forme-${i}`)) i++;
+    return `forme-${i}`;
+  };
+  /** Nouvelle forme de 10 m à 15 m devant la caméra de la vue. */
+  const addShape = (shape: ProbeShapeDef['shape']) => {
+    const id = newShapeId();
+    const group = sel?.startsWith('ps:') ? shapes.find((v) => v.id === sel.slice(3))?.group : undefined;
+    setShapes([...shapes, { id, name: `${SHAPE_NAME[shape]} ${id.split('-')[1]}`, shape, position: inFront(15), rotation: [0, 0, 0], scale: [10, 10, 10], ...(group ? { group } : {}) }]);
+    setSel(`ps:${id}`);
+  };
+  const duplicateShape = (v: ProbeShapeDef) => {
+    const id = newShapeId();
+    setShapes([...shapes, { ...structuredClone(v), id, name: copyName(v.name || v.id, shapes.map((x) => x.name)), position: [v.position[0] + 1, v.position[1], v.position[2]] }]);
+    setSel(`ps:${id}`);
+  };
+  const removeShape = (id: string) => {
+    setShapes(shapes.filter((v) => v.id !== id));
+    setSel(null);
+  };
+  const toggleShapeGizmo = (id: string, mode: Exclude<Gizmo, null>) => {
+    const ed = viewer?.editor;
+    const obj = viewer?.lighting.probes.shapeObject(id);
+    if (!ed || !obj) return;
+    if (gizmo === mode) {
+      ed.detachGizmo();
+      setGizmo(null);
+      ed.highlight(obj);
+      return;
+    }
+    ed.attachObject(`ps:${id}`, obj, mode, (t) => patchShape(id, { position: t.position, rotation: t.rotation, scale: t.scale.map((x) => Math.max(0.01, Math.abs(x))) as Vec3 }));
+    setGizmo(mode);
+  };
+  const shapeGroups = [...new Set(shapes.map((v) => v.group).filter((g): g is string => !!g))];
+  const shapesByGroup: [string | null, ProbeShapeDef[]][] = [...shapeGroups.map((g) => [g, shapes.filter((v) => v.group === g)] as [string, ProbeShapeDef[]]), [null, shapes.filter((v) => !v.group)]];
+  const setShapeGroupEnabled = (g: string, on: boolean) => setShapes(shapes.map((v) => (v.group === g ? { ...v, enabled: on ? undefined : false } : v)));
+  const shapesOn = shapes.filter((v) => v.enabled !== false).length;
+  const probeLayout = viewer?.lighting.probes.layout() ?? null;
+  const probeCaptured = viewer?.lighting.probes.captured ?? null;
+
   const toggleSunGizmo = () => {
     const ed = viewer?.editor;
     if (!ed || !viewer) return;
@@ -850,6 +926,7 @@ export function LightingSection({
   const envLabel = env.mode === 'hdr' && env.file ? env.file.split('/').pop()! : env.mode === 'sky' ? 'ciel (shader)' : `couleur ${env.color}`;
   const selVolume = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4)) : undefined;
   const selLight = sel?.startsWith('pl:') ? lights.find((l) => l.id === sel.slice(3)) : undefined;
+  const selShape = sel?.startsWith('ps:') ? shapes.find((v) => v.id === sel.slice(3)) : undefined;
   return (
     <>
       <ul className="bo-outliner" role="listbox" aria-label="Lumières de la scène">
@@ -922,6 +999,37 @@ export function LightingSection({
           ),
         )}
       </ul>
+      <div className="bo-outliner__group">
+        <span>Sondes de lumière</span>
+        <span className={`bo-tag${shapes.length > MAX_PROBE_SHAPES ? ' bo-tag--warn' : ''}`} title={`Au plus ${MAX_PROBE_SHAPES} formes`}>
+          {shapesOn} forme{shapesOn > 1 ? 's' : ''}
+        </span>
+        <Button variant="ghost" icon={<Icon.box size={15} />} title="Nouvelle boîte de sondes (devant la caméra)" onClick={() => addShape('box')} />
+        <Button variant="ghost" icon={<Icon.globe size={15} />} title="Nouvelle sphère de sondes (devant la caméra)" onClick={() => addShape('sphere')} />
+        <Button variant="ghost" icon={<Icon.cylinder size={15} />} title="Nouveau cylindre de sondes, vertical (devant la caméra)" onClick={() => addShape('cylinder')} />
+      </div>
+      <ul className="bo-outliner" role="listbox" aria-label="Sondes de lumière">
+        {row(
+          'probes',
+          <Icon.gear size={15} />,
+          'Réglages et capture',
+          probeLayout ? `${probeLayout.count.toLocaleString('fr-FR')} sondes${probeCaptured ? (viewer?.lighting.probes.stale() ? ' · à refaire' : ' · capturées') : ''}` : 'aucune',
+          { on: probes.enabled !== false, set: (on) => patchProbes({ enabled: on ? undefined : false }) },
+        )}
+        {shapesByGroup.map(([g, list]) =>
+          !list.length ? null : (
+            <li key={g ?? '-'} className="bo-outliner__nest">
+              {g && groupHead(g, list.length, list.some((v) => v.enabled !== false), (on) => setShapeGroupEnabled(g, on))}
+              <ul className="bo-outliner">
+                {list.map((v) =>
+                  row(`ps:${v.id}`, probeShapeIcon(v), v.name || v.id, `${v.mode === 'remove' ? 'retrait · ' : ''}${probeShapeLabel(v)}`, { on: v.enabled !== false, set: (on) => patchShape(v.id, { enabled: on ? undefined : false }) }, !!g),
+                )}
+              </ul>
+            </li>
+          ),
+        )}
+      </ul>
+      {!shapes.length && <p className="bo-field__hint">Aucune forme. Ajoutez des boîtes, sphères ou cylindres qui épousent l’intérieur du bâtiment.</p>}
 
       {sel === 'environment' && (
         <Inspect id="light:environment" open close={() => setSel(null)} title="Environnement" subtitle={`Lumière ambiante · ${envLabel}`} icon={<Icon.globe size={15} />}>
@@ -950,6 +1058,31 @@ export function LightingSection({
             onChange={(patch) => patchLight(selLight.id, patch)}
             onDuplicate={() => duplicateLight(selLight)}
             onDelete={() => removeLight(selLight.id)}
+          />
+        </Inspect>
+      )}
+      {sel === 'probes' && (
+        <Inspect id="light:probes" open close={() => setSel(null)} title="Sondes de lumière" subtitle="Réglages et capture" icon={<Icon.gear size={15} />}>
+          <ProbesSettings probes={probes} objects={objects} onChange={patchProbes} />
+        </Inspect>
+      )}
+      {selShape && (
+        <Inspect
+          id={`light:ps:${selShape.id}`}
+          open
+          close={() => setSel(null)}
+          title={selShape.name || selShape.id}
+          subtitle={`Forme de sondes · ${selShape.mode === 'remove' ? 'retrait' : 'ajout'} · ${probeShapeLabel(selShape)}${selShape.group ? ` · ${selShape.group}` : ''}`}
+          icon={probeShapeIcon(selShape)}
+        >
+          <ProbeShapeEditor
+            shape={selShape}
+            groups={shapeGroups}
+            gizmo={gizmo}
+            onGizmo={(mode) => toggleShapeGizmo(selShape.id, mode)}
+            onChange={(patch) => patchShape(selShape.id, patch)}
+            onDuplicate={() => duplicateShape(selShape)}
+            onDelete={() => removeShape(selShape.id)}
           />
         </Inspect>
       )}

@@ -518,10 +518,53 @@ export interface TimeDef {
 }
 export const DEFAULT_TIME = { startHour: 12, transitionMs: 4000, mapControls: false };
 
+/**
+ * Forme de remplissage des sondes de lumière : primitive qui AJOUTE des sondes (par défaut)
+ * ou en RETIRE (mode « remove »). La grille de sondes ne garde que les points dans la réunion
+ * des formes ajoutées, hors des formes retirées.
+ */
+export interface ProbeShapeDef {
+  id: string;
+  name?: string;
+  /** Groupe dans l'outliner (texte libre). */
+  group?: string;
+  shape: 'box' | 'sphere' | 'cylinder';
+  /** Ajoute des sondes (défaut) ou en retire. */
+  mode?: 'add' | 'remove';
+  position: [number, number, number];
+  /** Degrés, ordre XYZ. */
+  rotation: [number, number, number];
+  /** Dimensions (boîte), diamètres (sphère), diamètres et hauteur (cylindre), en m. */
+  scale: [number, number, number];
+  /** Désactivée (false) : ignorée. Par défaut : active. */
+  enabled?: boolean;
+}
+/**
+ * Sondes de lumière : illumination globale approchée (lumière qui entre par les ouvertures
+ * et rebondit) dans la forme définie par les primitives. Hors de la forme : lumière globale.
+ */
+export interface ProbesDef {
+  shapes?: ProbeShapeDef[];
+  /** Espacement entre sondes (m) : règle leur nombre. */
+  spacing?: number;
+  /** Gain de leur lumière (adaptation de l'œil à l'intérieur). */
+  gain?: number;
+  /** Rebonds de lumière calculés à la capture. */
+  bounces?: number;
+  /** Lumière des sondes utilisée (vrai par défaut). */
+  enabled?: boolean;
+  /** Objets masqués pendant la capture (ex. la ville, vue seulement par les ouvertures). */
+  ignore?: string[];
+}
+export const DEFAULT_PROBES: Required<Omit<ProbesDef, 'shapes' | 'ignore'>> = { spacing: 3, gain: 6, bounces: 2, enabled: true };
+export const MAX_PROBE_SHAPES = 32;
+
 export interface LightingDef {
   environment?: EnvironmentDef;
   sun?: SunDef;
   cullVolumes?: CullVolumeDef[];
+  /** Sondes de lumière (formes de remplissage et réglages). */
+  probes?: ProbesDef;
   pointLights?: PointLightDef[];
   timelines?: TimelineDef[];
   time?: TimeDef;

@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
+import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -9,6 +9,7 @@ import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
 import { risingWeight, sunSlope } from './scene/skyLightRamp';
 import { createProbes } from './scene/probes';
+let probePreview: (() => void) | null = null;
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
@@ -185,6 +186,26 @@ export interface Viewer {
     setPointLights(list: PointLightDef[]): void;
     /** Repère 3D d'une lumière ponctuelle (cible du gizmo). */
     pointLightObject(id: string): Object3D | null;
+    /** Sondes de lumière (back-office, usage local) : formes, réglages, capture. */
+    probes: {
+      readonly def: Readonly<ProbesDef>;
+      /** Formes et réglages, à chaud (la capture n'est pas refaite). */
+      set(def: ProbesDef): void;
+      /** Repère 3D d'une forme (cible du gizmo). */
+      shapeObject(id: string): Object3D | null;
+      /** Sondes de la forme (nombre, grille) ; null : aucune forme active. */
+      layout(): { count: number; total: number; resolution: [number, number, number]; tooBig: boolean } | null;
+      /** Capture à l'heure actuelle (objets ignorés masqués). */
+      capture(onProgress?: (p: number) => void): Promise<{ hour: number; ms: number; count: number; walls: number } | null>;
+      /** Dernière capture ; null : aucune. */
+      readonly captured: { hour: number; ms: number; count: number; walls: number } | null;
+      /** Formes ou espacement changés depuis la capture. */
+      stale(): boolean;
+      /** Sondes affichées en sphères. */
+      showProbes(on: boolean): void;
+      /** Aperçu de ce que voient les sondes (ouvertures, sans découpe ni lumière globale). */
+      preview(on: boolean): void;
+    };
     /** Coût de l'ombre : volumes actifs, mémoire, recalculs. */
     stats(): { activeVolumes: number; max: number; mapMB: number; mapSize: number; updates: number; type: string };
   };
@@ -474,8 +495,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     mobile: lowGfx,
   });
   for (const a of assets) shadows.addObject(objOf(a).id, a.root, objOf(a).shadow);
-  // Sondes de lumière (prototype, debug) : illumination globale approchée dans un volume.
-  const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }> });
+  // Sondes de lumière : illumination globale approchée dans la forme définie au back-office.
+  const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }>, initial: model.lighting?.probes });
   for (const a of assets) probes.apply(a.root);
   // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
   const pointLights = createPointLights(scene, model.lighting?.pointLights, lowGfx);
@@ -1308,6 +1329,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       showHelpers: (on) => {
         helpersOn = on;
         shadows.showHelpers(on);
+        probes.showHelpers(on);
         pointLights.showHelpers(on);
       },
       focusHelper: (sel) => {
@@ -1320,6 +1342,32 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       maxPointLights: pointLights.max,
       setPointLights: (list) => pointLights.set(list),
       pointLightObject: (id) => pointLights.object(id),
+      probes: {
+        get def() {
+          return probes.def;
+        },
+        set: (def) => probes.set(def),
+        shapeObject: (id) => probes.shapeObject(id),
+        layout() {
+          const L = probes.layout();
+          return L && { count: L.count, total: L.total, resolution: L.res.toArray() as [number, number, number], tooBig: !!L.tooBig };
+        },
+        capture: (onProgress) => {
+          // Objets ignorés à la capture (la ville, vue seulement par les ouvertures) : plus rapide.
+          const ignore = probes.def.ignore ?? [];
+          const hide = assets.filter((a) => ignore.includes(objOf(a).id)).map((a) => a.root);
+          return probes.capture({ hour: timeOfDay.hour, onProgress, hide });
+        },
+        get captured() {
+          return probes.captured;
+        },
+        stale: () => probes.stale(),
+        showProbes: (on) => probes.showProbes(on),
+        preview: (on) => {
+          probePreview?.();
+          probePreview = on ? probes.preview() : null;
+        },
+      },
       stats: () => shadows.stats(),
     },
     time: {

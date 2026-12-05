@@ -54,12 +54,15 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     uNeutral: { value: 0 },
     /** Gain de la lumière des sondes (dans leur volume). */
     uProbeGain: { value: 1 },
+    /** Bas de la grille de sondes (m) : la tranche du bas seule s'étend sous sa première rangée. */
+    uProbeFloor: { value: -1e9 },
   };
   const pars = /* glsl */ `
     uniform vec3 uEnvTint;
     uniform float uSpecular;
     uniform float uNeutral;
-    uniform float uProbeGain;`;
+    uniform float uProbeGain;
+    uniform float uProbeFloor;`;
   // Reflets spéculaires éteints (uSpecular = 0) : pur diffus, la texture reste la base.
   const physical = /* glsl */ `
     #include <lights_physical_fragment>
@@ -82,16 +85,44 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   // calculée, faces avant seulement (les faces arrière gardent la couleur de coupe).
   // Sondes de lumière : dans leur volume, elles REMPLACENT la lumière globale du ciel
   // (three les ajoute) ; hors volume, rien ne change.
-  // Gain des sondes (uProbeGain) : l'œil qui s'adapte à l'intérieur, appliqué à leur lumière.
+  // Sondes de lumière : dans leur forme, elles REMPLACENT la lumière globale du ciel (three
+  // les ajoute). Poids « dans la forme » (4e composante du dernier sous-volume, interpolé) :
+  // au bord, fondu entre les deux. Gain (uProbeGain) : l'œil qui s'adapte à l'intérieur.
+  const probeWeight = /* glsl */ `
+    #include <lights_pars_begin>
+    #if NUM_LIGHT_PROBE_GRIDS > 0
+    float getLightProbeGridWeight( highp sampler3D probesSH, vec3 probesMin, vec3 probesMax, vec3 probesResolution, vec3 worldPos, vec3 worldNormal ) {
+      vec3 res = probesResolution;
+      vec3 gridRange = probesMax - probesMin;
+      vec3 samplePos = worldPos + worldNormal * ( gridRange / res ) * 0.5;
+      vec3 uvw = clamp( ( samplePos - probesMin ) / gridRange, 0.5 / res, 1.0 - 0.5 / res );
+      float paddedSlices = res.z + 2.0;
+      return texture( probesSH, vec3( uvw.xy, ( uvw.z * res.z + 1.0 + 6.0 * paddedSlices ) / ( 7.0 * paddedSlices ) ) ).w;
+    }
+    // Grille en tranches horizontales qui partagent une rangée (limite de taille de la capture) :
+    // une tranche n'est retenue qu'au-dessus de sa première rangée (dessous, la tranche
+    // inférieure interpole) ; la tranche du bas garde tout son volume. Raccord sans saut.
+    bool isInsideProbeSlab( vec3 worldPos, vec3 worldNormal, vec3 probesMin, vec3 probesMax, vec3 probesResolution ) {
+      if ( ! isInsideLightProbeGrid( worldPos, worldNormal, probesMin, probesMax, probesResolution ) ) return false;
+      vec3 spacing = ( probesMax - probesMin ) / probesResolution;
+      if ( probesMin.y <= uProbeFloor + spacing.y * 0.01 ) return true;
+      return worldPos.y + worldNormal.y * spacing.y * 0.5 >= probesMin.y + spacing.y * 0.49;
+    }
+    #endif`;
+  const gridLine = 'if ( probeGrid == UNROLLED_LOOP_INDEX ) irradiance += getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal );';
   const probeGrid =
-    ShaderChunk.lights_fragment_begin.replace(
-      'irradiance += getLightProbeGridIrradiance(',
-      'irradiance += uProbeGain * getLightProbeGridIrradiance(',
-    ) +
+    ShaderChunk.lights_fragment_begin
+      .replace('int probeGrid = - 1;', 'int probeGrid = - 1;\n\t\tfloat probeW = 0.0;')
+      .replace('if ( isInsideLightProbeGrid(', 'if ( isInsideProbeSlab(')
+      .replace(
+        gridLine,
+        'if ( probeGrid == UNROLLED_LOOP_INDEX ) { probeW = getLightProbeGridWeight( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal ); irradiance += uProbeGain * probeW * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal ); }',
+      ) +
     /* glsl */ `
     #if defined( RE_IndirectDiffuse ) && defined( USE_LIGHT_PROBES ) && NUM_LIGHT_PROBE_GRIDS > 0
-      if ( probeGrid >= 0 ) irradiance -= getLightProbeIrradiance( lightProbe, geometryNormal );
+      irradiance -= probeW * getLightProbeIrradiance( lightProbe, geometryNormal );
     #endif`;
+  if (!ShaderChunk.lights_fragment_begin.includes(gridLine) || !ShaderChunk.lights_fragment_begin.includes('if ( isInsideLightProbeGrid(')) console.warn('[viewer] sondes : chunk de three inattendu (lights_fragment_begin)');
 
   const neutral = /* glsl */ `
     if (gl_FrontFacing) outgoingLight = mix(outgoingLight, diffuseColor.rgb, uNeutral);
@@ -116,6 +147,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
             .replace('#include <lights_fragment_maps>', maps)
             .replace('#include <emissivemap_fragment>', emissive)
             .replace('#include <lights_fragment_begin>', probeGrid)
+            .replace('#include <lights_pars_begin>', probeWeight)
             .replace('#include <opaque_fragment>', neutral);
         };
         m.customProgramCacheKey = () => `${prevKey()}|lighting`;
