@@ -25,6 +25,8 @@ const CAPTURE = '/__admin/capture';
 const ENV = '/__admin/env';
 const ENV_MAX = 256 * 1024 * 1024;
 const STRUCTURE = '/__admin/scene-structure';
+/** Capture des sondes de lumière (binaire) : public/projects/<projet>/probes/<nom>.bin. */
+const PROBES = '/__admin/probes';
 /** Création d'un projet depuis un modèle (templates/<modèle>/) : en local uniquement. */
 const NEW_PROJECT = '/__admin/new-project';
 /** Import d'un modèle 3D (GLB) : optimisation et ajout à la scène, en local uniquement. */
@@ -483,6 +485,38 @@ export default function sceneConfigApi(): AstroIntegration {
             await writeFile(join(dir, `${base}.hdr`), data);
             logger.info(`${slug} : environnement env/${base}.hdr (${Math.round(size / 1e6)} Mo)`);
             send(200, { ok: true, file: `/projects/${slug}/env/${base}.hdr` });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Capture des sondes de lumière (fichier binaire « PRB1 ») : public/projects/<projet>/probes/,
+        // publié avec le site (le site en ligne le charge, ne capture jamais).
+        server.middlewares.use(PROBES, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
+            const { slug } = await projectOf(req.originalUrl ?? req.url);
+            const name = new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams.get('name') ?? '';
+            if (!/^[\w-]{1,60}$/.test(name)) throw new Error('Nom de fichier invalide');
+            const chunks: Buffer[] = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > HOST_FILE_MAX) throw new Error('Capture trop lourde (25 Mo max) : augmentez l’espacement');
+              chunks.push(chunk as Buffer);
+            }
+            const data = Buffer.concat(chunks);
+            if (data.subarray(0, 4).toString('latin1') !== 'PRB1') throw new Error('Ce fichier n’est pas une capture de sondes');
+            const dir = join(publicProjects, slug, 'probes');
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, `${name}.bin`), data);
+            logger.info(`${slug} : sondes probes/${name}.bin (${Math.round(size / 1024)} Ko)`);
+            send(200, { ok: true, file: `/projects/${slug}/probes/${name}.bin` });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

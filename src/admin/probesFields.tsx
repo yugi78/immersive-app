@@ -3,6 +3,7 @@ import { DEFAULT_PROBES, type ProbeShapeDef, type ProbesDef } from '../viewer/co
 import type { Vec3 } from '../viewer/config/types';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
+import { activeProject } from './project';
 import { Icon } from './icons';
 import { Slider } from './fields';
 import { Button, XYZ } from './tourFields';
@@ -152,6 +153,8 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
   const layout = api?.layout() ?? null;
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Taille du fichier enregistré à la dernière capture (Ko). */
+  const [savedKb, setSavedKb] = useState<number | null>(null);
   const [dots, setDots] = useState(false);
   const [preview, setPreview] = useState(false);
   const [, bump] = useState(0);
@@ -176,6 +179,20 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
     try {
       const r = await api.capture((p) => setProgress(p));
       if (r && r.count) msPerProbePass = r.ms / (r.count * (s.bounces + 2));
+      // Fichier compact dans public/projects/<projet>/probes/ (publié avec le site), référencé
+      // dans la structure : le site le charge au démarrage.
+      const buf = api.file();
+      if (r && buf) {
+        try {
+          const res = await fetch(`/__admin/probes?project=${encodeURIComponent(activeProject().slug)}&name=capture`, { method: 'POST', body: buf });
+          const j = (await res.json()) as { file?: string; error?: string };
+          if (!res.ok || !j.file) throw new Error(j.error ?? `erreur ${res.status}`);
+          setSavedKb(Math.max(1, Math.round(buf.byteLength / 1024)));
+          onChange({ capture: { file: j.file, v: Date.now(), key: r.key, hour: Math.round(r.hour * 100) / 100 } });
+        } catch (e) {
+          setError(`capture faite mais pas enregistrée (${e instanceof Error ? e.message : String(e)}) : elle sera perdue au rechargement de la page.`);
+        }
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -280,7 +297,10 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
         {captured ? (
           <span className={`bo-field__hint${stale ? ' bo-warn' : ''}`}>
             {stale ? 'Forme ou espacement changés depuis la capture : capturer à nouveau. ' : ''}Capturée à {formatHour(captured.hour)} ·{' '}
-            {captured.count.toLocaleString('fr-FR')} sondes, dont {captured.walls.toLocaleString('fr-FR')} dans les murs · {duration(captured.ms / 1000)}. Non enregistrée : perdue au rechargement de la page.
+            {captured.count.toLocaleString('fr-FR')} sondes, dont {captured.walls.toLocaleString('fr-FR')} dans les murs · {captured.ms ? duration(captured.ms / 1000) : 'chargée'}.{' '}
+            {probes.capture?.key === captured.key
+              ? `Fichier ${probes.capture.file.split('/').slice(-2).join('/')}${savedKb ? ` (${savedKb.toLocaleString('fr-FR')} Ko)` : ''}, chargé par le site : enregistrer la structure pour le garder.`
+              : 'Non enregistrée : perdue au rechargement de la page.'}
           </span>
         ) : (
           <span className="bo-field__hint">Pas encore de capture.</span>

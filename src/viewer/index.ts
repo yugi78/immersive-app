@@ -200,9 +200,11 @@ export interface Viewer {
       /** Sondes de la forme (nombre, grille) ; null : aucune forme active. */
       layout(): { count: number; total: number; resolution: [number, number, number]; tooBig: boolean } | null;
       /** Capture à l'heure actuelle (objets ignorés masqués). */
-      capture(onProgress?: (p: number) => void): Promise<{ hour: number; ms: number; count: number; walls: number } | null>;
-      /** Dernière capture ; null : aucune. */
-      readonly captured: { hour: number; ms: number; count: number; walls: number } | null;
+      capture(onProgress?: (p: number) => void): Promise<{ key: string; hour: number; ms: number; count: number; walls: number } | null>;
+      /** Dernière capture (ou capture enregistrée chargée) ; `key` : forme à ce moment ; null : aucune. */
+      readonly captured: { key: string; hour: number; ms: number; count: number; walls: number } | null;
+      /** Dernière capture en fichier compact, à enregistrer (null : aucune). */
+      file(): ArrayBuffer | null;
       /** Formes ou espacement changés depuis la capture. */
       stale(): boolean;
       /** Sondes affichées en sphères. */
@@ -502,6 +504,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Sondes de lumière : illumination globale approchée dans la forme définie au back-office.
   const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }>, initial: model.lighting?.probes });
   for (const a of assets) probes.apply(a.root);
+  // Capture enregistrée : chargée telle quelle (le site ne capture jamais).
+  const probeRef = model.lighting?.probes?.capture;
+  if (probeRef) probes.load(`${withBase(probeRef.file)}?v=${probeRef.v}`, probeRef).catch((e) => console.warn('[viewer] sondes :', e));
   // Lumières ponctuelles (sans ombre, nombre limité) et aspect des matériaux (exposition, auto-illumination).
   const pointLights = createPointLights(scene, model.lighting?.pointLights, lowGfx);
   const materialLook = createMaterialLook();
@@ -1366,6 +1371,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         get captured() {
           return probes.captured;
         },
+        file: () => probes.save(),
         stale: () => probes.stale(),
         showProbes: (on) => probes.showProbes(on),
         preview: (on) => {

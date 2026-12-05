@@ -66,6 +66,8 @@ const PAD = 1;
 const MAX_PROBE_GRID = 250_000;
 const MAX_PROBE_AXIS = 250;
 const toRad = MathUtils.degToRad;
+/** Valeurs par sonde dans la grille à plat (7 × RGBA : 9 coefficients × RVB, puis le poids). */
+const N = 28;
 const UNIT_BOX = new Box3(new Vector3(-0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5));
 
 type Layout = {
@@ -84,6 +86,146 @@ type Layout = {
   /** Grille au-delà des limites : ni masque ni capture. */
   tooBig?: boolean;
 };
+
+// ---- Fichier de capture (« PRB1 ») ------------------------------------------------------------
+/**
+ * Capture enregistrée, compacte : seules les sondes utiles (dans la forme, plus une couronne de
+ * voisines pour l'interpolation au bord) ; chacune en 27 octets signés (9 coefficients × RVB)
+ * et 3 échelles (bandes 0, 1, 2 des harmoniques), soit 39 octets par sonde.
+ *
+ * En-tête (64 octets, petit-boutiste) : « PRB1 », version, nx, ny, nz, espacement, orientation
+ * (°), coin bas de la grille dans son repère (x, y, z), sondes enregistrées, sondes de la forme,
+ * sondes dans un mur. Puis trois masques (1 bit par sonde, index three) : enregistrée, dans la
+ * forme, valide. Puis les sondes enregistrées, dans l'ordre.
+ */
+const MAGIC = 'PRB1';
+const HEADER = 64;
+const BANDS = [
+  [0, 3],
+  [3, 12],
+  [12, 27],
+] as const;
+
+export type ProbeFile = {
+  res: [number, number, number];
+  spacing: number;
+  yaw: number;
+  min: [number, number, number];
+  /** Grille à plat (28 valeurs par sonde, poids « dans la forme » en 28e). */
+  data: Float32Array;
+  mask: Uint8Array;
+  valid: Uint8Array;
+  walls: number;
+};
+
+/** Sondes à garder : dans la forme, et leurs 26 voisines (lues par l'interpolation au bord). */
+function keptOf(res: [number, number, number], mask: Uint8Array) {
+  const [nx, ny, nz] = res;
+  const keep = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const ix = i % nx;
+    const iz = Math.floor(i / nx) % nz;
+    const iy = Math.floor(i / (nx * nz));
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = ix + dx;
+          const y = iy + dy;
+          const z = iz + dz;
+          if (x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz) keep[x + z * nx + y * nx * nz] = 1;
+        }
+  }
+  return keep;
+}
+
+export function encodeProbes(f: ProbeFile): ArrayBuffer {
+  const [nx, ny, nz] = f.res;
+  const total = nx * ny * nz;
+  const keep = keptOf(f.res, f.mask);
+  let kept = 0;
+  let inShape = 0;
+  for (let i = 0; i < total; i++) {
+    kept += keep[i];
+    inShape += f.mask[i] ? 1 : 0;
+  }
+  const bits = Math.ceil(total / 8);
+  const buf = new ArrayBuffer(HEADER + 3 * bits + kept * 39);
+  const dv = new DataView(buf);
+  for (let k = 0; k < 4; k++) dv.setUint8(k, MAGIC.charCodeAt(k));
+  dv.setUint32(4, 1, true);
+  dv.setUint32(8, nx, true);
+  dv.setUint32(12, ny, true);
+  dv.setUint32(16, nz, true);
+  dv.setFloat32(20, f.spacing, true);
+  dv.setFloat32(24, f.yaw, true);
+  f.min.forEach((x, k) => dv.setFloat32(28 + 4 * k, x, true));
+  dv.setUint32(40, kept, true);
+  dv.setUint32(44, inShape, true);
+  dv.setUint32(48, f.walls, true);
+  const u8 = new Uint8Array(buf);
+  for (let i = 0; i < total; i++) {
+    const bit = 1 << (i & 7);
+    const at = HEADER + (i >> 3);
+    if (keep[i]) u8[at] |= bit;
+    if (f.mask[i]) u8[at + bits] |= bit;
+    if (f.valid[i]) u8[at + 2 * bits] |= bit;
+  }
+  let o = HEADER + 3 * bits;
+  for (let i = 0; i < total; i++) {
+    if (!keep[i]) continue;
+    const base = i * N;
+    BANDS.forEach(([a, b], k) => {
+      let m = 0;
+      for (let c = a; c < b; c++) m = Math.max(m, Math.abs(f.data[base + c]));
+      dv.setFloat32(o + 4 * k, m, true);
+      for (let c = a; c < b; c++) dv.setInt8(o + 12 + c, m > 0 ? Math.round((f.data[base + c] / m) * 127) : 0);
+    });
+    o += 39;
+  }
+  return buf;
+}
+
+export function decodeProbes(buf: ArrayBuffer): ProbeFile {
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(...new Uint8Array(buf, 0, 4));
+  if (magic !== MAGIC || dv.getUint32(4, true) !== 1) throw new Error('Fichier de sondes illisible (format inconnu)');
+  const res: [number, number, number] = [dv.getUint32(8, true), dv.getUint32(12, true), dv.getUint32(16, true)];
+  const total = res[0] * res[1] * res[2];
+  if (!total || total > MAX_PROBE_GRID) throw new Error('Fichier de sondes illisible (grille)');
+  const bits = Math.ceil(total / 8);
+  const kept = dv.getUint32(40, true);
+  if (buf.byteLength !== HEADER + 3 * bits + kept * 39) throw new Error('Fichier de sondes illisible (taille)');
+  const u8 = new Uint8Array(buf);
+  const data = new Float32Array(total * N);
+  const mask = new Uint8Array(total);
+  const valid = new Uint8Array(total);
+  let o = HEADER + 3 * bits;
+  for (let i = 0; i < total; i++) {
+    const bit = 1 << (i & 7);
+    const at = HEADER + (i >> 3);
+    mask[i] = u8[at + bits] & bit ? 1 : 0;
+    valid[i] = u8[at + 2 * bits] & bit ? 1 : 0;
+    if (!(u8[at] & bit)) continue;
+    const base = i * N;
+    BANDS.forEach(([a, b], k) => {
+      const m = dv.getFloat32(o + 4 * k, true) / 127;
+      for (let c = a; c < b; c++) data[base + c] = dv.getInt8(o + 12 + c) * m;
+    });
+    data[base + 27] = mask[i];
+    o += 39;
+  }
+  return {
+    res,
+    spacing: dv.getFloat32(20, true),
+    yaw: dv.getFloat32(24, true),
+    min: [dv.getFloat32(28, true), dv.getFloat32(32, true), dv.getFloat32(36, true)],
+    data,
+    mask,
+    valid,
+    walls: dv.getUint32(48, true),
+  };
+}
 
 export function createProbes(o: {
   renderer: WebGLRenderer;
@@ -353,11 +495,9 @@ export function createProbes(o: {
   /** Indice dans un atlas (nx, ny, nz) : sous-volume t, sonde (ix, iy, iz), composante c. */
   const atIn = (nx: number, ny: number, nz: number, t: number, ix: number, iy: number, iz: number, c: number) => (((t * (nz + 2 * PAD) + PAD + iz) * ny + iy) * nx + ix) * 4 + c;
   /**
-   * Grille complète, à plat : 28 valeurs par sonde (7 × RGBA), sonde i = ix + iz nx + iy nx nz
-   * (l'ordre de three).
+   * Lit toutes les tranches dans la grille à plat : N valeurs par sonde, sonde
+   * i = ix + iz nx + iy nx nz (l'ordre de three).
    */
-  const N = 28;
-  /** Lit toutes les tranches dans la grille à plat. */
   function readAll(L: Layout) {
     const { x: nx, z: nz } = L.res;
     const v = new Float32Array(L.total * N);
@@ -498,17 +638,8 @@ export function createProbes(o: {
     }
   }
 
-  /**
-   * Capture la forme à l'heure actuelle : validité, puis lumière directe et rebonds.
-   * `hide` : objets inutiles à l'intérieur (ville), masqués pendant la capture.
-   */
-  async function capture(opts: { cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void } = {}) {
-    const { cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
-    const L = layout();
-    if (!L || !L.count) throw new Error('Aucune sonde : ajoutez une forme (boîte, sphère ou cylindre).');
-    const ranges = L.tooBig ? null : slabRanges(L);
-    if (!ranges) throw new Error('Grille trop grande : augmentez l’espacement entre sondes.');
-    const bounces = settings().bounces;
+  /** Tranches de la grille `L` (anciennes retirées) et repère de la grille pour le shader. */
+  function buildSlabs(L: Layout, ranges: { y0: number; ny: number }[]) {
     clearSlabs();
     const size = L.box.getSize(new Vector3());
     for (const r of ranges) {
@@ -527,6 +658,70 @@ export function createProbes(o: {
     lighting.uniforms.uProbeFloor.value = L.box.min.y;
     lighting.uniforms.uProbeRot.value.setFromMatrix4(L.rotInv);
     lighting.uniforms.uProbeSpacing.value = L.spacing;
+  }
+
+  /**
+   * Charge une capture enregistrée (fichier « PRB1 ») : grille, forme et lumière telles qu'à
+   * la capture, sans rien recalculer. `key` : forme au moment de la capture (voir `stale`).
+   */
+  async function load(url: string, ref: { key: string; hour: number }) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`Capture des sondes introuvable (${r.status})`);
+    const f = decodeProbes(await r.arrayBuffer());
+    const res = new Vector3(...f.res);
+    const box = new Box3(new Vector3(...f.min), new Vector3(...f.min).addScaledVector(res, f.spacing));
+    const yaw = toRad(f.yaw);
+    let count = 0;
+    for (const m of f.mask) count += m;
+    const total = f.res[0] * f.res[1] * f.res[2];
+    const L: Layout = { box, rot: new Matrix4().makeRotationY(yaw), rotInv: new Matrix4().makeRotationY(-yaw), res, spacing: f.spacing, mask: f.mask, count, total, key: ref.key };
+    const ranges = slabRanges(L);
+    if (!ranges) throw new Error('Capture des sondes trop grande pour cet appareil');
+    buildSlabs(L, ranges);
+    for (const s of slabs) {
+      const g = s.grid as unknown as { _ensureTextures(): void };
+      g._ensureTextures();
+      renderer.initRenderTarget(rtOf(s.grid));
+    }
+    writeAll(L, f.data);
+    lastLayout = L;
+    lastData = f.data;
+    lastValid = f.valid;
+    captured = { key: ref.key, hour: ref.hour, ms: 0, count, walls: f.walls };
+    syncGrid();
+    refreshDots();
+    return captured;
+  }
+
+  /** Dernière capture en fichier « PRB1 » (null : aucune). */
+  function save() {
+    const L = lastLayout;
+    if (!L || !lastData || !lastValid) return null;
+    return encodeProbes({
+      res: [L.res.x, L.res.y, L.res.z],
+      spacing: L.spacing,
+      yaw: MathUtils.radToDeg(Math.atan2(L.rot.elements[8], L.rot.elements[0])),
+      min: [L.box.min.x, L.box.min.y, L.box.min.z],
+      data: lastData,
+      mask: L.mask,
+      valid: lastValid,
+      walls: captured?.walls ?? 0,
+    });
+  }
+
+  /**
+   * Capture la forme à l'heure actuelle : validité, puis lumière directe et rebonds.
+   * `hide` : objets inutiles à l'intérieur (ville), masqués pendant la capture.
+   */
+  async function capture(opts: { cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void } = {}) {
+    const { cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
+    const L = layout();
+    if (!L || !L.count) throw new Error('Aucune sonde : ajoutez une forme (boîte, sphère ou cylindre).');
+    const ranges = L.tooBig ? null : slabRanges(L);
+    if (!ranges) throw new Error('Grille trop grande : augmentez l’espacement entre sondes.');
+    const bounces = settings().bounces;
+    buildSlabs(L, ranges);
+    const size = L.box.getSize(new Vector3());
     const far = size.length() * 2 + 200;
     const overlap = (ranges.length - 1) * L.res.x * L.res.z;
     const work = (L.count + overlap) * (bounces + 2);
@@ -638,6 +833,8 @@ export function createProbes(o: {
   return {
     apply,
     capture,
+    load,
+    save,
     layout,
     get def(): Readonly<ProbesDef> {
       return def;
