@@ -547,6 +547,11 @@ export interface ProbesDef {
   shapes?: ProbeShapeDef[];
   /** Espacement entre sondes (m) : règle leur nombre. */
   spacing?: number;
+  /**
+   * Orientation de la grille autour de la verticale (°), pour l'aligner sur les murs d'un
+   * édifice tourné (géoréférencé) : pas d'effet d'escalier le long des murs.
+   */
+  yaw?: number;
   /** Gain de leur lumière (adaptation de l'œil à l'intérieur). */
   gain?: number;
   /** Rebonds de lumière calculés à la capture. */
@@ -556,7 +561,7 @@ export interface ProbesDef {
   /** Objets masqués pendant la capture (ex. la ville, vue seulement par les ouvertures). */
   ignore?: string[];
 }
-export const DEFAULT_PROBES: Required<Omit<ProbesDef, 'shapes' | 'ignore'>> = { spacing: 3, gain: 6, bounces: 2, enabled: true };
+export const DEFAULT_PROBES: Required<Omit<ProbesDef, 'shapes' | 'ignore'>> = { spacing: 3, yaw: 0, gain: 6, bounces: 2, enabled: true };
 export const MAX_PROBE_SHAPES = 32;
 
 export interface LightingDef {

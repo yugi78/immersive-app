@@ -3,6 +3,7 @@ import {
   EquirectangularReflectionMapping,
   HalfFloatType,
   LightProbe,
+  Matrix3,
   ShaderChunk,
   ShaderMaterial,
   SphericalHarmonics3,
@@ -56,13 +57,19 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     uProbeGain: { value: 1 },
     /** Bas de la grille de sondes (m) : la tranche du bas seule s'étend sous sa première rangée. */
     uProbeFloor: { value: -1e9 },
+    /** Monde → repère de la grille (rotation autour de la verticale : grille orientée). */
+    uProbeRot: { value: new Matrix3() },
+    /** Espacement entre sondes (m) : décalage le long de la normale, dans le repère de la grille. */
+    uProbeSpacing: { value: 0 },
   };
   const pars = /* glsl */ `
     uniform vec3 uEnvTint;
     uniform float uSpecular;
     uniform float uNeutral;
     uniform float uProbeGain;
-    uniform float uProbeFloor;`;
+    uniform float uProbeFloor;
+    uniform mat3 uProbeRot;
+    uniform float uProbeSpacing;`;
   // Reflets spéculaires éteints (uSpecular = 0) : pur diffus, la texture reste la base.
   const physical = /* glsl */ `
     #include <lights_physical_fragment>
@@ -112,17 +119,22 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   const gridLine = 'if ( probeGrid == UNROLLED_LOOP_INDEX ) irradiance += getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal );';
   const probeGrid =
     ShaderChunk.lights_fragment_begin
-      .replace('int probeGrid = - 1;', 'int probeGrid = - 1;\n\t\tfloat probeW = 0.0;')
-      .replace('if ( isInsideLightProbeGrid(', 'if ( isInsideProbeSlab(')
+      .replace(
+        'int probeGrid = - 1;',
+        // Grille orientée : position dans son repère. three décale le point d'une demi-maille le
+        // long de la normale (monde) : le décalage est fait ici dans le bon repère, puis retiré.
+        'int probeGrid = - 1;\n\t\tfloat probeW = 0.0;\n\t\tvec3 probeShift = probeWorldNormal * uProbeSpacing * 0.5;\n\t\tvec3 probeGridPos = uProbeRot * ( probeWorldPos + probeShift ) - probeShift;',
+      )
+      .replace('if ( isInsideLightProbeGrid( probeWorldPos,', 'if ( isInsideProbeSlab( probeGridPos,')
       .replace(
         gridLine,
-        'if ( probeGrid == UNROLLED_LOOP_INDEX ) { probeW = getLightProbeGridWeight( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal ); irradiance += uProbeGain * probeW * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal ); }',
+        'if ( probeGrid == UNROLLED_LOOP_INDEX ) { probeW = getLightProbeGridWeight( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); irradiance += uProbeGain * probeW * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); }',
       ) +
     /* glsl */ `
     #if defined( RE_IndirectDiffuse ) && defined( USE_LIGHT_PROBES ) && NUM_LIGHT_PROBE_GRIDS > 0
       irradiance -= probeW * getLightProbeIrradiance( lightProbe, geometryNormal );
     #endif`;
-  if (!ShaderChunk.lights_fragment_begin.includes(gridLine) || !ShaderChunk.lights_fragment_begin.includes('if ( isInsideLightProbeGrid(')) console.warn('[viewer] sondes : chunk de three inattendu (lights_fragment_begin)');
+  if (!ShaderChunk.lights_fragment_begin.includes(gridLine) || !ShaderChunk.lights_fragment_begin.includes('if ( isInsideLightProbeGrid( probeWorldPos,')) console.warn('[viewer] sondes : chunk de three inattendu (lights_fragment_begin)');
 
   const neutral = /* glsl */ `
     if (gl_FrontFacing) outgoingLight = mix(outgoingLight, diffuseColor.rgb, uNeutral);

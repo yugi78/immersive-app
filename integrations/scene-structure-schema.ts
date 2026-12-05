@@ -389,7 +389,7 @@ function environment(e: unknown) {
 function probes(v: unknown) {
   if (v === undefined) return undefined;
   if (!isObj(v)) throw new Error('lighting.probes : objet attendu');
-  for (const key of Object.keys(v)) if (!['shapes', 'spacing', 'gain', 'bounces', 'enabled', 'ignore'].includes(key)) throw new Error(`lighting.probes.${key} : réglage inconnu`);
+  for (const key of Object.keys(v)) if (!['shapes', 'spacing', 'yaw', 'gain', 'bounces', 'enabled', 'ignore'].includes(key)) throw new Error(`lighting.probes.${key} : réglage inconnu`);
   let shapes: Json[] | undefined;
   if (v.shapes !== undefined) {
     if (!Array.isArray(v.shapes) || v.shapes.length > 32) throw new Error('lighting.probes.shapes : liste (32 au plus) attendue');
@@ -423,6 +423,7 @@ function probes(v: unknown) {
   const out = clean({
     shapes,
     spacing: range(v.spacing, 'lighting.probes.spacing', 0.5, 20),
+    yaw: range(v.yaw, 'lighting.probes.yaw', -180, 180),
     gain: range(v.gain, 'lighting.probes.gain', 0, 30),
     bounces: v.bounces === undefined ? undefined : Math.round(range(v.bounces, 'lighting.probes.bounces', 0, 4) as number),
     enabled: bool(v.enabled, 'lighting.probes.enabled'),

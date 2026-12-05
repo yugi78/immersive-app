@@ -66,9 +66,14 @@ const PAD = 1;
 const MAX_PROBE_GRID = 250_000;
 const MAX_PROBE_AXIS = 250;
 const toRad = MathUtils.degToRad;
+const UNIT_BOX = new Box3(new Vector3(-0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5));
 
 type Layout = {
+  /** Boîte de la grille, dans son repère (tourné de `yaw` autour de la verticale). */
   box: Box3;
+  /** Repère de la grille → monde, et l'inverse. */
+  rot: Matrix4;
+  rotInv: Matrix4;
   res: Vector3;
   spacing: number;
   /** 1 : sonde dans la forme. Index three : x, puis z, puis y. */
@@ -170,10 +175,15 @@ export function createProbes(o: {
     const adds = on.filter((v) => v.mode !== 'remove');
     const removes = on.filter((v) => v.mode === 'remove');
     if (!adds.length) return null;
-    const key = JSON.stringify([settings().spacing, on.map((v) => [v.shape, v.mode ?? 'add', v.position, v.rotation, v.scale])]);
+    const yaw = toRad(settings().yaw);
+    const key = JSON.stringify([settings().spacing, settings().yaw, on.map((v) => [v.shape, v.mode ?? 'add', v.position, v.rotation, v.scale])]);
     if (layoutMemo?.key === key) return layoutMemo;
+    // Grille orientée : boîte calculée dans son repère (primitives unité ramenées dans ce repère).
+    const rot = new Matrix4().makeRotationY(yaw);
+    const rotInv = new Matrix4().makeRotationY(-yaw);
     const box = new Box3();
-    for (const v of adds) box.union(new Box3().setFromObject(shapeObjects.get(v.id)!.obj));
+    const m = new Matrix4();
+    for (const v of adds) box.union(UNIT_BOX.clone().applyMatrix4(m.multiplyMatrices(rotInv, shapeObjects.get(v.id)!.obj.matrixWorld)));
     const spacing = Math.max(settings().spacing, 0.25);
     const size = box.getSize(new Vector3());
     const res = new Vector3(Math.max(1, Math.ceil(size.x / spacing)), Math.max(1, Math.ceil(size.y / spacing)), Math.max(1, Math.ceil(size.z / spacing)));
@@ -181,7 +191,7 @@ export function createProbes(o: {
     box.setFromCenterAndSize(box.getCenter(new Vector3()), res.clone().multiplyScalar(spacing));
     const { x: nx, y: ny, z: nz } = res;
     const total = nx * ny * nz;
-    if (total > MAX_PROBE_GRID || Math.max(nx, ny, nz) > MAX_PROBE_AXIS) return (layoutMemo = { box, res, spacing, mask: new Uint8Array(0), count: total, total, key, tooBig: true });
+    if (total > MAX_PROBE_GRID || Math.max(nx, ny, nz) > MAX_PROBE_AXIS) return (layoutMemo = { box, rot, rotInv, res, spacing, mask: new Uint8Array(0), count: total, total, key, tooBig: true });
     const mask = new Uint8Array(total);
     const p = new Vector3();
     const invOf = new Map(on.map((v) => [v.id, new Matrix4().copy(shapeObjects.get(v.id)!.obj.matrixWorld).invert()]));
@@ -190,13 +200,13 @@ export function createProbes(o: {
       const ix = i % nx;
       const iz = Math.floor(i / nx) % nz;
       const iy = Math.floor(i / (nx * nz));
-      p.set(box.min.x + (ix + 0.5) * spacing, box.min.y + (iy + 0.5) * spacing, box.min.z + (iz + 0.5) * spacing);
+      p.set(box.min.x + (ix + 0.5) * spacing, box.min.y + (iy + 0.5) * spacing, box.min.z + (iz + 0.5) * spacing).applyMatrix4(rot);
       if (adds.some((v) => inside(v, p, invOf.get(v.id))) && !removes.some((v) => inside(v, p, invOf.get(v.id)))) {
         mask[i] = 1;
         count++;
       }
     }
-    return (layoutMemo = { box, res, spacing, mask, count, total, key });
+    return (layoutMemo = { box, rot, rotInv, res, spacing, mask, count, total, key });
   }
 
   // ---- Ouvertures (volumes de cull) pendant la capture ----------------------------------
@@ -496,10 +506,16 @@ export function createProbes(o: {
       g.position.set(L.box.min.x + size.x / 2, L.box.min.y + (r.y0 + r.ny / 2) * L.spacing, L.box.min.z + size.z / 2);
       g.updateMatrixWorld();
       g.updateBoundingBox();
+      // Grille orientée : sondes placées dans son repère, puis tournées dans le monde (les
+      // sondes photographient toujours dans les directions du monde).
+      const place = g.getProbePosition.bind(g);
+      g.getProbePosition = (ix, iy, iz, target) => place(ix, iy, iz, target).applyMatrix4(L.rot);
       scene.add(g);
       slabs.push({ grid: g, y0: r.y0, ny: r.ny });
     }
     lighting.uniforms.uProbeFloor.value = L.box.min.y;
+    lighting.uniforms.uProbeRot.value.setFromMatrix4(L.rotInv);
+    lighting.uniforms.uProbeSpacing.value = L.spacing;
     const far = size.length() * 2 + 200;
     const overlap = (ranges.length - 1) * L.res.x * L.res.z;
     const work = (L.count + overlap) * (bounces + 2);
@@ -581,7 +597,7 @@ export function createProbes(o: {
       const ix = i % L.res.x;
       const iz = Math.floor(i / L.res.x) % L.res.z;
       const iy = Math.floor(i / (L.res.x * L.res.z));
-      p.set(L.box.min.x + (ix + 0.5) * L.spacing, L.box.min.y + (iy + 0.5) * L.spacing, L.box.min.z + (iz + 0.5) * L.spacing);
+      p.set(L.box.min.x + (ix + 0.5) * L.spacing, L.box.min.y + (iy + 0.5) * L.spacing, L.box.min.z + (iz + 0.5) * L.spacing).applyMatrix4(L.rot);
       m4.makeScale(r, r, r).setPosition(p);
       probeDots.setMatrixAt(k, m4);
       if (fresh && !lastValid![i]) col.set('#ff2020');

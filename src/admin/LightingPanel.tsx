@@ -1083,6 +1083,8 @@ export function LightingSection({
             onChange={(patch) => patchShape(selShape.id, patch)}
             onDuplicate={() => duplicateShape(selShape)}
             onDelete={() => removeShape(selShape.id)}
+            gridYaw={probes.yaw ?? 0}
+            onAlignGrid={(yaw) => patchProbes({ yaw: yaw || undefined })}
           />
         </Inspect>
       )}
