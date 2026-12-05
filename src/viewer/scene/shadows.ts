@@ -249,10 +249,23 @@ export function createShadows(opts: ShadowsOptions) {
   const volumeMats = {
     on: new LineBasicMaterial({ color: VOLUME_COLOR, depthTest: false, transparent: true, opacity: 0.9 }),
     off: new LineBasicMaterial({ color: VOLUME_OFF, depthTest: false, transparent: true, opacity: 0.5 }),
+    // Volumes non sélectionnés (affichés pendant qu'un autre l'est) : mêmes couleurs, plus transparents.
+    onDim: new LineBasicMaterial({ color: VOLUME_COLOR, depthTest: false, transparent: true, opacity: 0.22 }),
+    offDim: new LineBasicMaterial({ color: VOLUME_OFF, depthTest: false, transparent: true, opacity: 0.15 }),
   };
-  const volumeObjects = new Map<string, { obj: Group; lines: LineSegments; shape: CullVolumeDef['shape'] }>();
-  /** Volume sélectionné dans le back-office : seul son repère est affiché (vue dégagée). */
+  const volumeObjects = new Map<string, { obj: Group; lines: LineSegments; shape: CullVolumeDef['shape']; active?: boolean }>();
+  /**
+   * Volume sélectionné dans le back-office. Aucun : repères masqués (vue dégagée) ; sinon,
+   * tous affichés, le sélectionné net et les autres plus transparents.
+   */
   let focused: string | null = null;
+  function paintVolumes() {
+    for (const [id, rec] of volumeObjects) {
+      rec.obj.visible = focused !== null;
+      const sel = id === focused;
+      rec.lines.material = rec.active ? (sel ? volumeMats.on : volumeMats.onDim) : sel ? volumeMats.off : volumeMats.offDim;
+    }
+  }
 
   function volumeObject(v: CullVolumeDef) {
     let rec = volumeObjects.get(v.id);
@@ -286,8 +299,7 @@ export function createShadows(opts: ShadowsOptions) {
     const seen = new Set<string>();
     for (const v of volumes) {
       const rec = volumeObject(v);
-      rec.lines.material = active.includes(v) ? volumeMats.on : volumeMats.off;
-      rec.obj.visible = v.id === focused;
+      rec.active = active.includes(v);
       seen.add(v.id);
     }
     for (const [id, rec] of volumeObjects)
@@ -295,6 +307,7 @@ export function createShadows(opts: ShadowsOptions) {
         helpers.remove(rec.obj);
         volumeObjects.delete(id);
       }
+    paintVolumes();
     active.forEach((v, i) => {
       cullUniforms.uCullInv.value[i].copy(volumeObjects.get(v.id)!.obj.matrixWorld).invert();
       cullUniforms.uCullShape.value[i] = v.shape === 'cylinder' ? 2 : v.shape === 'sphere' ? 1 : 0;
@@ -404,10 +417,10 @@ export function createShadows(opts: ShadowsOptions) {
     showHelpers(on: boolean) {
       helpers.visible = on;
     },
-    /** Volume sélectionné (seul repère de volume affiché) ; null : aucun. */
+    /** Volume sélectionné (net, les autres plus transparents) ; null : repères de volumes masqués. */
     focusVolume(id: string | null) {
       focused = id;
-      for (const [vid, rec] of volumeObjects) rec.obj.visible = vid === id;
+      paintVolumes();
     },
     /** Inscrit un objet (racine) : ombres projetées / reçues, percé par les volumes. */
     addObject(id: string, root: Object3D, flags: ObjectShadow = {}) {

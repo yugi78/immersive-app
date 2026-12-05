@@ -114,7 +114,16 @@ export function createProbes(o: {
     add: new LineBasicMaterial({ color: SHAPE_ADD, depthTest: false, transparent: true, opacity: 0.85 }),
     remove: new LineBasicMaterial({ color: SHAPE_REMOVE, depthTest: false, transparent: true, opacity: 0.85 }),
     off: new LineBasicMaterial({ color: SHAPE_OFF, depthTest: false, transparent: true, opacity: 0.4 }),
+    // Formes non sélectionnées (affichées pendant qu'une autre l'est) : plus transparentes.
+    addDim: new LineBasicMaterial({ color: SHAPE_ADD, depthTest: false, transparent: true, opacity: 0.22 }),
+    removeDim: new LineBasicMaterial({ color: SHAPE_REMOVE, depthTest: false, transparent: true, opacity: 0.22 }),
+    offDim: new LineBasicMaterial({ color: SHAPE_OFF, depthTest: false, transparent: true, opacity: 0.12 }),
   };
+  /**
+   * Forme sélectionnée dans le back-office. Aucune : repères masqués (vue dégagée) ; sinon,
+   * toutes affichées, la sélectionnée nette et les autres plus transparentes.
+   */
+  let focused: string | null = null;
   const shapeObjects = new Map<string, { obj: Group; lines: LineSegments; shape: ProbeShapeDef['shape'] }>();
   function shapeObject(v: ProbeShapeDef) {
     let rec = shapeObjects.get(v.id);
@@ -136,7 +145,9 @@ export function createProbes(o: {
     rec.obj.rotation.set(toRad(v.rotation[0]), toRad(v.rotation[1]), toRad(v.rotation[2]), 'XYZ');
     rec.obj.scale.fromArray(v.scale.map((s) => Math.max(Math.abs(s), 1e-3)));
     rec.obj.updateMatrixWorld(true);
-    rec.lines.material = v.enabled === false ? mats.off : v.mode === 'remove' ? mats.remove : mats.add;
+    const sel = v.id === focused;
+    rec.lines.material = v.enabled === false ? (sel ? mats.off : mats.offDim) : v.mode === 'remove' ? (sel ? mats.remove : mats.removeDim) : sel ? mats.add : mats.addDim;
+    rec.obj.visible = focused !== null;
     return rec;
   }
   const shapes = () => (def.shapes ?? []).slice(0, MAX_PROBE_SHAPES);
@@ -641,6 +652,11 @@ export function createProbes(o: {
     shapeObject: (id: string) => shapeObjects.get(id)?.obj ?? null,
     showHelpers(on: boolean) {
       helpers.visible = on;
+    },
+    /** Forme sélectionnée (nette, les autres plus transparentes) ; null : formes masquées. */
+    focusShape(id: string | null) {
+      focused = id;
+      syncShapes();
     },
     /** Dernière capture (heure, durée, sondes, sondes dans les murs) ; null : aucune. */
     get captured() {

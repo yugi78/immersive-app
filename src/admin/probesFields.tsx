@@ -53,8 +53,6 @@ export function ProbeShapeEditor({
   onChange,
   onDuplicate,
   onDelete,
-  gridYaw,
-  onAlignGrid,
 }: {
   shape: ProbeShapeDef;
   groups: string[];
@@ -63,9 +61,6 @@ export function ProbeShapeEditor({
   onChange: (patch: Partial<ProbeShapeDef>) => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  /** Orientation actuelle de la grille (°) et alignement sur cette forme. */
-  gridYaw: number;
-  onAlignGrid: (yaw: number) => void;
 }) {
   const viewer = useViewer();
   const remove = shape.mode === 'remove';
@@ -137,18 +132,6 @@ export function ProbeShapeEditor({
           </Button>
         </div>
       </div>
-      {(() => {
-        const yaw = gridAngle(shape.rotation[1]);
-        const aligned = Math.abs(yaw - gridAngle(gridYaw)) < 0.05;
-        return (
-          <div className="bo-field">
-            <Button icon={<Icon.rotate size={15} />} disabled={aligned} onClick={() => onAlignGrid(yaw)}>
-              {aligned ? 'Grille alignée sur cette forme' : `Aligner la grille des sondes (${yaw.toLocaleString('fr-FR')}°)`}
-            </Button>
-            <span className="bo-field__hint">Oriente la grille comme les murs que suit cette forme (rotation autour de la verticale), puis capturer à nouveau.</span>
-          </div>
-        );
-      })()}
       <div className="bo-row">
         <Button icon={<Icon.copy size={15} />} onClick={onDuplicate}>
           Dupliquer
@@ -201,6 +184,8 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
     }
   };
   const ignore = probes.ignore ?? [];
+  /** Formes dont l'angle (autour de la verticale) peut orienter la grille. */
+  const alignable = (probes.shapes ?? []).filter((v) => v.shape === 'box').map((v) => ({ id: v.id, name: v.name || v.id, yaw: gridAngle(v.rotation[1]) }));
 
   return (
     <div className="bo-inspector">
@@ -211,10 +196,27 @@ export function ProbesSettings({ probes, objects, onChange }: { probes: ProbesDe
       <Switch label="Lumière des sondes" hint="Éteinte : seule la lumière globale du ciel éclaire l’intérieur" checked={s.enabled !== false} onChange={(v) => onChange({ enabled: v ? undefined : false })} />
       <Slider label="Espacement entre sondes (m)" min={0.5} max={20} step={0.5} unit={null} value={s.spacing} onChange={(spacing) => onChange({ spacing })} />
       <Slider label="Orientation de la grille (°)" min={-45} max={45} step={0.1} unit={null} value={gridAngle(s.yaw)} onChange={(yaw) => onChange({ yaw: yaw || undefined })} />
-      <span className="bo-field__hint">
-        Rotation autour de la verticale, pour suivre les murs d’un édifice tourné (sinon, effet d’escalier le long des murs). « Aligner la grille »
-        dans une forme reprend son angle.
-      </span>
+      <label className="bo-field">
+        <span className="bo-field__hint">
+          Rotation autour de la verticale, pour suivre les murs d’un édifice tourné (sinon, effet d’escalier le long des murs).
+        </span>
+        <select
+          className="bo-input"
+          value=""
+          disabled={!alignable.length}
+          onChange={(e) => {
+            const v = alignable.find((x) => x.id === e.currentTarget.value);
+            if (v) onChange({ yaw: v.yaw || undefined });
+          }}
+        >
+          <option value="">Aligner la grille sur une forme…</option>
+          {alignable.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name} ({x.yaw.toLocaleString('fr-FR')}°){x.yaw === gridAngle(s.yaw) ? ' · alignée' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="bo-field">
         {layout?.tooBig ? (
           <span className="bo-field__hint bo-warn">Grille trop grande ({layout.resolution.join(' × ')}) : augmentez l’espacement.</span>
