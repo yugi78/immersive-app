@@ -92,7 +92,9 @@
           "desktop": 320
         },
         "lodBias": 1,
-        "downgradeDelayMs": 1000
+        "downgradeDelayMs": 1000,
+        "hdDistance": 26,
+        "hdMax": 18
       }
     },
     {
