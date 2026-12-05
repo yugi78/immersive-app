@@ -530,7 +530,7 @@ function ScanStatus() {
   }, [viewer]);
   if (!text) return null;
   return (
-    <div className="bo-chip">
+    <div className="bo-scanchip">
       <i className={busy ? 'is-busy' : ''} />
       {text}
     </div>

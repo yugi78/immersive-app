@@ -8,7 +8,7 @@ import { DEFAULT_POINT_LIGHT, MAX_POINT_LIGHTS, type PointLightDef } from '../co
  * recompile les matériaux éclairés (bref à-coup, au réglage seulement).
  *
  * Repères (back-office) : une petite sphère de la couleur de la lumière (cible du gizmo)
- * et sa portée en filaire léger.
+ * et sa portée en filaire léger, affichée seulement pour la lumière sélectionnée.
  */
 interface Rec {
   handle: Group;
@@ -21,6 +21,7 @@ export function createPointLights(scene: Scene, initial: PointLightDef[] | undef
   const max = mobile ? MAX_POINT_LIGHTS.mobile : MAX_POINT_LIGHTS.desktop;
   let list: PointLightDef[] = [];
   const recs = new Map<string, Rec>();
+  let focused: string | null = null;
   const helpers = new Group();
   helpers.name = 'point-light-helpers';
   helpers.visible = false;
@@ -67,7 +68,7 @@ export function createPointLights(scene: Scene, initial: PointLightDef[] | undef
       r.light.decay = d.decay;
       (r.bulb.material as MeshBasicMaterial).color.set(on.has(def.id) ? d.color : '#868e96');
       (r.reach.material as LineBasicMaterial).color.set(d.color);
-      r.reach.visible = on.has(def.id) && d.range > 0;
+      r.reach.visible = def.id === focused && on.has(def.id) && d.range > 0;
       r.reach.scale.setScalar(Math.max(d.range, 0.01));
       const want = on.has(def.id);
       if (want && !r.light.parent) scene.add(r.light);
@@ -96,6 +97,11 @@ export function createPointLights(scene: Scene, initial: PointLightDef[] | undef
     object: (id: string): Object3D | null => recs.get(id)?.handle ?? null,
     showHelpers(on: boolean) {
       helpers.visible = on;
+    },
+    /** Lumière sélectionnée : seule sa portée est affichée ; null : aucune. */
+    focus(id: string | null) {
+      focused = id;
+      set(list);
     },
     stats: () => ({ active: active().length, max }),
     dispose() {

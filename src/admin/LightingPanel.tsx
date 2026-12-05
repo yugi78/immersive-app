@@ -632,7 +632,11 @@ export function LightingSection({
     setGizmo(null);
     const obj = sel?.startsWith('vol:') ? viewer.lighting.volumeObject(sel.slice(4)) : sel?.startsWith('pl:') ? viewer.lighting.pointLightObject(sel.slice(3)) : null;
     ed.highlight(obj);
-    return () => ed.highlight(null);
+    viewer.lighting.focusHelper(sel);
+    return () => {
+      ed.highlight(null);
+      viewer.lighting.focusHelper(null);
+    };
   }, [viewer, sel]);
   // Volume sélectionné : poignées sur ses faces pour le redimensionner (comme la zone d'une œuvre).
   const selVolShape = sel?.startsWith('vol:') ? volumes.find((v) => v.id === sel.slice(4))?.shape : undefined;

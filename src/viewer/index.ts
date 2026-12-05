@@ -167,6 +167,8 @@ export interface Viewer {
     objectShadow(id: string): { cast: boolean; receive: boolean; cull: boolean; lit: boolean } | null;
     /** Repères du soleil, des volumes et des lumières dans la vue (back-office). */
     showHelpers(on: boolean): void;
+    /** Élément sélectionné (« vol:<id> », « pl:<id> ») : seul son volume ou sa portée est dessiné. */
+    focusHelper(sel: string | null): void;
     /** Lumières ponctuelles (sans ombre), à chaud ; au plus `maxPointLights` actives. */
     readonly pointLights: readonly PointLightDef[];
     readonly maxPointLights: number;
@@ -1282,6 +1284,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         helpersOn = on;
         shadows.showHelpers(on);
         pointLights.showHelpers(on);
+      },
+      focusHelper: (sel) => {
+        shadows.focusVolume(sel?.startsWith('vol:') ? sel.slice(4) : null);
+        pointLights.focus(sel?.startsWith('pl:') ? sel.slice(3) : null);
       },
       get pointLights() {
         return pointLights.list;
