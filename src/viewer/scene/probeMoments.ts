@@ -4,24 +4,31 @@
  * Comme le dégradé de la lumière du ciel : chaque moment est une étape, à la hauteur du soleil
  * de sa capture ; entre deux étapes voisines, fondu doux (sans angle aux étapes) ; au-delà de
  * la plus basse ou de la plus haute, celle-ci seule. Le matin et le soir ont chacun leurs
- * étapes : un moment capturé soleil montant sert au matin, descendant au soir ; un moment
- * sans équivalent dans l'autre sens sert aux deux (un coucher seul éclaire aussi le lever).
+ * étapes : un moment capturé soleil montant sert au matin, descendant au soir (le soleil n'est
+ * pas du même côté : la lumière qui entre non plus). Un moment de l'autre sens ne sert qu'au-delà
+ * des moments de ce sens : la nuit en dessous, le plus haut du jour au-dessus ; sans aucun moment
+ * dans ce sens, ceux de l'autre sens servent (un coucher seul éclaire aussi le lever).
  * Près du point le plus haut ou le plus bas de la course, matin et soir se mélangent selon la
  * part du lever (comme le dégradé).
  */
 
 export type MomentKey = { elevation: number; rising: boolean };
 
-/** Deux moments de sens opposés plus proches que cet écart (°) : même étape, celui du bon sens gagne. */
-const SAME_STEP = 2;
+/** Écart (°) en deçà duquel un moment de l'autre sens reste hors du mélange. */
+const GAP = 3;
 
-const smooth = (t: number) => t * t * (3 - 2 * t);
+const smooth =(t: number) => t * t * (3 - 2 * t);
 
 /** Poids des moments pour un sens de course (vrai : matin). */
 function branch(keys: readonly MomentKey[], elevation: number, rising: boolean, out: number[]) {
+  const own = keys.filter((k) => k.rising === rising).map((k) => k.elevation);
+  const lo = Math.min(...own);
+  const hi = Math.max(...own);
   const steps: { i: number; e: number }[] = [];
   keys.forEach((k, i) => {
-    if (k.rising !== rising && keys.some((o) => o.rising === rising && Math.abs(o.elevation - k.elevation) < SAME_STEP)) return;
+    // Autre sens : seulement nettement hors de la plage de ce sens (ou s'il n'a aucun moment) ;
+    // un lever à −0,5° ne s'intercale pas juste sous un coucher à 1°.
+    if (own.length && k.rising !== rising && k.elevation > lo - GAP && k.elevation < hi + GAP) return;
     // Deux étapes à la même hauteur : la première seule.
     if (steps.some((s) => Math.abs(s.e - k.elevation) < 1e-3)) return;
     steps.push({ i, e: k.elevation });

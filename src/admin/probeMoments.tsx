@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Color } from 'three';
 import { MAX_PROBE_MOMENTS, type ProbeMomentDef, type ProbesDef, type SkyLightRampDef, type SunCycleDef } from '../viewer/config/scene-model';
 import { cycleSun } from '../viewer/scene/sunCycle';
-import { fullRamp, rampColorAt, rampMarkers } from '../viewer/scene/skyLightRamp';
+import { fullRamp, rampColorAt, rampMarkers, sunSlope } from '../viewer/scene/skyLightRamp';
 import { formatHour } from '../viewer/scene/timeOfDay';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
@@ -50,7 +50,7 @@ function proposed(ramp: SkyLightRampDef, cycle: SunCycleDef | null): ProbeMoment
   ];
 }
 
-type Status = 'empty' | 'stale' | 'ok' | 'lost';
+type Status = 'empty' | 'stale' | 'moved' | 'ok' | 'lost';
 
 export function ProbeMomentsField({
   probes,
@@ -106,6 +106,13 @@ export function ProbeMomentsField({
   const status = (m: ProbeMomentDef): Status => {
     if (!m.capture) return 'empty';
     if (m.capture.key !== layoutKey) return 'stale';
+    // Heure changée après la capture (repère glissé) : le soleil n'y est plus à la même hauteur,
+    // ou plus dans le même sens (sauf au plus haut ou au plus bas de sa course, où il hésite).
+    if (cycle) {
+      const el = cycleSun(cycle, m.hour).elevation;
+      const slope = sunSlope(cycle, m.hour);
+      if (Math.abs(el - m.capture.elevation) > 0.5 || (Math.abs(slope) > 1 && slope > 0 !== m.capture.rising)) return 'moved';
+    }
     return api?.moment(m.id) ? 'ok' : 'lost';
   };
 
@@ -154,7 +161,8 @@ export function ProbeMomentsField({
 
   const selected = moments.find((m) => m.id === sel) ?? null;
   const todo = moments.filter((m) => status(m) !== 'ok').map((m) => m.id);
-  const labelOf = (s: Status) => (s === 'ok' ? 'capturé' : s === 'stale' ? 'à refaire (forme changée)' : s === 'lost' ? 'fichier non chargé' : 'pas capturé');
+  const labelOf = (s: Status) =>
+    s === 'ok' ? 'capturé' : s === 'stale' ? 'à refaire (forme changée)' : s === 'moved' ? 'à refaire (heure changée)' : s === 'lost' ? 'fichier non chargé' : 'pas capturé';
 
   return (
     <div className="bo-field bo-ramp">
@@ -212,7 +220,7 @@ export function ProbeMomentsField({
           {moments.map((m) => {
             const st = status(m);
             const info = api?.moment(m.id);
-            const w = info && st === 'ok' ? Math.round(info.weight * 100) : 0;
+            const w = info && (st === 'ok' || st === 'moved') ? Math.round(info.weight * 100) : 0;
             return (
               <li key={m.id} className={m.id === sel ? 'is-on' : ''}>
                 <button type="button" className="bo-moments__row" onClick={() => setSel(m.id)}>
@@ -220,7 +228,7 @@ export function ProbeMomentsField({
                   <span className="bo-moments__name">{m.name || m.id}</span>
                   <span className="bo-field__hint">
                     {formatHour(m.hour)} · {labelOf(st)}
-                    {st === 'ok' && w > 0 ? ` · ${w} % maintenant` : ''}
+                    {w > 0 ? ` · ${w} % maintenant` : ''}
                     {sizes[m.id] ? ` · ${sizes[m.id]} Ko` : ''}
                   </span>
                 </button>

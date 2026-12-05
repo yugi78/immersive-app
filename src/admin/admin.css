@@ -3304,6 +3304,7 @@ select.bo-input {
   background: var(--bo-accent, #22b8cf);
 }
 .bo-moments__stop.is-stale,
+.bo-moments__stop.is-moved,
 .bo-moments__stop.is-lost {
   background: #ff922b;
 }
@@ -3344,6 +3345,7 @@ select.bo-input {
   box-shadow: none;
 }
 .bo-moments__dot.is-stale,
+.bo-moments__dot.is-moved,
 .bo-moments__dot.is-lost {
   background: #ff922b;
   box-shadow: none;
