@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { IDENTITY, isTiled, NEUTRAL_COLOR, type MaterialDef, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { DEFAULT_SCAN_LIMITS, IDENTITY, isTiled, NEUTRAL_COLOR, type MaterialDef, type ScanLimits, type TiledObject, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
 import { useViewer } from './bridge';
@@ -124,6 +124,83 @@ function ColorSection({ object, disabled, onChange }: { object: SceneObject; dis
           {COLOR_SLIDERS.map((x) => (
             <Slider key={x.key} label={x.label} min={x.min} max={x.max} step={x.step} unit={x.unit} value={c[x.key]} onChange={(v) => set(x.key, v)} />
           ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Tuiles d'un ensemble tuilé (scan) : mode debug des niveaux (non enregistré) et limites
+ * de la définition maximale (enregistrées dans la structure, appliquées tout de suite).
+ */
+function TilesSection({ object, onChange }: { object: TiledObject; onChange: (lod: TiledObject['lod']) => void }) {
+  const viewer = useViewer();
+  const [debug, setDebug] = useState(false);
+  const [info, setInfo] = useState<ReturnType<NonNullable<typeof viewer>['tiles']['stats']>>(null);
+  const cur: ScanLimits = { ...DEFAULT_SCAN_LIMITS, ...object.lod };
+  // Debug coupé en quittant l'inspecteur.
+  useEffect(() => {
+    viewer?.tiles.setDebug(debug);
+  }, [viewer, debug]);
+  useEffect(() => () => viewer?.tiles.setDebug(false), [viewer]);
+  useEffect(() => {
+    if (!viewer) return;
+    const tick = () => setInfo(viewer.tiles.stats());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [viewer]);
+  const set = <K extends keyof ScanLimits>(k: K, v: ScanLimits[K]) => {
+    const lod = { ...object.lod, [k]: v };
+    // Valeur par défaut : non enregistrée.
+    if (v === DEFAULT_SCAN_LIMITS[k]) delete (lod as Partial<ScanLimits>)[k];
+    onChange(lod);
+    viewer?.tiles.setLimits({ [k]: v });
+  };
+  const top = info?.top.level ?? object.lod.maxLevel;
+  return (
+    <div className="bo-field">
+      <span className="bo-field__label">Tuiles</span>
+      <Toggle
+        label="Debug des tuiles"
+        hint={`Noir : tuiles 256 ; blanc : tuiles ${top} (gris entre les deux), niveau écrit au centre. Effets du rendu suspendus pendant le debug.`}
+        checked={debug}
+        onChange={setDebug}
+      />
+      {info && (
+        <span className="bo-field__hint bo-mono">
+          {Object.entries(info.perLevel)
+            .map(([l, n]) => `${l} px × ${n}`)
+            .join(' · ')}{' '}
+          · {info.textureMB} Mo · {info.fps ? `${info.fps} i/s` : '— i/s'}
+          <br />
+          Tuiles {top} : {info.top.granted} en mémoire · {info.top.wanted} utiles dans la vue
+          {info.cap !== null ? ` · plafond ${info.cap}` : ''}
+        </span>
+      )}
+      <Slider label={`Distance des tuiles ${top}`} min={0} max={200} step={1} value={cur.hdDistance} onChange={(v) => set('hdDistance', v)} />
+      <span className="bo-field__hint">Au-delà (depuis la surface de la tuile), jamais en {top}. 0 : sans limite (seule la taille à l’écran décide).</span>
+      <Slider label={`Nombre maximal de tuiles ${top}`} min={0} max={80} step={1} unit={null} value={cur.hdMax} onChange={(v) => set('hdMax', v)} />
+      <span className="bo-field__hint">
+        0 : sans limite. Sinon, seules les tuiles visibles y ont droit : d’abord les plus proches (sous la distance de proximité), puis les plus proches
+        du centre de l’écran. Les tuiles hors champ redescendent en 256 (rechargées en tournant la tête).
+      </span>
+      <Slider label="Proximité prioritaire" min={0} max={20} step={0.5} value={cur.nearDistance} onChange={(v) => set('nearDistance', v)} />
+      <Toggle
+        label="Ajuster selon les images par seconde"
+        hint="Mesure les i/s toutes les 2 s : en dessous de la cible, moins de tuiles en définition maximale ; avec de la marge, une de plus"
+        checked={cur.autoFps}
+        onChange={(v) => set('autoFps', v)}
+      />
+      {cur.autoFps && (
+        <>
+          <Slider label="Images par seconde visées" min={15} max={60} step={1} unit={null} value={cur.fpsTarget} onChange={(v) => set('fpsTarget', v)} />
+          <Slider label="Minimum de tuiles en définition maximale" min={0} max={20} step={1} unit={null} value={cur.hdMin} onChange={(v) => set('hdMin', v)} />
+          <span className="bo-field__hint">
+            Les tuiles pèsent surtout sur la mémoire, peu sur les i/s : si l’image est lente pour une autre raison (ombre, ciel), l’ajustement descend
+            jusqu’au minimum sans forcément regagner d’images.
+          </span>
         </>
       )}
     </div>
@@ -385,6 +462,12 @@ export function StructurePanel() {
                 />
               )}
             </div>
+            {isTiled(selected) && (
+              <TilesSection
+                object={selected}
+                onChange={(lod) => patchObject(selected.id, { lod } as Partial<SceneObject>)}
+              />
+            )}
             <ShadowSection
               object={selected}
               onChange={(shadow) => {

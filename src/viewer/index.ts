@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef } from './config/scene-model';
+import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -134,6 +134,14 @@ export interface Viewer {
   /** Découpe de la vue de contrôle du back-office (formes de la bibliothèque), en orbite et en vol libre. */
   setObserverCut(cut: { orbit: string[]; fly: string[] }): void;
   /** Objets de la scène (outliner) : racines 3D, visibilité, placement. */
+  /** Ensemble tuilé (scan) : debug des niveaux et limites de la définition maximale (back-office). */
+  tiles: {
+    /** Debug : chaque tuile en noir (plus petit niveau) → blanc (niveau maximal), avec son niveau écrit ; effets du rendu suspendus. */
+    setDebug(on: boolean): void;
+    setLimits(patch: Partial<ScanLimits>): void;
+    /** État : tuiles par niveau, mémoire, FPS mesurées, plafond effectif, tuiles en définition maximale. */
+    stats(): { perLevel: Record<number, number>; textureMB: number; loading: number; fps: number; cap: number | null; top: { level: number; granted: number; wanted: number } } | null;
+  };
   objects: {
     root(id: string): Object3D | null;
     setVisible(id: string, visible: boolean): void;
@@ -279,6 +287,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         budgetMB: isMobile() ? tiled.lod.budgetMB.mobile : tiled.lod.budgetMB.desktop,
         lodBias: tiled.lod.lodBias,
         downgradeDelayMs: tiled.lod.downgradeDelayMs,
+        limits: tiled.lod,
         shaded: matOf(tiled).unlit === false,
         renderer,
         onProgress: (r) => {
@@ -1221,6 +1230,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setObserverCut(cut) {
       observerCut = { orbit: [...cut.orbit], fly: [...cut.fly] };
+    },
+    tiles: {
+      setDebug(on) {
+        scan?.setDebug(on);
+        post.setBypass(on && !!scan);
+      },
+      setLimits: (patch) => scan?.setLimits(patch),
+      stats: () => scan?.stats() ?? null,
     },
     objects: {
       root: (id) => objectRoots.get(id) ?? null,

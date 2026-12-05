@@ -136,8 +136,28 @@ export interface TiledObject extends ObjectBase {
     budgetMB: { mobile: number; desktop: number };
     lodBias: number;
     downgradeDelayMs: number;
-  };
+  } & Partial<ScanLimits>;
 }
+
+/**
+ * Limites des tuiles en définition maximale (ensemble tuilé), pour ménager la mémoire des
+ * appareils modestes. 0 : sans limite.
+ */
+export interface ScanLimits {
+  /** Distance (m, depuis la surface de la tuile) au-delà de laquelle une tuile ne passe pas en définition maximale. */
+  hdDistance: number;
+  /** Nombre maximal de tuiles en définition maximale (seules les tuiles visibles en ont alors). */
+  hdMax: number;
+  /** Tuiles plus proches que cette distance (m) servies d'abord ; ensuite, les plus proches du centre de l'écran. */
+  nearDistance: number;
+  /** Ajuste le nombre de tuiles en définition maximale selon les images par seconde mesurées. */
+  autoFps: boolean;
+  /** Images par seconde visées par l'ajustement automatique. */
+  fpsTarget: number;
+  /** Ajustement automatique : jamais moins de tuiles que ce nombre. */
+  hdMin: number;
+}
+export const DEFAULT_SCAN_LIMITS: ScanLimits = { hdDistance: 0, hdMax: 0, nearDistance: 3, autoFps: false, fpsTarget: 30, hdMin: 2 };
 
 export type SceneObject = GlbObject | TiledObject;
 

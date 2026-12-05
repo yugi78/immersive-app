@@ -315,6 +315,13 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
    * tone mapping. `dofAmount` : part du flou de profondeur (0 : coupé).
    */
   function render(scene: Scene, camera: PerspectiveCamera, focusDistance: number, dofAmount: number) {
+    // Debug (back-office) : image brute, sans flou ni effets, couleurs exactes.
+    if (bypass) {
+      if (sceneRT) release();
+      dof.release();
+      renderer.render(scene, camera);
+      return;
+    }
     if (!active()) {
       if (sceneRT) release();
       dof.render(scene, camera, focusDistance, dofAmount);
@@ -352,8 +359,13 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     draw(final, null);
   }
 
+  let bypass = false;
   return {
     render,
+    /** Debug : rendu direct, sans aucun effet (jusqu'à l'appel inverse). */
+    setBypass(on: boolean) {
+      bypass = on;
+    },
     get settings(): Readonly<PostConfig> {
       return cfg;
     },

@@ -1,4 +1,5 @@
 import {
+  CanvasTexture,
   DoubleSide,
   PerspectiveCamera,
   Frustum,
@@ -10,16 +11,21 @@ import {
   MeshStandardMaterial,
   OrthographicCamera,
   SRGBColorSpace,
+  type Material,
   type Plane,
   Sphere,
+  Sprite,
+  SpriteMaterial,
   Texture,
   Vector3,
+  Vector4,
   type BufferGeometry,
   type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { DEFAULT_SCAN_LIMITS, type ScanLimits } from '../config/scene-model';
 
 /** manifest.json produit par le tuilage (integrations/scan-tiler, ou l'ancien scripts/scan_lod). */
 interface ScanManifest {
@@ -52,6 +58,8 @@ export interface ScanLodOptions {
   downgradeDelayMs: number;
   /** Matériau éclairé (MeshStandardMaterial) au lieu de sans ombrage. */
   shaded?: boolean;
+  /** Limites des tuiles en définition maximale (distance, nombre, ajustement aux FPS). */
+  limits?: Partial<ScanLimits>;
   renderer: WebGLRenderer;
   onProgress?: (ratio: number) => void;
 }
@@ -69,6 +77,11 @@ interface TileState {
   loading: number | null;
   wantLowerSince: number;
   screenPx: number;
+  /** Distance de la caméra à la surface de la tuile (m), à la dernière mise à jour. */
+  dist: number;
+  /** Mode debug : couleur du niveau (rgb) et activation (a). */
+  debug: { value: Vector4 };
+  label: Sprite | null;
 }
 
 /**
@@ -202,7 +215,7 @@ export async function createScanLod(opts: ScanLodOptions) {
       const min = new Vector3(...t.bbox.min);
       const max = new Vector3(...t.bbox.max);
       const sphere = new Sphere(min.clone().add(max).multiplyScalar(0.5), min.distanceTo(max) / 2).applyMatrix4(root.matrixWorld);
-      return { id: t.id, mesh, textures: t.textures, aspect: t.width && t.height ? t.height / t.width : 1, sphere, base, hi: null, level: minLevel, loading: null, wantLowerSince: 0, screenPx: 0 };
+      return { id: t.id, mesh, textures: t.textures, aspect: t.width && t.height ? t.height / t.width : 1, sphere, base, hi: null, level: minLevel, loading: null, wantLowerSince: 0, screenPx: 0, dist: Infinity, debug: { value: new Vector4() }, label: null };
     } catch (err) {
       console.warn(`[scan] tuile ${t.id} ignorée`, err);
       return null;
@@ -226,12 +239,130 @@ export async function createScanLod(opts: ScanLodOptions) {
   let inFlight = 0;
   let lastUpdate = 0;
 
+  // ---- Limites des tuiles en définition maximale ------------------------------------
+  const top = levels[levels.length - 1];
+  let limits: ScanLimits = { ...DEFAULT_SCAN_LIMITS, ...opts.limits };
+  /** Plafond fixé par l'ajustement aux FPS (Infinity : aucun). */
+  let autoCap = Infinity;
+  /** Tuiles en définition maximale accordées à la dernière mise à jour, et demandées. */
+  let topGranted = 0;
+  let topWanted = 0;
+  // Mesure des images par seconde (fenêtres de 2 s ; une pause de l'onglet est ignorée).
+  let lastCall = 0;
+  let frames = 0;
+  let winStart = 0;
+  let fps = 0;
+  let calm = 0;
+  function measureFps(now: number) {
+    if (!lastCall || now - lastCall > 250) {
+      lastCall = winStart = now;
+      frames = 0;
+      return;
+    }
+    lastCall = now;
+    frames++;
+    if (now - winStart < 2000) return;
+    fps = (frames * 1000) / (now - winStart);
+    frames = 0;
+    winStart = now;
+    if (!limits.autoFps) {
+      autoCap = Infinity;
+      return;
+    }
+    const user = limits.hdMax > 0 ? limits.hdMax : Infinity;
+    const floor = Math.max(0, Math.min(limits.hdMin, user));
+    if (fps < limits.fpsTarget * 0.9) {
+      // Trop lent : un quart de tuiles en moins (au moins une), jamais sous le minimum.
+      const from = Math.min(autoCap, user, Math.max(topGranted, topWanted));
+      autoCap = Math.max(floor, Math.min(from - 1, Math.floor(from * 0.75)));
+      calm = 0;
+    } else if (fps > limits.fpsTarget * 1.15 && ++calm >= 2 && autoCap !== Infinity) {
+      // Marge confortable depuis 4 s : une tuile de plus, jusqu'au plafond choisi.
+      autoCap++;
+      calm = 0;
+      if (autoCap >= user || autoCap > topWanted) autoCap = Infinity;
+    }
+  }
+
+  // ---- Mode debug : niveau de chaque tuile ------------------------------------------
+  // Faces avant en couleur unie (noir : plus petit niveau ; blanc : niveau maximal ; gris
+  // entre les deux), sans lumière ni brume ; découpe et faces arrière inchangées. Le code
+  // est injecté au premier passage en debug, après les autres réglages des matériaux.
+  let debugOn = false;
+  const injected = new WeakSet<Material>();
+  function inject(t: TileState) {
+    const m = t.mesh.material;
+    if (injected.has(m)) return;
+    injected.add(m);
+    const prevCompile = m.onBeforeCompile.bind(m);
+    const prevKey = m.customProgramCacheKey.bind(m);
+    m.onBeforeCompile = (shader, r) => {
+      prevCompile(shader, r);
+      shader.uniforms.uScanDebug = t.debug;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec4 uScanDebug;')
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tif (uScanDebug.a > 0.5 && gl_FrontFacing) gl_FragColor = vec4(uScanDebug.rgb, 1.0);');
+    };
+    m.customProgramCacheKey = () => `${prevKey()}|scanDebug`;
+    m.needsUpdate = true;
+  }
+  const shade = (level: number) => (levels.length < 2 ? 1 : Math.log2(level / minLevel) / Math.log2(top / minLevel));
+  // Étiquettes « tuile 256 » au centre de chaque tuile, visibles à travers les murs.
+  const labelMats = new Map<number, SpriteMaterial>();
+  function labelMat(level: number) {
+    let m = labelMats.get(level);
+    if (!m) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 64;
+      const g = c.getContext('2d')!;
+      g.fillStyle = 'rgba(17, 17, 17, 0.82)';
+      g.beginPath();
+      g.roundRect(4, 6, 248, 52, 26);
+      g.fill();
+      g.fillStyle = level === top ? '#ffffff' : '#ffd166';
+      g.font = '600 30px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(`tuile ${level}`, 128, 33);
+      const tex = new CanvasTexture(c);
+      tex.colorSpace = SRGBColorSpace;
+      m = new SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false, transparent: true });
+      labelMats.set(level, m);
+    }
+    return m;
+  }
+  const labels = new Group();
+  labels.name = 'scan-debug-etiquettes';
+  function refreshDebug(t: TileState) {
+    const g = shade(t.level);
+    t.debug.value.set(g, g, g, debugOn ? 1 : 0);
+    if (t.label) t.label.material = labelMat(t.level);
+  }
+  function setDebug(on: boolean) {
+    debugOn = on;
+    for (const t of tiles) {
+      if (on) inject(t);
+      if (on && !t.label) {
+        t.label = new Sprite(labelMat(t.level));
+        t.label.position.copy(t.sphere.center);
+        t.label.scale.set(0.18, 0.045, 1);
+        t.label.renderOrder = 1e7;
+        labels.add(t.label);
+      }
+      refreshDebug(t);
+    }
+    if (on) (root.parent ?? root).add(labels);
+    else labels.removeFromParent();
+  }
+
   function setLevel(tile: TileState, level: number) {
     if (level === minLevel) {
       if (tile.hi) disposeTexture(tile.hi);
       tile.hi = null;
       tile.mesh.material.map = tile.base;
       tile.level = minLevel;
+      refreshDebug(tile);
       return;
     }
     if (inFlight >= MAX_CONCURRENT || tile.loading !== null) return;
@@ -244,6 +375,7 @@ export async function createScanLod(opts: ScanLodOptions) {
         tile.hi = tex;
         tile.mesh.material.map = tex;
         tile.level = level;
+        refreshDebug(tile);
         if (old) disposeTexture(old);
       })
       .catch((err) => console.warn(`[scan] texture ${tile.id}@${level}`, err))
@@ -269,6 +401,8 @@ export async function createScanLod(opts: ScanLodOptions) {
     /** Plan de coupe (carte, vues de face) : les tuiles entièrement devant sont ignorées. */
     clip?: Plane | null,
   ) {
+    // Appelée à chaque image : mesure des FPS (ajustement automatique).
+    if (cam instanceof PerspectiveCamera) measureFps(now);
     if (now - lastUpdate < 150) return;
     lastUpdate = now;
     projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -309,6 +443,7 @@ export async function createScanLod(opts: ScanLodOptions) {
         continue;
       }
       const d = Math.max(cam.position.distanceTo(t.sphere.center) - t.sphere.radius, 0.01);
+      t.dist = d;
       t.screenPx = ((2 * t.sphere.radius) / d) * k;
       let level = frustum.intersectsSphere(t.sphere) ? 2 : 0;
       if (lookahead && aheadFrustum.intersectsSphere(t.sphere)) {
@@ -319,15 +454,43 @@ export async function createScanLod(opts: ScanLodOptions) {
       tier.set(t, level);
     }
     const order = [...tiles].sort((a, b) => tier.get(b)! - tier.get(a)! || b.screenPx - a.screenPx);
+
+    // Définition maximale : au-delà de la distance choisie, jamais ; avec un plafond, seules
+    // les tuiles visibles en ont, dans l'ordre : les plus proches (sous « proximité »), puis
+    // les plus proches du centre de l'écran. Le plafond ne fait que retirer : la taille à
+    // l'écran (et la distance) décident toujours qui en a besoin.
+    const persp = !ortho && cam instanceof PerspectiveCamera;
+    const tooFar = (t: TileState) => persp && limits.hdDistance > 0 && t.dist > limits.hdDistance;
+    const needsTop = (t: TileState) => {
+      if (levels.length < 2 || tooFar(t)) return false;
+      const i = levels.findIndex((l) => l >= t.screenPx * opts.lodBias);
+      return i < 0 || i === levels.length - 1;
+    };
+    const cap = Math.min(limits.hdMax > 0 ? limits.hdMax : Infinity, autoCap);
+    let allowTop: Set<TileState> | null = null;
+    if (persp && cap < Infinity) {
+      const fwd = cam.getWorldDirection(new Vector3());
+      const to = new Vector3();
+      const angle = (t: TileState) => fwd.angleTo(to.copy(t.sphere.center).sub(cam.position));
+      const near = (t: TileState) => t.dist <= limits.nearDistance;
+      const list = tiles.filter((t) => tier.get(t) === 2 && needsTop(t));
+      topWanted = list.length;
+      list.sort((a, b) => (near(a) !== near(b) ? (near(a) ? -1 : 1) : near(a) ? a.dist - b.dist : angle(a) - angle(b)));
+      allowTop = new Set(list.slice(0, cap));
+    } else topWanted = tiles.filter((t) => tier.get(t) === 2 && needsTop(t)).length;
+    topGranted = 0;
+
     let used = 0;
     for (const t of order) {
       const wanted = t.screenPx * opts.lodBias;
       let i = levels.findIndex((l) => l >= wanted);
       if (i < 0) i = levels.length - 1;
+      if (levels[i] === top && levels.length > 1 && (tooFar(t) || (allowTop && !allowTop.has(t)))) i = levels.length - 2;
       // Hors budget : niveau inférieur (pas forcément la moitié, ex. 2048 → 256).
       while (i > 0 && used + textureBytes(levels[i], t.aspect) > budget) i--;
       const level = levels[i];
       if (level > minLevel) used += textureBytes(level, t.aspect);
+      if (level === top && levels.length > 1) topGranted++;
 
       if (level > t.level) {
         t.wantLowerSince = 0;
@@ -352,7 +515,15 @@ export async function createScanLod(opts: ScanLodOptions) {
       perLevel[t.level] = (perLevel[t.level] ?? 0) + 1;
       bytes += textureBytes(minLevel, t.aspect) + (t.level > minLevel ? textureBytes(t.level, t.aspect) : 0);
     }
-    return { perLevel, textureMB: Math.round(bytes / 1048576), loading: inFlight };
+    return {
+      perLevel,
+      textureMB: Math.round(bytes / 1048576),
+      loading: inFlight,
+      /** Images par seconde mesurées (fenêtre de 2 s), plafond effectif (null : aucun), tuiles en définition maximale accordées / demandées. */
+      fps: Math.round(fps * 10) / 10,
+      cap: Number.isFinite(Math.min(limits.hdMax > 0 ? limits.hdMax : Infinity, autoCap)) ? Math.min(limits.hdMax > 0 ? limits.hdMax : Infinity, autoCap) : null,
+      top: { level: top, granted: topGranted, wanted: topWanted },
+    };
   }
 
   return {
@@ -361,7 +532,25 @@ export async function createScanLod(opts: ScanLodOptions) {
     levels,
     update,
     stats,
+    setDebug,
+    get debug() {
+      return debugOn;
+    },
+    /** Limites des tuiles en définition maximale, à chaud. */
+    setLimits(patch: Partial<ScanLimits>) {
+      limits = { ...limits, ...patch };
+      if (!limits.autoFps) autoCap = Infinity;
+      lastUpdate = 0;
+    },
+    get limits(): Readonly<ScanLimits> {
+      return limits;
+    },
     dispose() {
+      setDebug(false);
+      for (const m of labelMats.values()) {
+        m.map?.dispose();
+        m.dispose();
+      }
       for (const t of tiles) {
         if (t.hi) disposeTexture(t.hi);
         disposeTexture(t.base);

@@ -428,6 +428,15 @@ export function sanitizeStructure(body: unknown) {
       str(o.manifest, `${n}.manifest`);
       if (!Array.isArray(o.transform) || o.transform.length !== 16) throw new Error(`${n}.transform : matrice 4×4 attendue`);
       if (!isObj(o.lod)) throw new Error(`${n}.lod : objet attendu`);
+      // Limites de la définition maximale (réglées dans l'inspecteur) : vérifiées.
+      const l = o.lod;
+      const m = `${n}.lod`;
+      range(l.hdDistance, `${m}.hdDistance`, 0, 1000);
+      range(l.hdMax, `${m}.hdMax`, 0, 10000);
+      range(l.nearDistance, `${m}.nearDistance`, 0, 100);
+      bool(l.autoFps, `${m}.autoFps`);
+      range(l.fpsTarget, `${m}.fpsTarget`, 10, 120);
+      range(l.hdMin, `${m}.hdMin`, 0, 10000);
       return clean({ ...common, type: 'tiled', manifest: o.manifest, transform: o.transform, lod: o.lod });
     }
     let transform: unknown;
