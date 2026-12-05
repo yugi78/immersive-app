@@ -42,7 +42,7 @@ export function HourBar() {
       />
       <span className="bo-hourbar__time" title={holdLeft > 0 ? 'Réglage en cours : l’aperçu animé reprend dans un instant' : undefined}>
         {formatHour(hour)}
-        {auto && holdLeft > 0 && <small> · pause {Math.ceil(holdLeft / 1000)} s</small>}
+        {auto && holdLeft > 0 && <small> · pause{Number.isFinite(holdLeft) ? ` ${Math.ceil(holdLeft / 1000)} s` : ' (capture)'}</small>}
       </span>
     </span>
   );

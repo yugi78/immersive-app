@@ -280,9 +280,11 @@ export function ProbeMomentsField({
       )}
 
       <div className="bo-row">
-        <Button icon={<Icon.camera size={15} />} disabled={!canCapture || !!busy || !todo.length} onClick={() => capture(todo)}>
-          {todo.length ? `Capturer les moments à faire (${todo.length})` : 'Tous les moments sont capturés'}
-        </Button>
+        {moments.length > 0 && (
+          <Button icon={<Icon.camera size={15} />} disabled={!canCapture || !!busy || !todo.length} onClick={() => capture(todo)}>
+            {todo.length ? `Capturer les moments à faire (${todo.length})` : 'Tous les moments sont capturés'}
+          </Button>
+        )}
         {moments.length > 0 && moments.length < MAX_PROBE_MOMENTS && (
           <Button variant="ghost" icon={<Icon.plus size={15} />} disabled={!!busy} onClick={() => add(hour)}>
             Ajouter à {formatHour(hour)}
