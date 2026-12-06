@@ -57,6 +57,8 @@ function proposed(ramp: SkyLightRampDef, cycle: SunCycleDef | null): ProbeMoment
 type Status = 'empty' | 'stale' | 'moved' | 'ok' | 'lost';
 
 const wrap = (h: number) => ((h % 24) + 24) % 24;
+/** Place sur la frise (0 à 24 h) : minuit au bout d'un intervalle reste à droite (24 h), pas au début. */
+const atBar = (h: number) => (h > 24 + 1e-6 ? h - 24 : h);
 /** Intervalles entre moments voisins (le dernier rejoint le premier) : point de passage borné. */
 function intervals(moments: readonly ProbeMomentDef[]) {
   const order = [...moments].sort((a, b) => a.hour - b.hour).filter((m, k, l) => k === 0 || m.hour !== l[k - 1].hour);
@@ -302,7 +304,7 @@ export function ProbeMomentsField({
                 key={`${f.a.id}-fin`}
                 type="button"
                 className={`bo-moments__end${f.a.fadeSpan !== undefined ? ' is-set' : ''}`}
-                style={{ left: `${(wrap(f.end) / 24) * 100}%` }}
+                style={{ left: `${(atBar(f.end) / 24) * 100}%` }}
                 title={`${label} — rapprocher du losange : fondu plus court (double-clic : tout l’intervalle)`}
                 aria-label={label}
                 onPointerDown={(e) => {

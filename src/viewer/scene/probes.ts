@@ -261,6 +261,25 @@ export function createProbes(o: {
    * Lumière des sondes : moments mélangés selon le soleil. Réécrite seulement quand un poids
    * change de plus de 0,2 % (le soleil bouge lentement) ou sur demande (`force`).
    */
+  /** Luminosité moyenne d'un moment (bande 0 des sondes de la forme), gardée par capture. */
+  const levels = new WeakMap<Float32Array, number>();
+  function levelOf(m: Moment) {
+    let v = levels.get(m.data);
+    if (v === undefined) {
+      let sum = 0;
+      let n = 0;
+      const mask = m.L.mask;
+      for (let i = 0; i < m.L.total; i++) {
+        if (!mask[i]) continue;
+        const b = i * N;
+        sum += (m.data[b] + m.data[b + 1] + m.data[b + 2]) / 3;
+        n++;
+      }
+      v = Math.max(n ? sum / n : 0, 1e-6);
+      levels.set(m.data, v);
+    }
+    return v;
+  }
   function blend(force = false) {
     const L = lastLayout;
     if (!L || capturing) return;
@@ -276,9 +295,21 @@ export function createProbes(o: {
     if (same && !force) return;
     weights = new Map(list.map(([id], i) => [id, w[i]]));
     const out = blendBuf && blendBuf.length === L.total * N ? blendBuf.fill(0) : (blendBuf = new Float32Array(L.total * N));
+    // Fondu à l'œil : un moment bien plus lumineux qu'un autre (coucher / nuit) dominerait le
+    // mélange même avec un petit poids. Chaque moment est ramené à la même luminosité moyenne,
+    // mélangé (taches de lumière et teinte au prorata des poids), puis le tout prend la
+    // luminosité intermédiaire en proportion (moyenne géométrique des luminosités).
+    let logLevel = 0;
+    let wSum = 0;
     list.forEach(([, m], k) => {
-      const wk = w[k];
-      if (wk < 1e-4) return;
+      if (w[k] < 1e-4) return;
+      logLevel += w[k] * Math.log(levelOf(m));
+      wSum += w[k];
+    });
+    const gain = Math.exp(logLevel / (wSum || 1));
+    list.forEach(([, m], k) => {
+      if (w[k] < 1e-4) return;
+      const wk = (w[k] / wSum) * (gain / levelOf(m));
       const d = m.data;
       for (let j = 0; j < out.length; j++) out[j] += wk * d[j];
     });
