@@ -7,6 +7,7 @@ import {
   DoubleSide,
   EdgesGeometry,
   FloatType,
+  HalfFloatType,
   Group,
   InstancedMesh,
   Line,
@@ -237,6 +238,9 @@ export function createProbes(o: {
   initial?: ProbesDef;
 }) {
   const { renderer, scene, lighting, shadows } = o;
+  /** Filtrage linéaire des textures en flottants 32 bits (absent sur iPhone / iPad). */
+  // `?probes16` dans l'adresse : chemin des demi-flottants forcé (essai sur ordinateur).
+  const floatLinear = renderer.extensions.has('OES_texture_float_linear') && !new URLSearchParams(location.search).has('probes16');
   let def: ProbesDef = structuredClone(o.initial ?? {});
   const settings = () => ({ ...DEFAULT_PROBES, ...def });
   let captured: { key: string; hour: number; ms: number; count: number; walls: number } | null = null;
@@ -604,10 +608,24 @@ export function createProbes(o: {
         a.copyWithin(base * layer, (base + PAD) * layer, (base + PAD + 1) * layer);
         a.copyWithin((base + PAD + nz) * layer, (base + PAD + nz - 1) * layer, (base + PAD + nz) * layer);
       }
+      const dst = rtOf(s.grid).texture;
+      if (dst.type === HalfFloatType) {
+        // Atlas en demi-flottants : three copierait au type de la destination ; WebGL 2 accepte
+        // des flottants 32 bits pour une texture RGBA16F et les convertit lui-même.
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        const glTex = (renderer.properties.get(dst) as { __webglTexture?: WebGLTexture }).__webglTexture;
+        if (!glTex) continue;
+        renderer.state.bindTexture(gl.TEXTURE_3D, glTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, nx, s.ny, D, gl.RGBA, gl.FLOAT, a);
+        continue;
+      }
       const tex = new Data3DTexture(a, nx, s.ny, D);
       tex.format = RGBAFormat;
       tex.type = FloatType;
-      renderer.copyTextureToTexture(tex, rtOf(s.grid).texture);
+      renderer.copyTextureToTexture(tex, dst);
       tex.dispose();
     }
   }
@@ -758,6 +776,10 @@ export function createProbes(o: {
       for (const s of slabs) {
         const g = s.grid as unknown as { _ensureTextures(): void };
         g._ensureTextures();
+        // Sans filtrage linéaire des flottants 32 bits (iPhone, iPad) : l'atlas en flottants 32 bits
+        // serait illisible (sondes lues (0, 0, 0, 1) : couleurs vives selon l'orientation des
+        // surfaces). Demi-flottants, toujours filtrables : précision largement suffisante ici.
+        if (!floatLinear) rtOf(s.grid).texture.type = HalfFloatType;
         renderer.initRenderTarget(rtOf(s.grid));
       }
       lastLayout = L;
