@@ -56,7 +56,12 @@ export type AtmoLight = {
   groundY: number;
   /** Lumière des sondes (bande 0), si affichées. */
   field: { texture: Data3DTexture; min: Vector3; size: Vector3; rot: Matrix3; gain: number } | null;
+  /** Lampes allumées (halos). */
+  lamps: readonly { position: Vector3; color: Color; intensity: number; distance: number }[];
 };
+
+/** Lampes avec halo au plus (les plus proches de la caméra). */
+const MAX_HALOS = 8;
 
 type Dof = ReturnType<typeof createDof>;
 
@@ -161,7 +166,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   const { renderer, dof, mobile } = opts;
   let cfg = normalizePost(opts.initial);
   let compare: PostCompare = { ...NO_COMPARE };
-  const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null };
+  const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null, lamps: [] };
   const size = new Vector2();
   const rt = (w: number, h: number, extra: ConstructorParameters<typeof WebGLRenderTarget>[2] = {}) =>
     new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...extra });
@@ -179,9 +184,10 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   const bloomOn = () => cfg.bloomEnabled && cfg.bloomStrength > 0 && !compare.bloom;
   const aoOn = () => cfg.aoEnabled && cfg.aoIntensity > 0 && !low() && !compare.ao;
   const atmoOn = () => cfg.atmoEnabled && cfg.atmoDensity > 0 && !compare.atmo;
+  const halosOn = () => cfg.haloEnabled && cfg.haloDensity > 0 && !compare.halos && atmoLight.lamps.length > 0;
   const probesOn = () => atmoOn() && !compare.atmoProbes && cfg.atmoProbeTint > 0 && !!atmoLight.field;
   /** Au moins un effet actif : sinon rendu direct (identique à avant). */
-  const active = () => cfg.exposure !== 1 || cfg.toneMapping !== 'none' || bloomOn() || aoOn() || atmoOn();
+  const active = () => cfg.exposure !== 1 || cfg.toneMapping !== 'none' || bloomOn() || aoOn() || atmoOn() || halosOn();
 
   function release() {
     for (const t of [sceneRT, dofRT, aoRT, atmoRT, ...mips, ...ups]) {
@@ -362,11 +368,16 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
 
   // ---- Passe finale ------------------------------------------------------------------
   const final = new ShaderMaterial({
-    defines: { BLOOM: 0, AO: 0, TONE: 0, ATMO: 0, ATMO_PROBES: 0 },
+    defines: { BLOOM: 0, AO: 0, TONE: 0, ATMO: 0, ATMO_PROBES: 0, HALOS: 0 },
     uniforms: {
       tColor: { value: null },
       ...atmoU,
       tAtmoL: { value: null },
+      uHaloN: { value: 0 },
+      uHaloPos: { value: Array.from({ length: MAX_HALOS }, () => new Vector3()) },
+      uHaloCol: { value: Array.from({ length: MAX_HALOS }, () => new Vector3()) },
+      uHaloR: { value: new Array<number>(MAX_HALOS).fill(0) },
+      uHaloScr: { value: Array.from({ length: MAX_HALOS }, () => new Vector3()) },
       tBloom: { value: null },
       tAo: { value: null },
       uAoTexel: { value: new Vector2() },
@@ -387,8 +398,51 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       uniform float uStrength;
       uniform float uAoIntensity;
       uniform float uExposure;
-      #if ATMO
+      #if ATMO || HALOS
         ${ATMO_GLSL}
+      #endif
+      #if HALOS
+        // Lampes : position, couleur (× intensité × densité / 4π), rayon du halo ; position à
+        // l'écran (uv) et distance à la caméra (z) pour les effacer derrière un mur (x < 0 : hors champ).
+        uniform int uHaloN;
+        uniform vec3 uHaloPos[${MAX_HALOS}];
+        uniform vec3 uHaloCol[${MAX_HALOS}];
+        uniform float uHaloR[${MAX_HALOS}];
+        uniform vec3 uHaloScr[${MAX_HALOS}];
+        // Distance de la caméra à la surface vue en uv.
+        float sceneDistAt(vec2 uv) {
+          float d = texture2D(tDepth, uv).x;
+          if (d >= 1.0) return 1e9;
+          vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+          return length(v.xyz / v.w);
+        }
+        // Lumière d'une lampe diffusée par l'air le long du rayon (de 0 à len, dans sa sphère) :
+        // intégrale exacte de 1 / r² (diffusion uniforme), plus douce vers le bord du halo.
+        vec3 halos(vec3 dir, float len) {
+          vec3 sum = vec3(0.0);
+          for (int i = 0; i < ${MAX_HALOS}; i++) {
+            if (i >= uHaloN) break;
+            vec3 rel = uHaloPos[i] - uCamPos;
+            float tc = dot(rel, dir);
+            float h2 = max(dot(rel, rel) - tc * tc, 0.0225);
+            float R = uHaloR[i];
+            if (h2 >= R * R) continue;
+            float h = sqrt(h2);
+            float chord = sqrt(R * R - h2);
+            float t0 = max(0.0, tc - chord);
+            float t1 = min(len, tc + chord);
+            if (t1 <= t0) continue;
+            float I = (atan((t1 - tc) / h) - atan((t0 - tc) / h)) / h;
+            float edge = 1.0 - h / R;
+            // Lampe cachée par une surface bien devant elle (mur) : halo effacé.
+            vec3 sc = uHaloScr[i];
+            float vis = sc.x < 0.0 ? 1.0 : 1.0 - smoothstep(0.5, 3.0, sc.z - sceneDistAt(sc.xy));
+            sum += uHaloCol[i] * (I * edge * edge * vis);
+          }
+          return sum;
+        }
+      #endif
+      #if ATMO
         #if ATMO_PROBES
           uniform sampler2D tAtmoL;
         #endif
@@ -419,6 +473,14 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
         #endif
         #if ATMO
           if (!black) c = atmosphere(c);
+        #endif
+        #if HALOS
+          if (!black) {
+            vec3 hdir;
+            float hlen;
+            atmoRay(vUv, hdir, hlen);
+            c += halos(hdir, hlen);
+          }
         #endif
         #if BLOOM
           c += texture2D(tBloom, vUv).rgb * uStrength;
@@ -474,7 +536,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
 
   function syncDefines() {
     const d = final.defines as Record<string, number>;
-    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping], ATMO: atmoOn() ? 1 : 0, ATMO_PROBES: probesOn() ? 1 : 0 };
+    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping], ATMO: atmoOn() ? 1 : 0, ATMO_PROBES: probesOn() ? 1 : 0, HALOS: halosOn() ? 1 : 0 };
     if ((Object.keys(next) as (keyof typeof next)[]).some((k) => d[k] !== next[k])) {
       Object.assign(d, next);
       final.needsUpdate = true;
@@ -525,20 +587,45 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       u.tBloom.value = bloom(color);
       u.uStrength.value = cfg.bloomStrength;
     }
-    if (atmoOn()) atmo(camera);
+    if (atmoOn() || halosOn()) airCamera(camera);
+    if (atmoOn()) atmo();
+    if (halosOn()) lamps(camera);
     u.tColor.value = color;
     u.uExposure.value = cfg.exposure;
     draw(final, null);
   }
 
   const tmp = new Color();
-  function atmo(camera: PerspectiveCamera) {
+  /** Rayons de la caméra (atmosphère et halos) : profondeur, matrices, distance max. */
+  function airCamera(camera: PerspectiveCamera) {
     const u = final.uniforms;
-    const L = atmoLight;
     u.tDepth.value = sceneRT!.depthTexture;
     u.uProjInv.value.copy(camera.projectionMatrixInverse);
     u.uCamWorld.value.copy(camera.matrixWorld);
     u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+    u.uAtmo.value.w = Math.max(1, cfg.atmoMaxDistance);
+  }
+  const scr = new Vector3();
+  /** Halos : lampes les plus proches de la caméra (au plus MAX_HALOS). */
+  function lamps(camera: PerspectiveCamera) {
+    const u = final.uniforms;
+    const cam = u.uCamPos.value as Vector3;
+    const list = [...atmoLight.lamps].sort((a, b) => a.position.distanceToSquared(cam) - b.position.distanceToSquared(cam)).slice(0, MAX_HALOS);
+    u.uHaloN.value = list.length;
+    list.forEach((l, i) => {
+      u.uHaloPos.value[i].copy(l.position);
+      // Intensité (éclairement à 1 m) × densité / 4π : radiance diffusée par l'air (× 1/r² intégré).
+      const k = (l.intensity * cfg.haloDensity) / (4 * Math.PI);
+      u.uHaloCol.value[i].set(l.color.r * k, l.color.g * k, l.color.b * k);
+      u.uHaloR.value[i] = Math.max(0.5, l.distance > 0 ? Math.min(l.distance, cfg.haloRadius) : cfg.haloRadius);
+      scr.copy(l.position).project(camera);
+      const inside = scr.z < 1 && Math.abs(scr.x) <= 1 && Math.abs(scr.y) <= 1;
+      u.uHaloScr.value[i].set(inside ? scr.x * 0.5 + 0.5 : -1, scr.y * 0.5 + 0.5, l.position.distanceTo(cam));
+    });
+  }
+  function atmo() {
+    const u = final.uniforms;
+    const L = atmoLight;
     // Hauteur coupée (comparaison) : densité uniforme, celle du niveau de référence.
     const falloff = compare.atmoHeight ? 0 : Math.max(0, cfg.atmoFalloff);
     u.uAtmo.value.set(Math.max(0, cfg.atmoDensity), L.groundY + cfg.atmoHeight, falloff, Math.max(1, cfg.atmoMaxDistance));
@@ -590,7 +677,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     /** Lumière de la scène pour l'atmosphère (chaque image, objets réutilisés). */
     atmoLight,
     /** Effets réellement actifs (qualité comprise). */
-    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), atmo: atmoOn(), atmoProbes: probesOn(), low: low(), bloomLevels: mips.length }),
+    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), atmo: atmoOn(), atmoProbes: probesOn(), halos: halosOn(), low: low(), bloomLevels: mips.length }),
     dispose() {
       release();
       quad.dispose();

@@ -845,6 +845,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   /** Lumière de la scène pour l'atmosphère : ciel (ou environnement), soleil, sondes. */
   function syncAtmoLight() {
     const a = post.atmoLight;
+    a.lamps = post.settings.haloEnabled ? pointLights.lit() : [];
     if (!post.settings.atmoEnabled) return;
     if (!lighting.skyAmbient(a.ambient)) a.ambient.copy(envLight);
     const sun = shadows.light;

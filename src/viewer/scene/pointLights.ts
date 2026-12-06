@@ -104,6 +104,12 @@ export function createPointLights(scene: Scene, initial: PointLightDef[] | undef
       set(list);
     },
     stats: () => ({ active: active().length, max }),
+    /** Lumières allumées dans la scène (halos de l'atmosphère). */
+    lit(): PointLight[] {
+      const out: PointLight[] = [];
+      for (const r of recs.values()) if (r.light.parent && r.light.intensity > 0) out.push(r.light);
+      return out;
+    },
     dispose() {
       set([]);
       scene.remove(helpers);

@@ -48,6 +48,16 @@ export interface PostConfig {
   atmoProbeTint: number;
   /** Distance maximale de l'air (m), pour le ciel et le lointain. */
   atmoMaxDistance: number;
+  /**
+   * HALOS des lumières ponctuelles : l'air autour de chaque lampe s'éclaire (indépendant de
+   * l'atmosphère). Limités à la portée de la lampe (ou au rayon ci-dessous), et effacés quand la
+   * lampe est cachée derrière un mur.
+   */
+  haloEnabled: boolean;
+  /** Densité de l'air autour des lampes (force du halo). */
+  haloDensity: number;
+  /** Rayon maximal du halo (m) ; la portée de chaque lampe le limite aussi. */
+  haloRadius: number;
 }
 
 /**
@@ -59,10 +69,11 @@ export interface PostCompare {
   atmoHeight: boolean;
   atmoSun: boolean;
   atmoProbes: boolean;
+  halos: boolean;
   bloom: boolean;
   ao: boolean;
 }
-export const NO_COMPARE: PostCompare = { atmo: false, atmoHeight: false, atmoSun: false, atmoProbes: false, bloom: false, ao: false };
+export const NO_COMPARE: PostCompare = { atmo: false, atmoHeight: false, atmoSun: false, atmoProbes: false, halos: false, bloom: false, ao: false };
 
 export const DEFAULT_POST: PostConfig = {
   exposure: 1,
@@ -84,6 +95,9 @@ export const DEFAULT_POST: PostConfig = {
   atmoSunFocus: 0.7,
   atmoProbeTint: 1,
   atmoMaxDistance: 1500,
+  haloEnabled: false,
+  haloDensity: 0.05,
+  haloRadius: 8,
 };
 
 export const TONE_MAPPINGS: [ToneMappingId, string][] = [

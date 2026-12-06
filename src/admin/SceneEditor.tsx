@@ -111,6 +111,9 @@ type SceneProps = {
   atmoSunFocus: number;
   atmoProbeTint: number;
   atmoMaxDistance: number;
+  haloEnabled: boolean;
+  haloDensity: number;
+  haloRadius: number;
   // Visite guidée (durées en secondes dans Puck, en ms dans content.json).
   tourEnterS: number;
   tourBetweenS: number;
@@ -147,6 +150,7 @@ type SceneProps = {
   cmpAtmoHeight: boolean;
   cmpAtmoSun: boolean;
   cmpAtmoProbes: boolean;
+  cmpHalos: boolean;
   cmpBloom: boolean;
   cmpAo: boolean;
 };
@@ -216,6 +220,9 @@ const SCENE_KEYS = [
   'atmoSunFocus',
   'atmoProbeTint',
   'atmoMaxDistance',
+  'haloEnabled',
+  'haloDensity',
+  'haloRadius',
   'tourEnterS',
   'tourBetweenS',
   'tourExitS',
@@ -245,6 +252,7 @@ const SCENE_KEYS = [
   'cmpAtmoHeight',
   'cmpAtmoSun',
   'cmpAtmoProbes',
+  'cmpHalos',
   'cmpBloom',
   'cmpAo',
 ] as const satisfies readonly (keyof SceneProps)[];
@@ -309,6 +317,9 @@ function postPatch(p: SceneProps): PostConfig {
     atmoSunFocus: p.atmoSunFocus,
     atmoProbeTint: p.atmoProbeTint,
     atmoMaxDistance: p.atmoMaxDistance,
+    haloEnabled: p.haloEnabled,
+    haloDensity: p.haloDensity,
+    haloRadius: p.haloRadius,
   });
 }
 
@@ -454,10 +465,11 @@ function ViewerPreview(props: SceneProps) {
       atmoHeight: props.cmpAtmoHeight === false,
       atmoSun: props.cmpAtmoSun === false,
       atmoProbes: props.cmpAtmoProbes === false,
+      halos: props.cmpHalos === false,
       bloom: props.cmpBloom === false,
       ao: props.cmpAo === false,
     });
-  }, [live, props.cmpAtmo, props.cmpAtmoHeight, props.cmpAtmoSun, props.cmpAtmoProbes, props.cmpBloom, props.cmpAo]);
+  }, [live, props.cmpAtmo, props.cmpAtmoHeight, props.cmpAtmoSun, props.cmpAtmoProbes, props.cmpHalos, props.cmpBloom, props.cmpAo]);
 
   return <div ref={el} className="pantheon-viewer bo-viewer" />;
 }
@@ -553,6 +565,9 @@ const config: Config<{}, Record<string, unknown>> = {
       atmoSunFocus: slider('Atmosphère — éclat concentré autour du soleil', 0, 0.95, 0.01, null),
       atmoProbeTint: slider('Atmosphère — lumière des sondes à l’intérieur', 0, 1, 0.01, null),
       atmoMaxDistance: slider('Atmosphère — distance maximale (ciel, lointain)', 50, 3000, 10),
+      haloEnabled: checkbox('Halos des lumières', 'L’air autour de chaque lumière ponctuelle s’éclaire (sans l’atmosphère aussi). Jusqu’à la portée de la lumière ; effacé quand elle est cachée derrière un mur'),
+      haloDensity: slider('Halos — force (densité de l’air autour des lampes)', 0, 0.5, 0.005, null),
+      haloRadius: slider('Halos — rayon maximal', 0.5, 30, 0.5),
       quality: selectField('Qualité', QUALITIES, 'Basse : bloom simplifié, sans AO, ombres plus légères, 4 lumières au plus. Ombres et lumières : appliqué au rechargement de l’aperçu.'),
       tourEnterS: slider('Entrée (orbite → première œuvre)', 0.5, 15, 0.1, 's'),
       tourBetweenS: slider('Entre deux œuvres', 0.5, 15, 0.1, 's'),
@@ -613,6 +628,7 @@ const config: Config<{}, Record<string, unknown>> = {
       cmpAtmoHeight: checkbox('Atmosphère — densité selon la hauteur', 'Décoché : densité uniforme partout (celle du niveau de référence)'),
       cmpAtmoSun: checkbox('Atmosphère — éclat du soleil'),
       cmpAtmoProbes: checkbox('Atmosphère — lumière des sondes à l’intérieur'),
+      cmpHalos: checkbox('Halos des lumières'),
       cmpBloom: checkbox('Bloom'),
       cmpAo: checkbox('Occlusion ambiante (AO)'),
       showTourHelpers: checkbox('Afficher les repères d’édition', 'Points, trajets, plans et boîtes dans la vue 3D (aussi : bouton repère de la barre de l’aperçu)'),
@@ -698,6 +714,11 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.atmoProbeTint}
             {fields.atmoMaxDistance}
           </FieldGroup>
+          <FieldGroup label="Halos des lumières">
+            {fields.haloEnabled}
+            {fields.haloDensity}
+            {fields.haloRadius}
+          </FieldGroup>
           <FieldGroup label="Qualité">
             {fields.quality}
           </FieldGroup>
@@ -716,6 +737,7 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.cmpAtmoHeight}
             {fields.cmpAtmoSun}
             {fields.cmpAtmoProbes}
+            {fields.cmpHalos}
             {fields.cmpBloom}
             {fields.cmpAo}
           </FieldGroup>
@@ -784,6 +806,9 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       atmoSunFocus: post.atmoSunFocus,
       atmoProbeTint: post.atmoProbeTint,
       atmoMaxDistance: post.atmoMaxDistance,
+      haloEnabled: post.haloEnabled,
+      haloDensity: post.haloDensity,
+      haloRadius: post.haloRadius,
       tourEnterS: tour.durations.enterMs / 1000,
       tourBetweenS: tour.durations.betweenMs / 1000,
       tourExitS: tour.durations.exitMs / 1000,
@@ -824,6 +849,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       cmpAtmoHeight: true,
       cmpAtmoSun: true,
       cmpAtmoProbes: true,
+      cmpHalos: true,
       cmpBloom: true,
       cmpAo: true,
     },
