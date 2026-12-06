@@ -1437,8 +1437,8 @@
     "transitFade": 0.2
   },
   "mist": {
-    "startDistance": 160,
-    "endDistance": 770,
+    "startDistance": 120,
+    "endDistance": 1150,
     "color": "#ffffff",
     "lit": true
   },
