@@ -4,10 +4,11 @@ import { cycleSun } from './sunCycle';
 /**
  * MÉLANGE DES MOMENTS CAPTURÉS (sondes de lumière), selon l'heure.
  *
- * Les moments sont rangés sur le cercle des 24 h. Entre deux moments voisins A puis B, A reste
- * seul jusqu'au DÉBUT DU FONDU (poignée de A : `fade`, par défaut l'heure de A), puis la
- * lumière passe en douceur de A à B, qu'elle atteint à l'heure de B. Un moment seul éclaire
- * toute la journée.
+ * Les moments sont rangés sur le cercle des 24 h. Entre deux moments voisins A puis B, la
+ * lumière passe en douceur de A (à son heure) à B (à la sienne). La POIGNÉE de l'intervalle
+ * (`fade` de A, par défaut au milieu) est le point de passage, moitié A, moitié B, comme le
+ * losange entre deux couleurs d'un dégradé : rapprochée de B, A domine plus longtemps et le
+ * passage se fait tard ; rapprochée de A, l'inverse. Un moment seul éclaire toute la journée.
  *
  * Heure de la lumière : celle de la scène quand le soleil suit le cycle de référence (celui
  * des captures). Sur un autre cycle (autre saison, autre trajectoire), l'heure du cycle de
@@ -19,12 +20,19 @@ export type MomentStop = { hour: number; fade?: number };
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const wrap = (h: number) => ((h % 24) + 24) % 24;
 
-/** Début du fondu de A (heure `ha`) vers B (heure `hb` ≥ ha, peut dépasser 24), borné à l'intervalle. */
-export function fadeStart(ha: number, hb: number, fade?: number) {
-  if (fade === undefined) return ha;
+/** Part de l'intervalle où la poignée reste au moins de chaque moment. */
+const EDGE = 0.04;
+/**
+ * Point de passage (heure) de A (heure `ha`) à B (heure `hb` > ha, peut dépasser 24) : la
+ * poignée `fade`, bornée à l'intervalle ; par défaut, au milieu.
+ */
+export function fadeMid(ha: number, hb: number, fade?: number) {
+  const lo = ha + (hb - ha) * EDGE;
+  const hi = hb - (hb - ha) * EDGE;
+  if (fade === undefined) return (ha + hb) / 2;
   let f = wrap(fade);
   while (f < ha - 1e-6) f += 24;
-  return Math.min(Math.max(f, ha), hb);
+  return Math.min(Math.max(f, lo), hi);
 }
 
 /** Poids (somme 1) de chaque moment à l'heure h, ajoutés à `out`. */
@@ -43,8 +51,10 @@ function at(stops: readonly MomentStop[], h: number, out: number[], scale: numbe
   const ha = a.h;
   const hb = b.h > ha ? b.h : b.h + 24;
   const xx = x >= ha ? x : x + 24;
-  const s = fadeStart(ha, hb, a.fade);
-  const t = xx <= s || hb - s < 1e-6 ? 0 : smooth(Math.min(1, (xx - s) / (hb - s)));
+  // Courbe du dégradé : moitié-moitié au point de passage (biais de puissance), douce aux deux bouts.
+  const m = (fadeMid(ha, hb, a.fade) - ha) / (hb - ha);
+  const u = Math.min(1, Math.max(0, (xx - ha) / (hb - ha)));
+  const t = smooth(Math.pow(u, Math.log(0.5) / Math.log(m)));
   out[a.i] += scale * (1 - t);
   out[b.i] += scale * t;
 }

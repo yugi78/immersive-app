@@ -573,8 +573,8 @@ export interface ProbeMomentDef {
   /** Heure de la capture (le soleil y est à la hauteur voulue). */
   hour: number;
   /**
-   * Début du fondu vers le moment suivant (heure) : jusque-là, ce moment seul ; ensuite, passage
-   * en douceur au suivant, atteint à son heure. Absent : dès l'heure de ce moment.
+   * Point de passage vers le moment suivant (heure) : la lumière y est moitié celle-ci, moitié
+   * celle du suivant (fondu de l'un à l'autre de part et d'autre). Absent : au milieu.
    */
   fade?: number;
   /** Capture enregistrée (fichier chargé par le site) ; absente : pas encore capturé. */
