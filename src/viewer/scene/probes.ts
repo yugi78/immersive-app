@@ -40,6 +40,7 @@ import type { Lighting } from './lighting';
 import { momentWeights } from './probeMoments';
 import type { Shadows } from './shadows';
 import { perfCount } from '../perfCount';
+import { claimHeavy } from '../frameBudget';
 
 /**
  * SONDES DE LUMIÈRE : illumination globale approchée dans une FORME faite de primitives.
@@ -319,6 +320,8 @@ export function createProbes(o: {
     const w = momentWeights(stops, sun.up, sun.down, sun.rising);
     const same = weights.size === list.length && list.every(([id], i) => Math.abs((weights.get(id) ?? -1) - w[i]) < 0.002);
     if (same && !force) return;
+    // Un seul calcul lourd par image (ombre, tuile…) : sinon retenté à l'image suivante.
+    if (!force && !claimHeavy('sondes')) return;
     blendAt = now;
     weights = new Map(list.map(([id], i) => [id, w[i]]));
     const fresh = !blendBuf || blendBuf.length !== L.total * N;

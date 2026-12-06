@@ -44,6 +44,7 @@ import { renderMinimap, type MinimapImage } from './ui/minimap';
 import { createMapView, enableLayer, LAYER_PLAN, LAYER_WALLS } from './map/mapView';
 import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
+import { newFrame } from './frameBudget';
 
 /** Fond de repérage des fuites (mode debug). */
 const LEAK_BACKGROUND = new Color('#ff00ff');
@@ -949,6 +950,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
 
   function frame(delta: number) {
+    // Nouvelle image : la place du calcul lourd de l'image est libre (voir frameBudget).
+    newFrame();
     perf?.tick();
     // Carte ouverte : la visite est en pause, seule la vue orthogonale est rendue.
     if (mapView.active) {
@@ -1127,7 +1130,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       cycleHelper.set(cyc);
       drawnCycle = structuredClone(cyc);
     }
-    // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé.
+    // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé
+    // (espacée pendant un trajet de la visite, sur mobile).
+    shadows.setMoving(tour.active || scenario.driving);
     shadows.beforeRender();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
     if (observing) renderer.render(scene, viewCam);

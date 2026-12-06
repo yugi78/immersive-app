@@ -27,6 +27,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DEFAULT_SCAN_LIMITS, type ScanLimits } from '../config/scene-model';
 import { perfCount } from '../perfCount';
+import { claimHeavy } from '../frameBudget';
 
 /** manifest.json produit par le tuilage (integrations/scan-tiler, ou l'ancien scripts/scan_lod). */
 interface ScanManifest {
@@ -370,6 +371,8 @@ export async function createScanLod(opts: ScanLodOptions) {
     tile.loading = level;
     inFlight++;
     loadTexture(tile.textures[String(level)])
+      // Mise en place (envoi à la carte graphique) à son tour : une par image au plus.
+      .then((tex) => new Promise<Texture>((r) => turns.push(() => r(tex))))
       .then((tex) => {
         if (tile.loading !== level) return disposeTexture(tex); // cible changée entre-temps
         const old = tile.hi;
@@ -386,6 +389,9 @@ export async function createScanLod(opts: ScanLodOptions) {
         inFlight--;
       });
   }
+
+  /** Textures reçues en attente de mise en place (une par image, voir frameBudget). */
+  const turns: (() => void)[] = [];
 
   // Caméra virtuelle placée à la destination d'une transition (visite guidée).
   const aheadCam = new PerspectiveCamera();
@@ -405,6 +411,8 @@ export async function createScanLod(opts: ScanLodOptions) {
   ) {
     // Appelée à chaque image : mesure des FPS (ajustement automatique).
     if (cam instanceof PerspectiveCamera) measureFps(now);
+    // Une texture reçue mise en place par image, si aucun autre calcul lourd ne l'occupe.
+    if (turns.length && claimHeavy('tuile')) turns.shift()!();
     if (now - lastUpdate < 150) return;
     lastUpdate = now;
     projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);

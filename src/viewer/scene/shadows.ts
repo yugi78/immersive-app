@@ -30,6 +30,7 @@ import {
 } from 'three';
 import { DEFAULT_SUN, MAX_CULL_VOLUMES, type CullVolumeDef, type ObjectShadow, type SunDef } from '../config/scene-model';
 import { perfCount } from '../perfCount';
+import { claimHeavy } from '../frameBudget';
 
 /**
  * SOLEIL (lumière directionnelle unique, ombre portée) et VOLUMES DE CULL D'OMBRE.
@@ -389,17 +390,25 @@ export function createShadows(opts: ShadowsOptions) {
   let updates = 0;
   // Cadence maximale des recalculs (heure qui défile, gizmo) : le dernier état est
   // toujours calculé, avec au plus ce retard. Ordinateur : à chaque image (≈ 1 à 1,5 ms),
-  // sinon les ombres avancent par à-coups quand le soleil défile. Mobile : 15 par seconde.
-  const minInterval = mobile ? 66 : 0;
+  // sinon les ombres avancent par à-coups quand le soleil défile. Mobile : 15 par seconde,
+  // 4 par seconde pendant un trajet de caméra (l'ombre bouge peu à l'œil, la fluidité prime).
+  let moving = false;
+  const minInterval = () => (mobile ? (moving ? 250 : 66) : 0);
   let lastUpdate = -Infinity;
   function invalidate() {
     dirty = true;
+  }
+  /** Caméra en trajet (visite) : recalculs espacés sur mobile. */
+  function setMoving(on: boolean) {
+    moving = on;
   }
   /** Avant le rendu principal : un seul recalcul de la carte d'ombre si quelque chose a changé. */
   function beforeRender() {
     if (!dirty) return;
     const now = performance.now();
-    if (renderer.shadowMap.enabled && now - lastUpdate < minInterval) return;
+    if (renderer.shadowMap.enabled && now - lastUpdate < minInterval()) return;
+    // Un seul calcul lourd par image (sondes, tuile…) : sinon retenté à l'image suivante.
+    if (renderer.shadowMap.enabled && !claimHeavy('ombre')) return;
     dirty = false;
     syncVolumes();
     if (renderer.shadowMap.enabled) {
@@ -489,6 +498,7 @@ export function createShadows(opts: ShadowsOptions) {
     volumeObject: (id: string) => volumeObjects.get(id)?.obj ?? null,
     /** Un objet a bougé ou changé de visibilité : l'ombre sera recalculée. */
     invalidate,
+    setMoving,
     beforeRender,
     /** Coût : volumes actifs, mémoire de la carte d'ombre, nombre de recalculs. */
     stats() {
