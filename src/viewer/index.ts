@@ -1,4 +1,4 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, VSMShadowMap, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
 import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
@@ -855,6 +855,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     } else a.sunColor.setRGB(0, 0, 0);
     a.groundY = reference.groundY;
     a.field = probes.field();
+    // Rais : carte d'ombre du soleil (recalculée seulement quand le soleil ou un objet change).
+    const map = sun.castShadow ? sun.shadow.map : null;
+    if (map && sun.parent) {
+      const pcf = renderer.shadowMap.type !== VSMShadowMap;
+      a.shadow = { map: pcf ? map.depthTexture! : map.texture, matrix: sun.shadow.matrix, bias: sun.shadow.bias, pcf };
+    } else a.shadow = null;
   }
 
   /** Champ de vision vertical de référence (Rendu › Caméra), modifiable à chaud. */

@@ -56,6 +56,8 @@ export type AtmoLight = {
   groundY: number;
   /** Lumière des sondes (bande 0), si affichées. */
   field: { texture: Data3DTexture; min: Vector3; size: Vector3; rot: Matrix3; gain: number } | null;
+  /** Ombre du soleil (rais) : carte, matrice monde → carte, biais, type PCF (sinon VSM). */
+  shadow: { map: Texture; matrix: Matrix4; bias: number; pcf: boolean } | null;
   /** Lampes allumées (halos). */
   lamps: readonly { position: Vector3; color: Color; intensity: number; distance: number }[];
 };
@@ -114,16 +116,50 @@ const ATMO_GLSL = /* glsl */ `
   }
 `;
 
-/** Lumière de l'air avec les sondes : quelques points du rayon dans leur boîte. */
-const ATMO_PROBE_FRAG = /* glsl */ `
+/**
+ * Lumière de l'air dans la boîte des sondes (demi-résolution) : lumière des sondes (quelques
+ * points du rayon) et RAIS DE SOLEIL (marche dans la carte d'ombre du soleil : l'air n'est
+ * éclairé par le soleil que là où le soleil arrive, par les fenêtres et l'oculus).
+ * Sortie : la lumière L de l'air, telle que la passe finale l'utilise (c T + L (1 - T)).
+ */
+const ATMO_AIR_FRAG = /* glsl */ `
   varying vec2 vUv;
   ${ATMO_GLSL}
-  uniform highp sampler3D tField;
   uniform vec3 uFieldMin;
   uniform vec3 uFieldSize;
   uniform mat3 uFieldRot;
-  uniform vec3 uFieldScale;
-  uniform float uFieldTint;
+  #if PROBES
+    uniform highp sampler3D tField;
+    uniform vec3 uFieldScale;
+    uniform float uFieldTint;
+  #endif
+  #if SHAFTS
+    uniform mat4 uShadowMat;
+    uniform float uShadowBias;
+    uniform vec3 uShaftCol;
+    #if SHAFT_PCF
+      uniform highp sampler2DShadow tShadow;
+    #else
+      uniform sampler2D tShadow;
+    #endif
+    // Part du soleil reçue en p (1 hors de la carte d'ombre).
+    float sunLit(vec3 p) {
+      vec4 sc = uShadowMat * vec4(p, 1.0);
+      sc.xyz /= sc.w;
+      if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
+      float z = sc.z + uShadowBias;
+      #if SHAFT_PCF
+        return texture(tShadow, vec3(sc.xy, z));
+      #else
+        // Carte VSM (moyenne, écart) : test de Tchebychev, bords doux.
+        vec2 m = texture2D(tShadow, sc.xy).rg;
+        if (z <= m.x) return 1.0;
+        float v = max(m.y * m.y, 1e-7);
+        float dz = z - m.x;
+        return clamp((v / (v + dz * dz) - 0.3) / 0.7, 0.0, 1.0);
+      #endif
+    }
+  #endif
   void main() {
     vec3 dir;
     float len;
@@ -131,7 +167,7 @@ const ATMO_PROBE_FRAG = /* glsl */ `
     vec3 outside = atmoOutside(dir);
     vec3 L = outside;
     // Portion du rayon dans la boîte des sondes (repère de la grille) : seuls ses points
-    // lisent les sondes ; hors de la boîte, aucune lecture.
+    // lisent les sondes et l'ombre ; hors de la boîte, aucune lecture.
     vec3 o = uFieldRot * uCamPos - uFieldMin;
     vec3 rd = uFieldRot * dir;
     vec3 inv = sign(rd + 1e-12) / (abs(rd) + 1e-6);
@@ -140,14 +176,24 @@ const ATMO_PROBE_FRAG = /* glsl */ `
     float t0 = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.0);
     float t1 = min(min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)), len);
     if (t1 > t0) {
+      // Dans la boîte, le soleil n'éclaire l'air que par les rais (s'ils sont calculés).
+      #if SHAFTS
+        vec3 inside = uAtmoAmb;
+      #else
+        vec3 inside = outside;
+      #endif
       vec3 sum = vec3(0.0);
       float step = (t1 - t0) / float(ATMO_STEPS);
       float wIn = 0.0;
       for (int i = 0; i < ATMO_STEPS; i++) {
         float t = t0 + step * (float(i) + 0.5);
         float w = atmoDensity(uCamPos.y + dir.y * t);
-        vec4 s = texture(tField, clamp((o + rd * t) / uFieldSize, 0.0, 1.0).xzy);
-        sum += mix(outside, s.rgb / max(s.a, 1e-3) * uFieldScale, s.a * uFieldTint) * w;
+        #if PROBES
+          vec4 s = texture(tField, clamp((o + rd * t) / uFieldSize, 0.0, 1.0).xzy);
+          sum += mix(inside, s.rgb / max(s.a, 1e-3) * uFieldScale, s.a * uFieldTint) * w;
+        #else
+          sum += inside * w;
+        #endif
         wIn += w;
       }
       // Le reste du rayon (dehors) garde la lumière du dehors, pondéré par sa densité
@@ -155,6 +201,21 @@ const ATMO_PROBE_FRAG = /* glsl */ `
       float yOut = uCamPos.y + dir.y * (t0 < 1e-3 ? (t1 + len) * 0.5 : t0 * 0.5);
       float wOut = (len - (t1 - t0)) * atmoDensity(yOut);
       L = (sum * step + outside * wOut) / max(wIn * step + wOut, 1e-6);
+      #if SHAFTS
+        // Rais : soleil diffusé vers l'œil aux points éclairés, atténué jusqu'à la caméra.
+        // Départ décalé par pixel (bruit) : les marches se fondent en dégradé.
+        float sh = (t1 - t0) / float(SHAFT_STEPS);
+        float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float acc = 0.0;
+        for (int i = 0; i < SHAFT_STEPS; i++) {
+          float t = t0 + sh * (float(i) + jit);
+          vec3 p = uCamPos + dir * t;
+          acc += sunLit(p) * atmoDensity(p.y) * atmoT(dir, t);
+        }
+        vec3 S = uShaftCol * phaseHG(dot(dir, uSunDir), uSunG) * (uAtmo.x * acc * sh);
+        // Exprimé dans L : la passe finale multiplie par (1 - T).
+        L += S / max(1.0 - atmoT(dir, len), 1e-3);
+      #endif
     }
     gl_FragColor = vec4(L, 1.0);
   }
@@ -166,7 +227,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   const { renderer, dof, mobile } = opts;
   let cfg = normalizePost(opts.initial);
   let compare: PostCompare = { ...NO_COMPARE };
-  const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null, lamps: [] };
+  const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null, shadow: null, lamps: [] };
   const size = new Vector2();
   const rt = (w: number, h: number, extra: ConstructorParameters<typeof WebGLRenderTarget>[2] = {}) =>
     new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...extra });
@@ -186,6 +247,10 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   const atmoOn = () => cfg.atmoEnabled && cfg.atmoDensity > 0 && !compare.atmo;
   const halosOn = () => cfg.haloEnabled && cfg.haloDensity > 0 && !compare.halos && atmoLight.lamps.length > 0;
   const probesOn = () => atmoOn() && !compare.atmoProbes && cfg.atmoProbeTint > 0 && !!atmoLight.field;
+  /** Rais : atmosphère, sondes (leur boîte), soleil avec ombre. */
+  const shaftsOn = () => atmoOn() && !compare.atmoShafts && cfg.atmoShafts > 0 && !!atmoLight.field && !!atmoLight.shadow;
+  /** Lumière de l'air en demi-résolution (sondes ou rais). */
+  const airOn = () => probesOn() || shaftsOn();
   /** Au moins un effet actif : sinon rendu direct (identique à avant). */
   const active = () => cfg.exposure !== 1 || cfg.toneMapping !== 'none' || bloomOn() || aoOn() || atmoOn() || halosOn();
 
@@ -204,14 +269,14 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     renderer.getDrawingBufferSize(size);
     const w = size.x;
     const h = size.y;
-    const k = `${w}x${h}|${low()}|${bloomOn()}|${aoOn()}|${probesOn()}|${dof.enabled}`;
+    const k = `${w}x${h}|${low()}|${bloomOn()}|${aoOn()}|${airOn()}|${dof.enabled}`;
     if (k === key) return;
     release();
     key = k;
     sceneRT = rt(w, h, { depthBuffer: true, samples: 4, depthTexture: new DepthTexture(w, h) });
     if (dof.enabled) dofRT = rt(w, h);
     if (aoOn()) aoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
-    if (probesOn()) atmoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    if (airOn()) atmoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
     if (bloomOn()) {
       const levels = low() ? 3 : 5;
       const start = low() ? 2 : 1;
@@ -356,12 +421,16 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     uFieldRot: { value: new Matrix3() },
     uFieldScale: { value: new Color() },
     uFieldTint: { value: 1 },
+    tShadow: { value: null as Texture | null },
+    uShadowMat: { value: new Matrix4() },
+    uShadowBias: { value: 0 },
+    uShaftCol: { value: new Color() },
   };
   const atmoMat = new ShaderMaterial({
-    defines: { ATMO_STEPS: 4 },
+    defines: { ATMO_STEPS: 4, PROBES: 0, SHAFTS: 0, SHAFT_PCF: 0, SHAFT_STEPS: 24 },
     uniforms: atmoU,
     vertexShader: VERT,
-    fragmentShader: ATMO_PROBE_FRAG,
+    fragmentShader: ATMO_AIR_FRAG,
     depthTest: false,
     depthWrite: false,
   });
@@ -373,6 +442,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       tColor: { value: null },
       ...atmoU,
       tAtmoL: { value: null },
+      uAtmoTexel: { value: new Vector2() },
       uHaloN: { value: 0 },
       uHaloPos: { value: Array.from({ length: MAX_HALOS }, () => new Vector3()) },
       uHaloCol: { value: Array.from({ length: MAX_HALOS }, () => new Vector3()) },
@@ -445,6 +515,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       #if ATMO
         #if ATMO_PROBES
           uniform sampler2D tAtmoL;
+          uniform vec2 uAtmoTexel;
         #endif
         vec3 atmosphere(vec3 c) {
           vec3 dir;
@@ -453,7 +524,10 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
           float T = atmoT(dir, len);
           #if ATMO_PROBES
             // Lumière de l'air calculée en demi-résolution (sondes) : elle varie lentement.
-            vec3 L = texture2D(tAtmoL, vUv).rgb;
+            // 4 lectures filtrées (16 texels) : adoucit le bruit des rais.
+            vec2 e = uAtmoTexel * 0.75;
+            vec3 L = 0.25 * (texture2D(tAtmoL, vUv + vec2(-e.x, -e.y)).rgb + texture2D(tAtmoL, vUv + vec2(e.x, -e.y)).rgb
+              + texture2D(tAtmoL, vUv + vec2(-e.x, e.y)).rgb + texture2D(tAtmoL, vUv + vec2(e.x, e.y)).rgb);
           #else
             vec3 L = atmoOutside(dir);
           #endif
@@ -536,7 +610,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
 
   function syncDefines() {
     const d = final.defines as Record<string, number>;
-    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping], ATMO: atmoOn() ? 1 : 0, ATMO_PROBES: probesOn() ? 1 : 0, HALOS: halosOn() ? 1 : 0 };
+    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping], ATMO: atmoOn() ? 1 : 0, ATMO_PROBES: airOn() ? 1 : 0, HALOS: halosOn() ? 1 : 0 };
     if ((Object.keys(next) as (keyof typeof next)[]).some((k) => d[k] !== next[k])) {
       Object.assign(d, next);
       final.needsUpdate = true;
@@ -635,22 +709,32 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     u.uSunCol.value.copy(L.sunColor).multiply(albedo).multiplyScalar(compare.atmoSun ? 0 : Math.max(0, cfg.atmoSunGlow));
     u.uSunG.value = Math.min(0.95, Math.max(0, cfg.atmoSunFocus));
     const f = L.field;
-    if (f && probesOn() && atmoRT) {
+    if (!f || !airOn() || !atmoRT) return;
+    u.uFieldMin.value.copy(f.min);
+    u.uFieldSize.value.copy(f.size);
+    u.uFieldRot.value.copy(f.rot);
+    if (probesOn()) {
       u.tField.value = f.texture;
-      u.uFieldMin.value.copy(f.min);
-      u.uFieldSize.value.copy(f.size);
-      u.uFieldRot.value.copy(f.rot);
       // Bande 0 → lumière moyenne (radiance) : × Y00 ; gain d'adaptation de l'œil des sondes.
       u.uFieldScale.value.copy(albedo).multiplyScalar(0.282095 * f.gain);
       u.uFieldTint.value = Math.min(1, cfg.atmoProbeTint);
-      const steps = low() ? 2 : 4;
-      if (atmoMat.defines.ATMO_STEPS !== steps) {
-        atmoMat.defines.ATMO_STEPS = steps;
-        atmoMat.needsUpdate = true;
-      }
-      draw(atmoMat, atmoRT);
-      u.tAtmoL.value = atmoRT.texture;
     }
+    const sh = L.shadow;
+    if (shaftsOn() && sh) {
+      u.tShadow.value = sh.map;
+      u.uShadowMat.value.copy(sh.matrix);
+      u.uShadowBias.value = sh.bias;
+      u.uShaftCol.value.copy(L.sunColor).multiply(albedo).multiplyScalar(cfg.atmoShafts);
+    }
+    const next = { ATMO_STEPS: low() ? 2 : 4, PROBES: probesOn() ? 1 : 0, SHAFTS: shaftsOn() ? 1 : 0, SHAFT_PCF: sh?.pcf ? 1 : 0, SHAFT_STEPS: low() ? 12 : 24 };
+    const d = atmoMat.defines as Record<string, number>;
+    if ((Object.keys(next) as (keyof typeof next)[]).some((k) => d[k] !== next[k])) {
+      Object.assign(d, next);
+      atmoMat.needsUpdate = true;
+    }
+    draw(atmoMat, atmoRT);
+    u.tAtmoL.value = atmoRT.texture;
+    u.uAtmoTexel.value.set(1 / atmoRT.width, 1 / atmoRT.height);
   }
 
   let bypass = false;
@@ -677,7 +761,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     /** Lumière de la scène pour l'atmosphère (chaque image, objets réutilisés). */
     atmoLight,
     /** Effets réellement actifs (qualité comprise). */
-    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), atmo: atmoOn(), atmoProbes: probesOn(), halos: halosOn(), low: low(), bloomLevels: mips.length }),
+    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), atmo: atmoOn(), atmoProbes: probesOn(), shafts: shaftsOn(), halos: halosOn(), low: low(), bloomLevels: mips.length }),
     dispose() {
       release();
       quad.dispose();

@@ -49,6 +49,12 @@ export interface PostConfig {
   /** Distance maximale de l'air (m), pour le ciel et le lointain. */
   atmoMaxDistance: number;
   /**
+   * RAIS DE SOLEIL dans la boîte des sondes (force ; 0 : aucun) : l'air n'y est éclairé par le
+   * soleil que là où il arrive (fenêtres, oculus), d'après la carte d'ombre. Il faut les
+   * sondes et l'ombre du soleil.
+   */
+  atmoShafts: number;
+  /**
    * HALOS des lumières ponctuelles : l'air autour de chaque lampe s'éclaire (indépendant de
    * l'atmosphère). Limités à la portée de la lampe (ou au rayon ci-dessous), et effacés quand la
    * lampe est cachée derrière un mur.
@@ -69,11 +75,12 @@ export interface PostCompare {
   atmoHeight: boolean;
   atmoSun: boolean;
   atmoProbes: boolean;
+  atmoShafts: boolean;
   halos: boolean;
   bloom: boolean;
   ao: boolean;
 }
-export const NO_COMPARE: PostCompare = { atmo: false, atmoHeight: false, atmoSun: false, atmoProbes: false, halos: false, bloom: false, ao: false };
+export const NO_COMPARE: PostCompare = { atmo: false, atmoHeight: false, atmoSun: false, atmoProbes: false, atmoShafts: false, halos: false, bloom: false, ao: false };
 
 export const DEFAULT_POST: PostConfig = {
   exposure: 1,
@@ -95,6 +102,7 @@ export const DEFAULT_POST: PostConfig = {
   atmoSunFocus: 0.7,
   atmoProbeTint: 1,
   atmoMaxDistance: 1500,
+  atmoShafts: 1,
   haloEnabled: false,
   haloDensity: 0.05,
   haloRadius: 8,

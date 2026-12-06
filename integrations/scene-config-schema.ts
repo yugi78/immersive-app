@@ -17,7 +17,7 @@ const NUMBER_KEYS = {
   /** Objectif des caméras en perspective (onglet Rendu) : champ de vision vertical, en degrés. */
   lens: ['fov'],
   /** Post-traitement (onglet Rendu) : exposition, bloom, occlusion ambiante. */
-  post: ['exposure', 'bloomThreshold', 'bloomStrength', 'bloomRadius', 'aoIntensity', 'aoRadius', 'atmoDensity', 'atmoHeight', 'atmoFalloff', 'atmoSunGlow', 'atmoSunFocus', 'atmoProbeTint', 'atmoMaxDistance', 'haloDensity', 'haloRadius'],
+  post: ['exposure', 'bloomThreshold', 'bloomStrength', 'bloomRadius', 'aoIntensity', 'aoRadius', 'atmoDensity', 'atmoHeight', 'atmoFalloff', 'atmoSunGlow', 'atmoSunFocus', 'atmoProbeTint', 'atmoMaxDistance', 'atmoShafts', 'haloDensity', 'haloRadius'],
 } as const;
 
 /** Cases à cocher, par section. */
