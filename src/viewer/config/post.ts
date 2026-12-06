@@ -26,7 +26,43 @@ export interface PostConfig {
   /** Rayon de recherche (m). */
   aoRadius: number;
   quality: QualityId;
+  /**
+   * ATMOSPHÈRE : air chargé (brume, poussière) entre la caméra et chaque surface, plus dense
+   * près du sol. Coupée par défaut. Éclairée par l'environnement, par le soleil (éclat autour
+   * de lui) et, dans la forme des sondes, par la lumière des sondes.
+   */
+  atmoEnabled: boolean;
+  /** Densité au niveau de référence (par mètre : 0,01 → l'air cache la moitié de l'image à ~70 m). */
+  atmoDensity: number;
+  /** Niveau de référence (m, au-dessus du sol du Panthéon) où la densité vaut `atmoDensity`. */
+  atmoHeight: number;
+  /** Décroissance avec l'altitude (par mètre ; 0 : densité uniforme). */
+  atmoFalloff: number;
+  /** Couleur de l'air (albédo : sa teinte sous la lumière de l'environnement). */
+  atmoColor: string;
+  /** Force de l'éclat de l'air vers le soleil (0 : aucun). */
+  atmoSunGlow: number;
+  /** Concentration de l'éclat autour du soleil (0 : uniforme ; 0,9 : serré). */
+  atmoSunFocus: number;
+  /** Part de la lumière des sondes dans la couleur de l'air à l'intérieur (0 : couleur seule). */
+  atmoProbeTint: number;
+  /** Distance maximale de l'air (m), pour le ciel et le lointain. */
+  atmoMaxDistance: number;
 }
+
+/**
+ * Comparaison (onglet Outils du back-office, jamais enregistrée) : coupe un effet pour juger
+ * de son apport. `true` = effet coupé.
+ */
+export interface PostCompare {
+  atmo: boolean;
+  atmoHeight: boolean;
+  atmoSun: boolean;
+  atmoProbes: boolean;
+  bloom: boolean;
+  ao: boolean;
+}
+export const NO_COMPARE: PostCompare = { atmo: false, atmoHeight: false, atmoSun: false, atmoProbes: false, bloom: false, ao: false };
 
 export const DEFAULT_POST: PostConfig = {
   exposure: 1,
@@ -39,6 +75,15 @@ export const DEFAULT_POST: PostConfig = {
   aoIntensity: 0.3,
   aoRadius: 1.5,
   quality: 'auto',
+  atmoEnabled: false,
+  atmoDensity: 0.004,
+  atmoHeight: 0,
+  atmoFalloff: 0.03,
+  atmoColor: '#d6dce6',
+  atmoSunGlow: 1,
+  atmoSunFocus: 0.7,
+  atmoProbeTint: 1,
+  atmoMaxDistance: 1500,
 };
 
 export const TONE_MAPPINGS: [ToneMappingId, string][] = [

@@ -468,6 +468,16 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     uniforms,
     apply,
     setProbeFree,
+    /**
+     * Lumière moyenne du ciel (radiance, toutes directions) quand le ciel éclaire la scène :
+     * dans `out`, et true. Sinon false (lumière unie : voir la couleur de l'environnement).
+     */
+    skyAmbient(out: Color) {
+      if (!skyProbe.parent) return false;
+      const c = skyProbe.sh.coefficients[0];
+      out.setRGB(c.x, c.y, c.z).multiplyScalar(0.282095 * skyProbe.intensity);
+      return true;
+    },
     /** Prêt quand la carte d'environnement (et le HDR éventuel) est calculée. */
     ready: () => pending,
     get settings(): Readonly<typeof env> {

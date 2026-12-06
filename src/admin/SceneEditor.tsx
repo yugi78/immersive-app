@@ -102,6 +102,15 @@ type SceneProps = {
   aoIntensity: number;
   aoRadius: number;
   quality: QualityId;
+  atmoEnabled: boolean;
+  atmoDensity: number;
+  atmoHeight: number;
+  atmoFalloff: number;
+  atmoColor: string;
+  atmoSunGlow: number;
+  atmoSunFocus: number;
+  atmoProbeTint: number;
+  atmoMaxDistance: number;
   // Visite guidée (durées en secondes dans Puck, en ms dans content.json).
   tourEnterS: number;
   tourBetweenS: number;
@@ -133,6 +142,13 @@ type SceneProps = {
   /** Découpe de la vue de contrôle en vol libre. */
   observerCutFly: string[];
   showTourHelpers: boolean;
+  /** Comparaison avec / sans chaque effet (onglet Outils, jamais enregistrée) : coché = actif. */
+  cmpAtmo: boolean;
+  cmpAtmoHeight: boolean;
+  cmpAtmoSun: boolean;
+  cmpAtmoProbes: boolean;
+  cmpBloom: boolean;
+  cmpAo: boolean;
 };
 
 /**
@@ -191,6 +207,15 @@ const SCENE_KEYS = [
   'aoIntensity',
   'aoRadius',
   'quality',
+  'atmoEnabled',
+  'atmoDensity',
+  'atmoHeight',
+  'atmoFalloff',
+  'atmoColor',
+  'atmoSunGlow',
+  'atmoSunFocus',
+  'atmoProbeTint',
+  'atmoMaxDistance',
   'tourEnterS',
   'tourBetweenS',
   'tourExitS',
@@ -216,6 +241,12 @@ const SCENE_KEYS = [
   'observerCut',
   'observerCutFly',
   'showTourHelpers',
+  'cmpAtmo',
+  'cmpAtmoHeight',
+  'cmpAtmoSun',
+  'cmpAtmoProbes',
+  'cmpBloom',
+  'cmpAo',
 ] as const satisfies readonly (keyof SceneProps)[];
 
 /** Extrait nos réglages des props Puck (qui contiennent aussi puck, id, children…). */
@@ -269,6 +300,15 @@ function postPatch(p: SceneProps): PostConfig {
     aoIntensity: p.aoIntensity,
     aoRadius: p.aoRadius,
     quality: p.quality,
+    atmoEnabled: p.atmoEnabled,
+    atmoDensity: p.atmoDensity,
+    atmoHeight: p.atmoHeight,
+    atmoFalloff: p.atmoFalloff,
+    atmoColor: p.atmoColor,
+    atmoSunGlow: p.atmoSunGlow,
+    atmoSunFocus: p.atmoSunFocus,
+    atmoProbeTint: p.atmoProbeTint,
+    atmoMaxDistance: p.atmoMaxDistance,
   });
 }
 
@@ -407,6 +447,17 @@ function ViewerPreview(props: SceneProps) {
     const view = t === INTERFACE_TAB && screen === 'tour' ? 'Œuvres' : t;
     live?.editor?.setView({ tab: view, activeWork, tourHelpers: props.showTourHelpers });
   }, [live, tab, screen, activeWork, props.showTourHelpers]);
+  // Comparaison avec / sans (Outils) : coché = effet actif ; jamais enregistrée.
+  useEffect(() => {
+    live?.setPostCompare({
+      atmo: props.cmpAtmo === false,
+      atmoHeight: props.cmpAtmoHeight === false,
+      atmoSun: props.cmpAtmoSun === false,
+      atmoProbes: props.cmpAtmoProbes === false,
+      bloom: props.cmpBloom === false,
+      ao: props.cmpAo === false,
+    });
+  }, [live, props.cmpAtmo, props.cmpAtmoHeight, props.cmpAtmoSun, props.cmpAtmoProbes, props.cmpBloom, props.cmpAo]);
 
   return <div ref={el} className="pantheon-viewer bo-viewer" />;
 }
@@ -493,6 +544,15 @@ const config: Config<{}, Record<string, unknown>> = {
       aoEnabled: checkbox('Occlusion ambiante (AO)', 'Assombrit coins et contacts. Désactivée par défaut : la texture du scan en contient déjà'),
       aoIntensity: slider('AO — intensité', 0, 1, 0.01, null),
       aoRadius: slider('AO — rayon', 0.2, 5, 0.1),
+      atmoEnabled: checkbox('Atmosphère (air chargé)', 'Brume, poussière : l’air voile le lointain et prend la lumière (ciel, soleil, sondes à l’intérieur). Plus dense près du sol'),
+      atmoDensity: slider('Atmosphère — densité au sol', 0, 0.05, 0.0005, null),
+      atmoHeight: slider('Atmosphère — niveau de référence (au-dessus du sol)', -20, 100, 1),
+      atmoFalloff: slider('Atmosphère — décroissance avec l’altitude (0 : uniforme)', 0, 0.2, 0.001, null),
+      atmoColor: colorField('Atmosphère — couleur de l’air'),
+      atmoSunGlow: slider('Atmosphère — éclat du soleil', 0, 5, 0.01, null),
+      atmoSunFocus: slider('Atmosphère — éclat concentré autour du soleil', 0, 0.95, 0.01, null),
+      atmoProbeTint: slider('Atmosphère — lumière des sondes à l’intérieur', 0, 1, 0.01, null),
+      atmoMaxDistance: slider('Atmosphère — distance maximale (ciel, lointain)', 50, 3000, 10),
       quality: selectField('Qualité', QUALITIES, 'Basse : bloom simplifié, sans AO, ombres plus légères, 4 lumières au plus. Ombres et lumières : appliqué au rechargement de l’aperçu.'),
       tourEnterS: slider('Entrée (orbite → première œuvre)', 0.5, 15, 0.1, 's'),
       tourBetweenS: slider('Entre deux œuvres', 0.5, 15, 0.1, 's'),
@@ -549,6 +609,12 @@ const config: Config<{}, Record<string, unknown>> = {
       },
       flySpeed: slider('Vitesse du vol libre (aussi à la molette)', 0.2, 30, 0.1, 'm/s'),
       observerCut: observerCutField,
+      cmpAtmo: checkbox('Atmosphère', 'Comparaison seulement : décocher coupe l’effet dans l’aperçu ; rien n’est enregistré'),
+      cmpAtmoHeight: checkbox('Atmosphère — densité selon la hauteur', 'Décoché : densité uniforme partout (celle du niveau de référence)'),
+      cmpAtmoSun: checkbox('Atmosphère — éclat du soleil'),
+      cmpAtmoProbes: checkbox('Atmosphère — lumière des sondes à l’intérieur'),
+      cmpBloom: checkbox('Bloom'),
+      cmpAo: checkbox('Occlusion ambiante (AO)'),
       showTourHelpers: checkbox('Afficher les repères d’édition', 'Points, trajets, plans et boîtes dans la vue 3D (aussi : bouton repère de la barre de l’aperçu)'),
     },
     // Réglages rangés par onglets (Puck FieldTab) ; les clés et le JSON sont inchangés.
@@ -621,6 +687,17 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.aoIntensity}
             {fields.aoRadius}
           </FieldGroup>
+          <FieldGroup label="Atmosphère">
+            {fields.atmoEnabled}
+            {fields.atmoDensity}
+            {fields.atmoHeight}
+            {fields.atmoFalloff}
+            {fields.atmoColor}
+            {fields.atmoSunGlow}
+            {fields.atmoSunFocus}
+            {fields.atmoProbeTint}
+            {fields.atmoMaxDistance}
+          </FieldGroup>
           <FieldGroup label="Qualité">
             {fields.quality}
           </FieldGroup>
@@ -633,6 +710,14 @@ const config: Config<{}, Record<string, unknown>> = {
         <FieldTab label="Outils">
           <FieldGroup label="Repères" defaultExpanded>
             {fields.showTourHelpers}
+          </FieldGroup>
+          <FieldGroup label="Comparer les effets (avec / sans)" defaultExpanded>
+            {fields.cmpAtmo}
+            {fields.cmpAtmoHeight}
+            {fields.cmpAtmoSun}
+            {fields.cmpAtmoProbes}
+            {fields.cmpBloom}
+            {fields.cmpAo}
           </FieldGroup>
         </FieldTab>
       </>
@@ -690,6 +775,15 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       aoIntensity: post.aoIntensity,
       aoRadius: post.aoRadius,
       quality: post.quality,
+      atmoEnabled: post.atmoEnabled,
+      atmoDensity: post.atmoDensity,
+      atmoHeight: post.atmoHeight,
+      atmoFalloff: post.atmoFalloff,
+      atmoColor: post.atmoColor,
+      atmoSunGlow: post.atmoSunGlow,
+      atmoSunFocus: post.atmoSunFocus,
+      atmoProbeTint: post.atmoProbeTint,
+      atmoMaxDistance: post.atmoMaxDistance,
       tourEnterS: tour.durations.enterMs / 1000,
       tourBetweenS: tour.durations.betweenMs / 1000,
       tourExitS: tour.durations.exitMs / 1000,
@@ -726,6 +820,12 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       observerCut: flyPrefs.observerCut ?? [],
       observerCutFly: flyPrefs.observerCutFly ?? [],
       showTourHelpers: true,
+      cmpAtmo: true,
+      cmpAtmoHeight: true,
+      cmpAtmoSun: true,
+      cmpAtmoProbes: true,
+      cmpBloom: true,
+      cmpAo: true,
     },
   },
   content: [],

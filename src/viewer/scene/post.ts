@@ -1,18 +1,23 @@
 import {
+  Color,
   DepthTexture,
   HalfFloatType,
   LinearFilter,
   Matrix4,
   ShaderMaterial,
   Vector2,
+  Vector4,
+  Matrix3,
+  Vector3,
   WebGLRenderTarget,
+  type Data3DTexture,
   type PerspectiveCamera,
   type Scene,
   type Texture,
   type WebGLRenderer,
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { lowQuality, normalizePost, type PostConfig } from '../config/post';
+import { lowQuality, NO_COMPARE, normalizePost, type PostCompare, type PostConfig } from '../config/post';
 import type { createDof } from './dof';
 
 /**
@@ -31,7 +36,27 @@ import type { createDof } from './dof';
  * Bloom : filtre « dual » (Kawase) sur une chaîne de mips en demi-résolution (5 niveaux ;
  * 3 en qualité basse, depuis le quart de la résolution). AO : estimation par la profondeur
  * en demi-résolution, 12 échantillons (désactivée en qualité basse).
+ *
+ * Atmosphère (air chargé) : dans la passe finale, d'après la profondeur. Pour chaque pixel,
+ * l'épaisseur d'air traversée de la caméra à la surface (densité qui décroît avec l'altitude,
+ * intégrée exactement) donne la part d'image voilée ; la couleur de ce voile est la lumière que
+ * l'air renvoie vers l'œil : ambiance du ciel (ou de l'environnement), éclat du soleil (plus
+ * fort en regardant vers lui), et dans la forme des sondes leur lumière (quelques points le
+ * long du rayon), où le soleil n'entre pas (les rais viendront à l'étape suivante).
  */
+
+/** Lumière de la scène pour l'atmosphère (fixée par le viewer à chaque image). */
+export type AtmoLight = {
+  /** Lumière moyenne du ciel ou de l'environnement (radiance, linéaire). */
+  ambient: Color;
+  /** Direction vers le soleil (ou la lune) et sa lumière (éclairement) ; noir s'il est coupé. */
+  sunDir: Vector3;
+  sunColor: Color;
+  /** Sol du Panthéon (m) : origine de la hauteur de l'air. */
+  groundY: number;
+  /** Lumière des sondes (bande 0), si affichées. */
+  field: { texture: Data3DTexture; min: Vector3; size: Vector3; rot: Matrix3; gain: number } | null;
+};
 
 type Dof = ReturnType<typeof createDof>;
 
@@ -42,11 +67,101 @@ const VERT = /* glsl */ `
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }`;
 
+/** Atmosphère : uniforms et fonctions communes (passe finale, lumière de l'air en demi-résolution). */
+const ATMO_GLSL = /* glsl */ `
+  uniform sampler2D tDepth;
+  uniform mat4 uProjInv;
+  uniform mat4 uCamWorld;
+  uniform vec3 uCamPos;
+  // Densité au niveau de référence, altitude de ce niveau, décroissance, distance max.
+  uniform vec4 uAtmo;
+  uniform vec3 uAtmoAmb;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunCol;
+  uniform float uSunG;
+  // Rayon de la caméra au pixel : direction et longueur (distance max pour le ciel).
+  void atmoRay(vec2 uv, out vec3 dir, out float len) {
+    float d = texture2D(tDepth, uv).x;
+    vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    vec3 ray = (uCamWorld * vec4(v.xyz / v.w, 1.0)).xyz - uCamPos;
+    len = length(ray);
+    dir = ray / max(len, 1e-4);
+    len = d >= 1.0 ? uAtmo.w : min(len, uAtmo.w);
+  }
+  // Densité relative à l'altitude y (1 au niveau de référence).
+  float atmoDensity(float y) {
+    return exp(clamp(-uAtmo.z * (y - uAtmo.y), -60.0, 3.0));
+  }
+  // Part de l'image transmise : densité D exp(-F (y - h)) intégrée de la caméra à la surface.
+  float atmoT(vec3 dir, float len) {
+    float k = max(uAtmo.z * dir.y * len, -60.0);
+    float along = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
+    return exp(-uAtmo.x * atmoDensity(uCamPos.y) * len * along);
+  }
+  // Diffusion vers l'avant (Henyey-Greenstein) : 1/4π si g = 0.
+  float phaseHG(float c, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / (12.5663706 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5));
+  }
+  // Lumière renvoyée par l'air dehors : ambiance + éclat du soleil.
+  vec3 atmoOutside(vec3 dir) {
+    return uAtmoAmb + uSunCol * phaseHG(dot(dir, uSunDir), uSunG);
+  }
+`;
+
+/** Lumière de l'air avec les sondes : quelques points du rayon dans leur boîte. */
+const ATMO_PROBE_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  ${ATMO_GLSL}
+  uniform highp sampler3D tField;
+  uniform vec3 uFieldMin;
+  uniform vec3 uFieldSize;
+  uniform mat3 uFieldRot;
+  uniform vec3 uFieldScale;
+  uniform float uFieldTint;
+  void main() {
+    vec3 dir;
+    float len;
+    atmoRay(vUv, dir, len);
+    vec3 outside = atmoOutside(dir);
+    vec3 L = outside;
+    // Portion du rayon dans la boîte des sondes (repère de la grille) : seuls ses points
+    // lisent les sondes ; hors de la boîte, aucune lecture.
+    vec3 o = uFieldRot * uCamPos - uFieldMin;
+    vec3 rd = uFieldRot * dir;
+    vec3 inv = sign(rd + 1e-12) / (abs(rd) + 1e-6);
+    vec3 ta = -o * inv;
+    vec3 tb = (uFieldSize - o) * inv;
+    float t0 = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.0);
+    float t1 = min(min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)), len);
+    if (t1 > t0) {
+      vec3 sum = vec3(0.0);
+      float step = (t1 - t0) / float(ATMO_STEPS);
+      float wIn = 0.0;
+      for (int i = 0; i < ATMO_STEPS; i++) {
+        float t = t0 + step * (float(i) + 0.5);
+        float w = atmoDensity(uCamPos.y + dir.y * t);
+        vec4 s = texture(tField, clamp((o + rd * t) / uFieldSize, 0.0, 1.0).xzy);
+        sum += mix(outside, s.rgb / max(s.a, 1e-3) * uFieldScale, s.a * uFieldTint) * w;
+        wIn += w;
+      }
+      // Le reste du rayon (dehors) garde la lumière du dehors, pondéré par sa densité
+      // (approchée au milieu de la portion).
+      float yOut = uCamPos.y + dir.y * (t0 < 1e-3 ? (t1 + len) * 0.5 : t0 * 0.5);
+      float wOut = (len - (t1 - t0)) * atmoDensity(yOut);
+      L = (sum * step + outside * wOut) / max(wIn * step + wOut, 1e-6);
+    }
+    gl_FragColor = vec4(L, 1.0);
+  }
+`;
+
 const TONE: Record<PostConfig['toneMapping'], number> = { none: 0, aces: 1, agx: 2, neutral: 3, reinhard: 4 };
 
 export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: Partial<PostConfig>; mobile: boolean }) {
   const { renderer, dof, mobile } = opts;
   let cfg = normalizePost(opts.initial);
+  let compare: PostCompare = { ...NO_COMPARE };
+  const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null };
   const size = new Vector2();
   const rt = (w: number, h: number, extra: ConstructorParameters<typeof WebGLRenderTarget>[2] = {}) =>
     new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...extra });
@@ -55,22 +170,25 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   let sceneRT: WebGLRenderTarget | null = null;
   let dofRT: WebGLRenderTarget | null = null;
   let aoRT: WebGLRenderTarget | null = null;
+  let atmoRT: WebGLRenderTarget | null = null;
   let mips: WebGLRenderTarget[] = [];
   let ups: WebGLRenderTarget[] = [];
   let key = '';
 
   const low = () => lowQuality(cfg.quality, mobile);
-  const bloomOn = () => cfg.bloomEnabled && cfg.bloomStrength > 0;
-  const aoOn = () => cfg.aoEnabled && cfg.aoIntensity > 0 && !low();
+  const bloomOn = () => cfg.bloomEnabled && cfg.bloomStrength > 0 && !compare.bloom;
+  const aoOn = () => cfg.aoEnabled && cfg.aoIntensity > 0 && !low() && !compare.ao;
+  const atmoOn = () => cfg.atmoEnabled && cfg.atmoDensity > 0 && !compare.atmo;
+  const probesOn = () => atmoOn() && !compare.atmoProbes && cfg.atmoProbeTint > 0 && !!atmoLight.field;
   /** Au moins un effet actif : sinon rendu direct (identique à avant). */
-  const active = () => cfg.exposure !== 1 || cfg.toneMapping !== 'none' || bloomOn() || aoOn();
+  const active = () => cfg.exposure !== 1 || cfg.toneMapping !== 'none' || bloomOn() || aoOn() || atmoOn();
 
   function release() {
-    for (const t of [sceneRT, dofRT, aoRT, ...mips, ...ups]) {
+    for (const t of [sceneRT, dofRT, aoRT, atmoRT, ...mips, ...ups]) {
       t?.depthTexture?.dispose();
       t?.dispose();
     }
-    sceneRT = dofRT = aoRT = null;
+    sceneRT = dofRT = aoRT = atmoRT = null;
     mips = [];
     ups = [];
     key = '';
@@ -80,13 +198,14 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     renderer.getDrawingBufferSize(size);
     const w = size.x;
     const h = size.y;
-    const k = `${w}x${h}|${low()}|${bloomOn()}|${aoOn()}|${dof.enabled}`;
+    const k = `${w}x${h}|${low()}|${bloomOn()}|${aoOn()}|${probesOn()}|${dof.enabled}`;
     if (k === key) return;
     release();
     key = k;
     sceneRT = rt(w, h, { depthBuffer: true, samples: 4, depthTexture: new DepthTexture(w, h) });
     if (dof.enabled) dofRT = rt(w, h);
     if (aoOn()) aoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    if (probesOn()) atmoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
     if (bloomOn()) {
       const levels = low() ? 3 : 5;
       const start = low() ? 2 : 1;
@@ -213,11 +332,41 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     depthWrite: false,
   });
 
+  // ---- Atmosphère -------------------------------------------------------------------
+  // Uniforms partagés par la passe finale et la lumière de l'air (demi-résolution).
+  const atmoU = {
+    tDepth: { value: null },
+    uProjInv: { value: new Matrix4() },
+    uCamWorld: { value: new Matrix4() },
+    uCamPos: { value: new Vector3() },
+    uAtmo: { value: new Vector4() },
+    uAtmoAmb: { value: new Color() },
+    uSunDir: { value: new Vector3() },
+    uSunCol: { value: new Color() },
+    uSunG: { value: 0.7 },
+    tField: { value: null },
+    uFieldMin: { value: new Vector3() },
+    uFieldSize: { value: new Vector3(1, 1, 1) },
+    uFieldRot: { value: new Matrix3() },
+    uFieldScale: { value: new Color() },
+    uFieldTint: { value: 1 },
+  };
+  const atmoMat = new ShaderMaterial({
+    defines: { ATMO_STEPS: 4 },
+    uniforms: atmoU,
+    vertexShader: VERT,
+    fragmentShader: ATMO_PROBE_FRAG,
+    depthTest: false,
+    depthWrite: false,
+  });
+
   // ---- Passe finale ------------------------------------------------------------------
   const final = new ShaderMaterial({
-    defines: { BLOOM: 0, AO: 0, TONE: 0 },
+    defines: { BLOOM: 0, AO: 0, TONE: 0, ATMO: 0, ATMO_PROBES: 0 },
     uniforms: {
       tColor: { value: null },
+      ...atmoU,
+      tAtmoL: { value: null },
       tBloom: { value: null },
       tAo: { value: null },
       uAoTexel: { value: new Vector2() },
@@ -238,6 +387,25 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       uniform float uStrength;
       uniform float uAoIntensity;
       uniform float uExposure;
+      #if ATMO
+        ${ATMO_GLSL}
+        #if ATMO_PROBES
+          uniform sampler2D tAtmoL;
+        #endif
+        vec3 atmosphere(vec3 c) {
+          vec3 dir;
+          float len;
+          atmoRay(vUv, dir, len);
+          float T = atmoT(dir, len);
+          #if ATMO_PROBES
+            // Lumière de l'air calculée en demi-résolution (sondes) : elle varie lentement.
+            vec3 L = texture2D(tAtmoL, vUv).rgb;
+          #else
+            vec3 L = atmoOutside(dir);
+          #endif
+          return c * T + L * (1.0 - T);
+        }
+      #endif
       void main() {
         vec3 c = texture2D(tColor, vUv).rgb;
         // Pixel exactement noir (faces arrière des murs) : inchangé.
@@ -248,6 +416,9 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
             + (texture2D(tAo, vUv + vec2(uAoTexel.x, 0.0)).r + texture2D(tAo, vUv - vec2(uAoTexel.x, 0.0)).r
             + texture2D(tAo, vUv + vec2(0.0, uAoTexel.y)).r + texture2D(tAo, vUv - vec2(0.0, uAoTexel.y)).r) * 0.15;
           c *= mix(1.0, ao, uAoIntensity);
+        #endif
+        #if ATMO
+          if (!black) c = atmosphere(c);
         #endif
         #if BLOOM
           c += texture2D(tBloom, vUv).rgb * uStrength;
@@ -303,8 +474,8 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
 
   function syncDefines() {
     const d = final.defines as Record<string, number>;
-    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping] };
-    if (d.BLOOM !== next.BLOOM || d.AO !== next.AO || d.TONE !== next.TONE) {
+    const next = { BLOOM: bloomOn() ? 1 : 0, AO: aoOn() ? 1 : 0, TONE: TONE[cfg.toneMapping], ATMO: atmoOn() ? 1 : 0, ATMO_PROBES: probesOn() ? 1 : 0 };
+    if ((Object.keys(next) as (keyof typeof next)[]).some((k) => d[k] !== next[k])) {
       Object.assign(d, next);
       final.needsUpdate = true;
     }
@@ -354,9 +525,45 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
       u.tBloom.value = bloom(color);
       u.uStrength.value = cfg.bloomStrength;
     }
+    if (atmoOn()) atmo(camera);
     u.tColor.value = color;
     u.uExposure.value = cfg.exposure;
     draw(final, null);
+  }
+
+  const tmp = new Color();
+  function atmo(camera: PerspectiveCamera) {
+    const u = final.uniforms;
+    const L = atmoLight;
+    u.tDepth.value = sceneRT!.depthTexture;
+    u.uProjInv.value.copy(camera.projectionMatrixInverse);
+    u.uCamWorld.value.copy(camera.matrixWorld);
+    u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+    // Hauteur coupée (comparaison) : densité uniforme, celle du niveau de référence.
+    const falloff = compare.atmoHeight ? 0 : Math.max(0, cfg.atmoFalloff);
+    u.uAtmo.value.set(Math.max(0, cfg.atmoDensity), L.groundY + cfg.atmoHeight, falloff, Math.max(1, cfg.atmoMaxDistance));
+    const albedo = tmp.set(cfg.atmoColor);
+    u.uAtmoAmb.value.copy(L.ambient).multiply(albedo);
+    u.uSunDir.value.copy(L.sunDir);
+    u.uSunCol.value.copy(L.sunColor).multiply(albedo).multiplyScalar(compare.atmoSun ? 0 : Math.max(0, cfg.atmoSunGlow));
+    u.uSunG.value = Math.min(0.95, Math.max(0, cfg.atmoSunFocus));
+    const f = L.field;
+    if (f && probesOn() && atmoRT) {
+      u.tField.value = f.texture;
+      u.uFieldMin.value.copy(f.min);
+      u.uFieldSize.value.copy(f.size);
+      u.uFieldRot.value.copy(f.rot);
+      // Bande 0 → lumière moyenne (radiance) : × Y00 ; gain d'adaptation de l'œil des sondes.
+      u.uFieldScale.value.copy(albedo).multiplyScalar(0.282095 * f.gain);
+      u.uFieldTint.value = Math.min(1, cfg.atmoProbeTint);
+      const steps = low() ? 2 : 4;
+      if (atmoMat.defines.ATMO_STEPS !== steps) {
+        atmoMat.defines.ATMO_STEPS = steps;
+        atmoMat.needsUpdate = true;
+      }
+      draw(atmoMat, atmoRT);
+      u.tAtmoL.value = atmoRT.texture;
+    }
   }
 
   let bypass = false;
@@ -373,12 +580,21 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     set(patch: Partial<PostConfig>) {
       cfg = normalizePost({ ...cfg, ...patch });
     },
+    /** Comparaison (back-office, jamais enregistrée) : effets coupés. */
+    setCompare(patch: Partial<PostCompare>) {
+      compare = { ...compare, ...patch };
+    },
+    get compare(): Readonly<PostCompare> {
+      return compare;
+    },
+    /** Lumière de la scène pour l'atmosphère (chaque image, objets réutilisés). */
+    atmoLight,
     /** Effets réellement actifs (qualité comprise). */
-    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), low: low(), bloomLevels: mips.length }),
+    stats: () => ({ active: active(), bloom: bloomOn(), ao: aoOn(), atmo: atmoOn(), atmoProbes: probesOn(), low: low(), bloomLevels: mips.length }),
     dispose() {
       release();
       quad.dispose();
-      for (const m of [prefilter, down, up, aoMat, final]) m.dispose();
+      for (const m of [prefilter, down, up, aoMat, atmoMat, final]) m.dispose();
     },
   };
 }

@@ -17,14 +17,14 @@ const NUMBER_KEYS = {
   /** Objectif des caméras en perspective (onglet Rendu) : champ de vision vertical, en degrés. */
   lens: ['fov'],
   /** Post-traitement (onglet Rendu) : exposition, bloom, occlusion ambiante. */
-  post: ['exposure', 'bloomThreshold', 'bloomStrength', 'bloomRadius', 'aoIntensity', 'aoRadius'],
+  post: ['exposure', 'bloomThreshold', 'bloomStrength', 'bloomRadius', 'aoIntensity', 'aoRadius', 'atmoDensity', 'atmoHeight', 'atmoFalloff', 'atmoSunGlow', 'atmoSunFocus', 'atmoProbeTint', 'atmoMaxDistance'],
 } as const;
 
 /** Cases à cocher, par section. */
 const BOOL_KEYS = {
   dof: ['enabled', 'autoFocus'],
   tour: ['viaHub'],
-  post: ['bloomEnabled', 'aoEnabled'],
+  post: ['bloomEnabled', 'aoEnabled', 'atmoEnabled'],
   /** Brume éclairée par l'environnement (sa couleur suit la lumière ambiante). */
   mist: ['lit'],
 } as const;
@@ -33,6 +33,8 @@ const BOOL_KEYS = {
 const COLOR_KEYS = {
   cutaway: ['cutColor'],
   mist: ['color'],
+  /** Couleur de l'air (atmosphère). */
+  post: ['atmoColor'],
 } as const;
 
 const num = (v: unknown, n: string): number => {

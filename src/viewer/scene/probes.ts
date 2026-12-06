@@ -7,7 +7,10 @@ import {
   DoubleSide,
   EdgesGeometry,
   FloatType,
+  DataUtils,
   HalfFloatType,
+  LinearFilter,
+  Matrix3,
   Group,
   InstancedMesh,
   Line,
@@ -341,6 +344,7 @@ export function createProbes(o: {
       for (const i of kept) for (let j = i * N, e = j + N; j < e; j++) out[j] += wk * d[j];
     });
     writeAll(L, out, kept);
+    writeField(L, out);
     lastData = out;
     if (dotsOn) refreshDots();
   }
@@ -573,6 +577,7 @@ export function createProbes(o: {
     return out;
   }
   function clearSlabs() {
+    field.key = '';
     for (const s of slabs) {
       s.grid.removeFromParent();
       s.grid.dispose();
@@ -617,6 +622,46 @@ export function createProbes(o: {
   /** Atlas à envoyer, par tranche : gardés d'un mélange à l'autre (pas de mémoire réallouée). */
   const atlasBufs = new WeakMap<Slab, Float32Array>();
   /** `only` : sondes à réécrire (les autres gardent leur valeur dans l'atlas). */
+  // ---- Lumière ambiante pour l'atmosphère (post-traitement) ---------------------------------
+  /**
+   * Bande 0 des sondes (lumière moyenne reçue, toutes directions) dans une petite texture 3D
+   * (une sonde par texel, demi-flottants filtrés) : la brume intérieure en prend la couleur.
+   * Alpha 1 pour les sondes utiles, 0 sinon (le shader normalise : pas d'assombrissement au
+   * bord de la forme). Axes de la texture : x, z, y de la grille (ordre des sondes de three).
+   */
+  const field = { texture: null as Data3DTexture | null, min: new Vector3(), size: new Vector3(), rot: new Matrix3(), key: '' };
+  function writeField(L: Layout, v: Float32Array) {
+    const { x: nx, y: ny, z: nz } = L.res;
+    let t = field.texture;
+    if (!t || t.image.width !== nx || t.image.height !== nz || t.image.depth !== ny) {
+      t?.dispose();
+      t = field.texture = new Data3DTexture(new Uint16Array(nx * nz * ny * 4), nx, nz, ny);
+      t.type = HalfFloatType;
+      t.format = RGBAFormat;
+      t.minFilter = t.magFilter = LinearFilter;
+      t.unpackAlignment = 1;
+      field.key = '';
+    }
+    const d = t.image.data as Uint16Array;
+    if (field.key !== L.key) {
+      d.fill(0);
+      field.key = L.key;
+    }
+    const one = DataUtils.toHalfFloat(1);
+    for (const i of keptIdx(L)) {
+      const b = i * N;
+      const o = i * 4;
+      d[o] = DataUtils.toHalfFloat(Math.max(0, v[b]));
+      d[o + 1] = DataUtils.toHalfFloat(Math.max(0, v[b + 1]));
+      d[o + 2] = DataUtils.toHalfFloat(Math.max(0, v[b + 2]));
+      d[o + 3] = one;
+    }
+    t.needsUpdate = true;
+    field.min.copy(L.box.min);
+    L.box.getSize(field.size);
+    field.rot.setFromMatrix4(L.rotInv);
+  }
+
   function writeAll(L: Layout, v: Float32Array, only?: Int32Array) {
     const { x: nx, z: nz } = L.res;
     const layerN = nx * nz;
@@ -975,6 +1020,14 @@ export function createProbes(o: {
   syncShapes();
 
   return {
+    /**
+     * Lumière ambiante des sondes pour l'atmosphère : texture (bande 0), coin et taille de la
+     * grille (dans son repère), rotation monde → grille, gain. Nulle sans sondes affichées.
+     */
+    field() {
+      if (!field.texture || !field.key || !slabs.length || settings().enabled === false || !lastLayout || field.key !== lastLayout.key) return null;
+      return { texture: field.texture, min: field.min, size: field.size, rot: field.rot, gain: settings().gain };
+    },
     apply,
     capture,
     load,

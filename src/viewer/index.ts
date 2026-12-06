@@ -16,7 +16,7 @@ import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
 import { createPost } from './scene/post';
-import { lowQuality, normalizePost, type PostConfig } from './config/post';
+import { lowQuality, normalizePost, type PostCompare, type PostConfig } from './config/post';
 import { createLighting } from './scene/lighting';
 import { createShadows } from './scene/shadows';
 import { createPointLights } from './scene/pointLights';
@@ -81,6 +81,8 @@ export interface Viewer {
   setDof(patch: Partial<DofSettings>): void;
   /** Post-traitement (exposition, tone mapping, bloom, AO, qualité), à chaud. */
   setPost(patch: Partial<PostConfig>): void;
+  /** Comparaison (back-office, jamais enregistrée) : coupe des effets du rendu. */
+  setPostCompare(patch: Partial<PostCompare>): void;
   /** Effets de post-traitement réellement actifs (qualité comprise). */
   readonly postStats: { active: boolean; bloom: boolean; ao: boolean; low: boolean; bloomLevels: number };
   /** Champ de vision vertical (degrés) des caméras en perspective, à chaud. */
@@ -840,6 +842,19 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const dof = createDof(renderer, cfg.dof, isMobile() ? 16 : 32);
   // Post-traitement (exposition, tone mapping, bloom, AO) : neutre par défaut = rendu direct.
   const post = createPost({ renderer, dof, initial: postInit, mobile: isMobile() });
+  /** Lumière de la scène pour l'atmosphère : ciel (ou environnement), soleil, sondes. */
+  function syncAtmoLight() {
+    const a = post.atmoLight;
+    if (!post.settings.atmoEnabled) return;
+    if (!lighting.skyAmbient(a.ambient)) a.ambient.copy(envLight);
+    const sun = shadows.light;
+    if (sun.parent) {
+      a.sunDir.subVectors(sun.position, sun.target.position).normalize();
+      a.sunColor.copy(sun.color).multiplyScalar(sun.intensity);
+    } else a.sunColor.setRGB(0, 0, 0);
+    a.groundY = reference.groundY;
+    a.field = probes.field();
+  }
 
   /** Champ de vision vertical de référence (Rendu › Caméra), modifiable à chaud. */
   let baseFov = cfg.camera.fov;
@@ -1110,6 +1125,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       const wantDof = scenario.inMotion && !scenarioCfg.motion.dof ? 0 : 1;
       dofAmount += (wantDof - dofAmount) * (1 - Math.exp(-4 * delta));
       if (Math.abs(dofAmount - wantDof) < 0.002) dofAmount = wantDof;
+      syncAtmoLight();
       post.render(scene, viewCam, viewCam.position.distanceTo(lookPoint), dofAmount);
     }
   }
@@ -1153,6 +1169,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setPost(patch) {
       post.set(patch);
+    },
+    setPostCompare(patch) {
+      post.setCompare(patch);
     },
     get postStats() {
       return post.stats();
