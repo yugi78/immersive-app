@@ -128,7 +128,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       .replace('if ( isInsideLightProbeGrid( probeWorldPos,', 'if ( isInsideProbeSlab( probeGridPos,')
       .replace(
         gridLine,
-        'if ( probeGrid == UNROLLED_LOOP_INDEX ) { probeW = getLightProbeGridWeight( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); irradiance += uProbeGain * probeW * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); }',
+        'if ( probeGrid == UNROLLED_LOOP_INDEX ) { probeW = getLightProbeGridWeight( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); if ( probeW > 0.001 ) irradiance += uProbeGain * probeW * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeGridPos, probeWorldNormal ); }',
       ) +
     /* glsl */ `
     #if defined( RE_IndirectDiffuse ) && defined( USE_LIGHT_PROBES ) && NUM_LIGHT_PROBE_GRIDS > 0
@@ -141,6 +141,31 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
     #include <opaque_fragment>`;
 
   const done = new WeakSet<Material>();
+  /**
+   * Matériaux sans sondes (objets lointains, ignorés à la capture : la ville) : la lumière des
+   * sondes ne les touche jamais (hors de la forme), mais son code coûte à chacun de leurs
+   * pixels, nombreux en vue extérieure. Il est retiré de leur shader : image identique.
+   */
+  const probeFree = new Set<Material>();
+  const probeGridOff = probeGrid.replace(/NUM_LIGHT_PROBE_GRIDS/g, '0');
+  /** Matériaux sans sondes : ceux des `off` qu'aucun objet de `on` n'emploie. */
+  function setProbeFree(off: Object3D[], on: Object3D[]) {
+    const used = new Set<Material>();
+    const collect = (root: Object3D, into: Set<Material>) =>
+      root.traverse((o) => {
+        if (o instanceof Mesh) for (const m of (Array.isArray(o.material) ? o.material : [o.material]) as Material[]) into.add(m);
+      });
+    for (const r of on) collect(r, used);
+    const next = new Set<Material>();
+    for (const r of off) collect(r, next);
+    for (const m of used) next.delete(m);
+    for (const m of new Set([...probeFree, ...next]))
+      if (probeFree.has(m) !== next.has(m)) {
+        if (next.has(m)) probeFree.add(m);
+        else probeFree.delete(m);
+        m.needsUpdate = true;
+      }
+  }
   /** Injecte teinte et spéculaire dans les matériaux éclairés de `root` (une fois chacun). */
   function apply(root: Object3D) {
     root.traverse((o) => {
@@ -158,11 +183,11 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
             .replace('#include <lights_physical_fragment>', physical)
             .replace('#include <lights_fragment_maps>', maps)
             .replace('#include <emissivemap_fragment>', emissive)
-            .replace('#include <lights_fragment_begin>', probeGrid)
+            .replace('#include <lights_fragment_begin>', probeFree.has(m) ? probeGridOff : probeGrid)
             .replace('#include <lights_pars_begin>', probeWeight)
             .replace('#include <opaque_fragment>', neutral);
         };
-        m.customProgramCacheKey = () => `${prevKey()}|lighting`;
+        m.customProgramCacheKey = () => `${prevKey()}|lighting${probeFree.has(m) ? '|nop' : ''}`;
         m.needsUpdate = true;
       }
     });
@@ -442,6 +467,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
   return {
     uniforms,
     apply,
+    setProbeFree,
     /** Prêt quand la carte d'environnement (et le HDR éventuel) est calculée. */
     ready: () => pending,
     get settings(): Readonly<typeof env> {

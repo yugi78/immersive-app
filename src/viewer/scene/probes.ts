@@ -284,9 +284,27 @@ export function createProbes(o: {
     }
     return v;
   }
+  /** Sondes utiles d'une grille (forme et voisines) : seules mélangées et écrites. */
+  const keptMemo = new WeakMap<Uint8Array, Int32Array>();
+  function keptIdx(L: Layout) {
+    let k = keptMemo.get(L.mask);
+    if (!k) {
+      const keep = keptOf(L.res.toArray() as [number, number, number], L.mask);
+      const list: number[] = [];
+      keep.forEach((x, i) => x && list.push(i));
+      k = Int32Array.from(list);
+      keptMemo.set(L.mask, k);
+    }
+    return k;
+  }
+  /** Dernier mélange (ms) : au plus un toutes les BLEND_EVERY ms quand l'heure défile. */
+  let blendAt = -Infinity;
+  const BLEND_EVERY = 100;
   function blend(force = false) {
     const L = lastLayout;
     if (!L || capturing) return;
+    const now = performance.now();
+    if (!force && now - blendAt < BLEND_EVERY) return;
     const list = usable();
     if (!list.length) return;
     // Heure et début du fondu de chaque moment : ceux de la structure (repère glissé : à chaud).
@@ -297,8 +315,13 @@ export function createProbes(o: {
     const w = momentWeights(stops, sun.up, sun.down, sun.rising);
     const same = weights.size === list.length && list.every(([id], i) => Math.abs((weights.get(id) ?? -1) - w[i]) < 0.002);
     if (same && !force) return;
+    blendAt = now;
     weights = new Map(list.map(([id], i) => [id, w[i]]));
-    const out = blendBuf && blendBuf.length === L.total * N ? blendBuf.fill(0) : (blendBuf = new Float32Array(L.total * N));
+    const fresh = !blendBuf || blendBuf.length !== L.total * N;
+    const out = fresh ? (blendBuf = new Float32Array(L.total * N)) : blendBuf!;
+    // Seules les sondes utiles (forme et voisines) : les autres ne sont jamais lues.
+    const kept = keptIdx(L);
+    for (const i of kept) out.fill(0, i * N, i * N + N);
     // Fondu à l'œil : un moment bien plus lumineux qu'un autre (coucher / nuit) dominerait le
     // mélange même avec un petit poids. Chaque moment est ramené à la même luminosité moyenne,
     // mélangé (taches de lumière et teinte au prorata des poids), puis le tout prend la
@@ -315,9 +338,9 @@ export function createProbes(o: {
       if (w[k] < 1e-4) return;
       const wk = (w[k] / wSum) * (gain / levelOf(m));
       const d = m.data;
-      for (let j = 0; j < out.length; j++) out[j] += wk * d[j];
+      for (const i of kept) for (let j = i * N, e = j + N; j < e; j++) out[j] += wk * d[j];
     });
-    writeAll(L, out);
+    writeAll(L, out, kept);
     lastData = out;
     if (dotsOn) refreshDots();
   }
@@ -591,17 +614,35 @@ export function createProbes(o: {
     return v;
   }
   /** Écrit la grille à plat dans chaque tranche (tranches de bord recopiées). */
-  function writeAll(L: Layout, v: Float32Array) {
+  /** Atlas à envoyer, par tranche : gardés d'un mélange à l'autre (pas de mémoire réallouée). */
+  const atlasBufs = new WeakMap<Slab, Float32Array>();
+  /** `only` : sondes à réécrire (les autres gardent leur valeur dans l'atlas). */
+  function writeAll(L: Layout, v: Float32Array, only?: Int32Array) {
     const { x: nx, z: nz } = L.res;
+    const layerN = nx * nz;
     for (const s of slabs) {
       const D = 7 * (nz + 2 * PAD);
-      const a = new Float32Array(nx * s.ny * D * 4);
-      for (let ly = 0; ly < s.ny; ly++)
-        for (let iz = 0; iz < nz; iz++)
-          for (let ix = 0; ix < nx; ix++) {
-            const i = ix + iz * nx + (s.y0 + ly) * nx * nz;
-            for (let t = 0; t < 7; t++) for (let c = 0; c < 4; c++) a[atIn(nx, s.ny, nz, t, ix, ly, iz, c)] = v[i * N + t * 4 + c];
-          }
+      const size = nx * s.ny * D * 4;
+      const prev = atlasBufs.get(s);
+      const fresh = !prev || prev.length !== size;
+      const a = fresh || !prev ? new Float32Array(size) : prev;
+      if (fresh) atlasBufs.set(s, a);
+      const put = (i: number) => {
+        const ly = Math.floor(i / layerN) - s.y0;
+        if (ly < 0 || ly >= s.ny) return;
+        const iz = Math.floor(i / nx) % nz;
+        const ix = i % nx;
+        for (let t = 0; t < 7; t++) {
+          const o = atIn(nx, s.ny, nz, t, ix, ly, iz, 0);
+          const b = i * N + t * 4;
+          a[o] = v[b];
+          a[o + 1] = v[b + 1];
+          a[o + 2] = v[b + 2];
+          a[o + 3] = v[b + 3];
+        }
+      };
+      if (only && !fresh) for (const i of only) put(i);
+      else for (let i = 0; i < L.total; i++) put(i);
       const layer = nx * s.ny * 4;
       for (let t = 0; t < 7; t++) {
         const base = t * (nz + 2 * PAD);

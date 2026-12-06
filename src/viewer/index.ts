@@ -519,6 +519,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Sondes de lumière : illumination globale approchée dans la forme définie au back-office.
   const probes = createProbes({ renderer, scene, lighting, shadows, cutUniforms: cutaway.uniforms as unknown as Record<string, { value: unknown }>, initial: model.lighting?.probes });
   for (const a of assets) probes.apply(a.root);
+  // Objets ignorés à la capture (la ville) : sans le code des sondes (hors de la forme, coûteux en vue extérieure).
+  const syncProbeFree = () => {
+    const ignore = probes.def.ignore ?? [];
+    const off = (a: (typeof assets)[number]) => ignore.includes(objOf(a).id);
+    lighting.setProbeFree(
+      assets.filter(off).map((a) => a.root),
+      assets.filter((a) => !off(a)).map((a) => a.root),
+    );
+  };
+  syncProbeFree();
   // Moments capturés : chargés tels quels, l'un après l'autre (le site ne capture jamais).
   void (async () => {
     for (const m of model.lighting?.probes?.moments ?? []) {
@@ -1375,7 +1385,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         get def() {
           return probes.def;
         },
-        set: (def) => probes.set(def),
+        set: (def) => {
+          probes.set(def);
+          syncProbeFree();
+        },
         shapeObject: (id) => probes.shapeObject(id),
         layout() {
           const L = probes.layout();
