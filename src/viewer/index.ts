@@ -16,6 +16,7 @@ import { createScanGrade } from './scene/scanGrade';
 import { createObjectGrade } from './scene/objectGrade';
 import { createDof } from './scene/dof';
 import { createPost } from './scene/post';
+import { createPerfPanel } from './ui/perfPanel';
 import { lowQuality, normalizePost, type PostCompare, type PostConfig } from './config/post';
 import { createLighting } from './scene/lighting';
 import { createShadows } from './scene/shadows';
@@ -466,6 +467,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const skySunDir = new Vector3();
   const starFrame = new Matrix3();
   const skySunTint = new Color();
+  /** Panneau de diagnostic (`?perf`) : créé plus bas, lu à chaque image. */
+  let perf: ReturnType<typeof createPerfPanel> | null = null;
   function syncMistLight() {
     lighting.setHour(timeOfDay.hour);
     // Ciel procédural : soleil, lune et étoiles de la scène (trajectoire, heure, gizmo).
@@ -490,7 +493,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         const e = equivalentHours(ref, s.elevation);
         probes.setSun(e.up, e.down, rising);
       } else probes.setSun(timeOfDay.hour, timeOfDay.hour, 1);
-      lighting.update(performance.now());
+      if (!perf?.skyFrozen) lighting.update(performance.now());
     } else shadows.setSunTint(null);
     const e = lighting.settings;
     // Lumière HDR ou ciel : blanche (sa couleur est dans l'image) ; fond seul ou couleur unie : la couleur.
@@ -945,6 +948,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
 
   function frame(delta: number) {
+    perf?.tick();
     // Carte ouverte : la visite est en pause, seule la vue orthogonale est rendue.
     if (mapView.active) {
       mapView.update(delta);
@@ -1142,6 +1146,57 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
 
   const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
   if (debug) Object.assign(window, { __viewer: debugHandle });
+
+  // Diagnostic des performances (`?perf`, en ligne aussi ; rien n'est enregistré).
+  if (!opts.editor && new URLSearchParams(location.search).has('perf')) {
+    let probesSaved: ProbesDef | null = null;
+    let shadowsSaved: boolean | null = null;
+    let dofSaved: boolean | null = null;
+    perf = createPerfPanel(container, {
+      renderer,
+      scene,
+      objects: model.objects.map((o) => ({ id: o.id, name: o.name ?? o.id, root: () => (isTiled(o) ? (scan?.root ?? null) : (assets.find((a) => objOf(a).id === o.id)?.root ?? null)) })),
+      post,
+      sky: { mesh: proceduralSky.mesh },
+      probes: {
+        off(on) {
+          if (on) {
+            probesSaved = structuredClone(probes.def) as ProbesDef;
+            probes.set({ ...probesSaved, enabled: false });
+          } else if (probesSaved) {
+            probes.set(probesSaved);
+            probesSaved = null;
+          }
+        },
+      },
+      shadows: {
+        off(on) {
+          if (on) {
+            shadowsSaved = shadows.sun.shadows;
+            shadows.setSun({ ...shadows.sun, shadows: false });
+          } else if (shadowsSaved !== null) {
+            shadows.setSun({ ...shadows.sun, shadows: shadowsSaved });
+            shadowsSaved = null;
+          }
+        },
+      },
+      dof: {
+        off(on) {
+          if (on) {
+            dofSaved = dof.enabled;
+            dof.set({ enabled: false });
+          } else if (dofSaved !== null) {
+            dof.set({ enabled: dofSaved });
+            dofSaved = null;
+          }
+        },
+      },
+      setPixelRatio(r) {
+        renderer.setPixelRatio(r);
+        resize();
+      },
+    });
+  }
 
   return {
     reference,
@@ -1518,6 +1573,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       tour.dispose();
       tourUi?.dispose();
       renderer.setAnimationLoop(null);
+      perf?.dispose();
       ro.disconnect();
       timer.dispose();
       scenario.dispose();
