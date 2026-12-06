@@ -3099,12 +3099,25 @@
     "toneMapping": "aces",
     "quality": "auto",
     "exposure": 1,
-    "bloomThreshold": 0.67,
+    "bloomThreshold": 0.81,
     "bloomStrength": 0.54,
-    "bloomRadius": 0.41,
+    "bloomRadius": 0.3,
     "aoIntensity": 0.49,
     "aoRadius": 5,
     "bloomEnabled": true,
-    "aoEnabled": false
+    "aoEnabled": false,
+    "atmoDensity": 0.004,
+    "atmoHeight": 0,
+    "atmoFalloff": 0.03,
+    "atmoSunGlow": 1,
+    "atmoSunFocus": 0.7,
+    "atmoProbeTint": 1,
+    "atmoMaxDistance": 1500,
+    "atmoShafts": 7.2,
+    "haloDensity": 0.05,
+    "haloRadius": 8,
+    "atmoEnabled": true,
+    "haloEnabled": false,
+    "atmoColor": "#d6dce6"
   }
 }
