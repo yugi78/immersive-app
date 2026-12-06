@@ -29,6 +29,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { DEFAULT_SUN, MAX_CULL_VOLUMES, type CullVolumeDef, type ObjectShadow, type SunDef } from '../config/scene-model';
+import { perfCount } from '../perfCount';
 
 /**
  * SOLEIL (lumière directionnelle unique, ombre portée) et VOLUMES DE CULL D'OMBRE.
@@ -405,6 +406,7 @@ export function createShadows(opts: ShadowsOptions) {
       renderer.shadowMap.needsUpdate = true;
       lastUpdate = now;
       updates++;
+      perfCount('Ombre du soleil recalculée');
     }
   }
 

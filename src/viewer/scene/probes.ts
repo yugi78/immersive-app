@@ -39,6 +39,7 @@ import { DEFAULT_PROBES, MAX_CULL_VOLUMES, MAX_PROBE_SHAPES, type ProbeShapeDef,
 import type { Lighting } from './lighting';
 import { momentWeights } from './probeMoments';
 import type { Shadows } from './shadows';
+import { perfCount } from '../perfCount';
 
 /**
  * SONDES DE LUMIÈRE : illumination globale approchée dans une FORME faite de primitives.
@@ -345,6 +346,7 @@ export function createProbes(o: {
     });
     writeAll(L, out, kept);
     writeField(L, out);
+    perfCount('Sondes : mélange des moments');
     lastData = out;
     if (dotsOn) refreshDots();
   }

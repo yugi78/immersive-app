@@ -26,6 +26,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DEFAULT_SCAN_LIMITS, type ScanLimits } from '../config/scene-model';
+import { perfCount } from '../perfCount';
 
 /** manifest.json produit par le tuilage (integrations/scan-tiler, ou l'ancien scripts/scan_lod). */
 interface ScanManifest {
@@ -373,6 +374,7 @@ export async function createScanLod(opts: ScanLodOptions) {
         if (tile.loading !== level) return disposeTexture(tex); // cible changée entre-temps
         const old = tile.hi;
         tile.hi = tex;
+        perfCount(`Tuile : texture ${level} reçue`);
         tile.mesh.material.map = tex;
         tile.level = level;
         refreshDebug(tile);

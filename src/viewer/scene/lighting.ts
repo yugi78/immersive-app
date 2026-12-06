@@ -24,6 +24,7 @@ import { DEFAULT_ENVIRONMENT, DEFAULT_SKY_SHADER, type EnvironmentDef } from '..
 import type { ProceduralSky } from './proceduralSky';
 import { nightMix, type Sky } from './sky';
 import { fullRamp, rampColor } from './skyLightRamp';
+import { perfCount } from '../perfCount';
 
 /**
  * Éclairage des matériaux éclairés (MeshStandardMaterial) : ENVIRONNEMENT (lumière ambiante
@@ -413,6 +414,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
           blendQuad.render(renderer);
           renderer.setRenderTarget(prev);
           // Même cible réutilisée d'un recalcul à l'autre (types de three : cible cube).
+          perfCount('Lumière du ciel préfiltrée (PMREM)');
           mixEnv = pmrem.fromEquirectangular(blendRT.texture, mixEnv as unknown as Parameters<typeof pmrem.fromEquirectangular>[1]);
           mixBuilt = m;
         }
@@ -549,6 +551,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, initial: E
       // Carte préfiltrée (sans rendu flottant) : coûteuse, recalcul espacé.
       if (!proc.bake(now, false, true)) return;
       if (skyLit()) {
+        perfCount('Lumière du ciel préfiltrée (PMREM)');
         skyEnv = pmrem.fromEquirectangular(proc.texture, skyEnv as never);
         scene.environment = skyEnv.texture;
       }

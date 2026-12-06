@@ -1,5 +1,6 @@
 import { PointLight, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import type { PostCompare } from '../config/post';
+import { perfCounts } from '../perfCount';
 
 /**
  * PANNEAU DE DIAGNOSTIC (adresse `?perf`, en ligne aussi) : images par seconde en direct et
@@ -99,11 +100,14 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
       .pv-perf button, .pv-perf select { font: inherit; color: inherit; background: #2b2d31; border: 1px solid #45474d; border-radius: 6px; padding: 4px 8px; }
       .pv-perf .pv-perf__row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
       .pv-perf.is-min .pv-perf__body, .pv-perf.is-min .pv-perf__info { display: none; }
+      .pv-perf canvas { display: block; width: 100%; height: 44px; margin-top: 4px; border-radius: 4px; background: rgba(255,255,255,.05); }
+      .pv-perf .pv-perf__log { font-size: 11px; font-variant-numeric: tabular-nums; white-space: pre-wrap; opacity: .9; }
     </style>
     <div class="pv-perf__row" style="justify-content: space-between; margin: 0">
       <span><b class="pv-perf__fps">–</b> i/s <span class="pv-perf__ms"></span></span>
       <button type="button" class="pv-perf__min">Réduire</button>
     </div>
+    <canvas class="pv-perf__graph" width="300" height="44"></canvas>
     <div class="pv-perf__info"></div>
     <div class="pv-perf__body"></div>`;
   container.appendChild(el);
@@ -116,6 +120,8 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
   const body = el.querySelector('.pv-perf__body') as HTMLElement;
   const minBtn = el.querySelector('.pv-perf__min') as HTMLButtonElement;
   if (startMin) minBtn.textContent = 'Ouvrir';
+  const graph = el.querySelector('.pv-perf__graph') as HTMLCanvasElement;
+  const g2 = graph.getContext('2d')!;
   minBtn.onclick = () => {
     el.classList.toggle('is-min');
     minBtn.textContent = el.classList.contains('is-min') ? 'Ouvrir' : 'Réduire';
@@ -149,6 +155,22 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
   row.append(sel);
   res.append(row, lowLabel);
   body.appendChild(res);
+
+  // Saccades : images lentes et calculs ponctuels tombés dessus (ou juste avant).
+  const jank = document.createElement('div');
+  jank.innerHTML = `<h4>Saccades</h4><div class="pv-perf__log pv-perf__rate"></div><div class="pv-perf__log pv-perf__jank" style="margin-top:4px">Aucune image lente pour l’instant.</div>`;
+  const rateEl = jank.querySelector('.pv-perf__rate') as HTMLElement;
+  const jankEl = jank.querySelector('.pv-perf__jank') as HTMLElement;
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.textContent = 'Effacer';
+  clearBtn.style.marginTop = '4px';
+  clearBtn.onclick = () => {
+    jankLog.length = 0;
+    jankEl.textContent = 'Aucune image lente pour l’instant.';
+  };
+  jank.append(clearBtn);
+  body.appendChild(jank);
 
   let group = '';
   for (const t of toggles) {
@@ -211,6 +233,52 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
   let sum = 0;
   let shown = last;
   const size = { w: 0, h: 0 };
+  /** Temps des dernières images (ms) et temps de calcul JavaScript de chacune. */
+  const HIST = 150;
+  const hist = new Float32Array(HIST);
+  const work = new Float32Array(HIST);
+  let head = 0;
+  let frameStart = 0;
+  let workSum = 0;
+  /** Compteurs : image précédente, il y a deux images, début de la seconde affichée. */
+  let prevSnap = new Map<string, number>();
+  let prev2Snap = new Map<string, number>();
+  let rateSnap = new Map<string, number>();
+  let rateAt = last;
+  const jankLog: string[] = [];
+  const snap = () => {
+    const m = new Map(perfCounts());
+    m.set('Shader compilé', h.renderer.info.programs?.length ?? 0);
+    return m;
+  };
+  const diff = (a: Map<string, number>, b: Map<string, number>) => {
+    const out: string[] = [];
+    for (const [k, v] of a) {
+      const d = v - (b.get(k) ?? 0);
+      if (d > 0) out.push(d > 1 ? `${k} ×${d}` : k);
+    }
+    return out;
+  };
+  function draw() {
+    const W = graph.width;
+    const H = graph.height;
+    const scale = H / 66; // échelle : 0 à 66 ms
+    g2.clearRect(0, 0, W, H);
+    g2.fillStyle = 'rgba(255,255,255,.25)';
+    for (const ms of [16.7, 33.3]) g2.fillRect(0, H - ms * scale, W, 1);
+    const bw = W / HIST;
+    for (let i = 0; i < HIST; i++) {
+      const k = (head + i) % HIST;
+      const v = hist[k];
+      if (!v) continue;
+      g2.fillStyle = v > 50 ? '#ff8787' : v > 25 ? '#ffd43b' : '#8ce99a';
+      const hh = Math.min(v * scale, H);
+      g2.fillRect(i * bw, H - hh, Math.max(bw - 0.5, 1), hh);
+      g2.fillStyle = 'rgba(116,192,252,.9)';
+      const wh = Math.min(work[k] * scale, H);
+      g2.fillRect(i * bw, H - wh, Math.max(bw - 0.5, 1), Math.max(wh, 0));
+    }
+  }
   return {
     /** Ciel figé : le viewer saute le recalcul du ciel. */
     get skyFrozen() {
@@ -222,6 +290,23 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
       const now = performance.now();
       const dt = now - last;
       last = now;
+      frameStart = now;
+      // Image lente : plus de 50 ms, ou plus du double de la moyenne de la seconde passée.
+      const cur = snap();
+      const avg = frames ? sum / frames : 16.7;
+      if (dt > 50 || (frames > 10 && dt > 2.2 * avg && dt > 25)) {
+        const what = diff(cur, prev2Snap);
+        const t = new Date();
+        const hms = `${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+        jankLog.unshift(`${hms}  ${dt.toFixed(0)} ms (calcul JS ${work[head].toFixed(0)} ms) : ${what.length ? what.join(', ') : 'rien de repéré (carte graphique ou navigateur)'}`);
+        jankLog.length = Math.min(jankLog.length, 8);
+        jankEl.textContent = jankLog.join('\n');
+      }
+      prev2Snap = prevSnap;
+      prevSnap = cur;
+      hist[head] = dt;
+      head = (head + 1) % HIST;
+      work[head] = 0;
       frames++;
       sum += dt;
       worst = Math.max(worst, dt);
@@ -229,7 +314,18 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
         const fps = (frames * 1000) / (now - shown);
         fpsEl.textContent = fps.toFixed(0);
         fpsEl.style.color = fps >= 50 ? '#8ce99a' : fps >= 30 ? '#ffd43b' : '#ff8787';
-        msEl.textContent = `· ${(sum / frames).toFixed(1)} ms · pire ${worst.toFixed(0)} ms`;
+        msEl.textContent = `· ${(sum / frames).toFixed(1)} ms · pire ${worst.toFixed(0)} ms · JS ${(workSum / frames).toFixed(1)} ms`;
+        draw();
+        // Calculs ponctuels par seconde.
+        const per = (now - rateAt) / 1000;
+        const rates: string[] = [];
+        for (const [k, v] of cur) {
+          const d = v - (rateSnap.get(k) ?? 0);
+          if (d > 0) rates.push(`${k} : ${(d / per).toFixed(1)}/s`);
+        }
+        rateEl.textContent = rates.length ? rates.join('\n') : 'Aucun calcul ponctuel en ce moment.';
+        rateSnap = cur;
+        rateAt = now;
         const c = h.renderer.domElement;
         if (c.width !== size.w || c.height !== size.h || !info.textContent) {
           size.w = c.width;
@@ -238,9 +334,16 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
         }
         frames = 0;
         sum = 0;
+        workSum = 0;
         worst = 0;
         shown = now;
       }
+    },
+    /** Fin de l'image (après le rendu) : temps de calcul JavaScript de l'image. */
+    done() {
+      const w = performance.now() - frameStart;
+      work[head] = w;
+      workSum += w;
     },
     dispose() {
       el.remove();

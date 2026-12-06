@@ -939,6 +939,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     timer.update(t);
     // Délai plafonné : évite un saut de l'intro après un onglet mis en pause.
     frame(Math.min(timer.getDelta(), 0.1));
+    perf?.done();
   });
 
   /** Transition (0–1 du trajet) : la découpe apparaît au début et disparaît à la fin. */

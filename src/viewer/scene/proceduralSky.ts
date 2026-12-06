@@ -21,6 +21,7 @@ import {
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { DEFAULT_SKY_SHADER, type SkyShaderDef } from '../config/scene-model';
+import { perfCount } from '../perfCount';
 
 /**
  * CIEL PROCÉDURAL : le shader de ciel de three (examples/objects/Sky.js, exemple
@@ -477,6 +478,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
       return reading ?? Promise.resolve();
     }
     busy.add(buf);
+    perfCount('Lumière du ciel relue');
     const seq = ++readSeq;
     const p = renderer
       .readRenderTargetPixelsAsync(lightRT, 0, 0, LW, LH, buf)
@@ -646,6 +648,7 @@ export function createProceduralSky(scene: Scene, renderer: WebGLRenderer, mobil
       if (lightRT && probeOk && lightWanted) void readLight();
       baked = version;
       bakedTime = lastBake = now;
+      perfCount('Ciel recalculé');
       return true;
     },
     texture: bakeRT.texture,
