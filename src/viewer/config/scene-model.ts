@@ -572,6 +572,11 @@ export interface ProbeMomentDef {
   name?: string;
   /** Heure de la capture (le soleil y est à la hauteur voulue). */
   hour: number;
+  /**
+   * Début du fondu vers le moment suivant (heure) : jusque-là, ce moment seul ; ensuite, passage
+   * en douceur au suivant, atteint à son heure. Absent : dès l'heure de ce moment.
+   */
+  fade?: number;
   /** Capture enregistrée (fichier chargé par le site) ; absente : pas encore capturé. */
   capture?: ProbeCaptureDef;
 }

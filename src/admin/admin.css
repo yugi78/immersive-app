@@ -3308,6 +3308,37 @@ select.bo-input {
 .bo-moments__stop.is-lost {
   background: #ff922b;
 }
+/* Débuts des fondus : une poignée par intervalle, sous la frise ; zone du fondu en trait. */
+.bo-moments__fades {
+  position: relative;
+  height: 16px;
+  margin-top: 4px;
+}
+.bo-moments__zone {
+  position: absolute;
+  top: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bo-accent, #22b8cf);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.bo-moments__fade {
+  position: absolute;
+  top: 2px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  padding: 0;
+  border: 1.5px solid var(--bo-accent, #22b8cf);
+  background: #fff;
+  transform: rotate(45deg);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bo-moments__fade.is-set {
+  background: var(--bo-accent, #22b8cf);
+}
 .bo-moments__list {
   list-style: none;
   margin: 8px 0 0;

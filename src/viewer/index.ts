@@ -9,6 +9,7 @@ import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
 import { risingWeight, sunSlope } from './scene/skyLightRamp';
 import { createProbes } from './scene/probes';
+import { equivalentHours } from './scene/probeMoments';
 let probePreview: (() => void) | null = null;
 import { createClayGrade } from './scene/clayGrade';
 import { createScanGrade } from './scene/scanGrade';
@@ -479,7 +480,14 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       // Lumière en dégradé : hauteur du soleil et sens de sa course (lever ou coucher).
       const rising = risingWeight(sunSlope(timeOfDay.cycle, timeOfDay.hour));
       lighting.setSun(s.elevation, rising);
-      probes.setSun(s.elevation, rising);
+      // Sondes : moments mélangés à l'heure. Soleil sur un autre cycle que celui des captures :
+      // heure du cycle de référence où il est à la même hauteur (en montant, en descendant).
+      const t = timeOf();
+      const ref = t.cycleOn ? fullCycle(t.cycle) : null;
+      if (ref && timeOfDay.cycle && !sameCycle(ref, timeOfDay.cycle)) {
+        const e = equivalentHours(ref, s.elevation);
+        probes.setSun(e.up, e.down, rising);
+      } else probes.setSun(timeOfDay.hour, timeOfDay.hour, 1);
       lighting.update(performance.now());
     } else shadows.setSunTint(null);
     const e = lighting.settings;
@@ -1384,7 +1392,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
             // Objets ignorés à la capture (la ville, vue seulement par les ouvertures) : plus rapide.
             const ignore = probes.def.ignore ?? [];
             const hide = assets.filter((a) => ignore.includes(objOf(a).id)).map((a) => a.root);
-            const r = await probes.capture({ moment: { id, elevation, rising }, hour: timeOfDay.hour, onProgress, hide });
+            const r = await probes.capture({ moment: { id }, hour: timeOfDay.hour, onProgress, hide });
             return r && { ...r, elevation, rising };
           } finally {
             editHoldUntil = performance.now() + 5000;

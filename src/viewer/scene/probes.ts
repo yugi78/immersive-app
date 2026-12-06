@@ -249,10 +249,11 @@ export function createProbes(o: {
    * Moments capturés (ou chargés), par identifiant : grille à plat et soleil de la capture.
    * Seuls ceux de la grille en place (même forme) sont mélangés.
    */
-  type Moment = { L: Layout; data: Float32Array; valid: Uint8Array; walls: number; elevation: number; rising: boolean };
+  type Moment = { L: Layout; data: Float32Array; valid: Uint8Array; walls: number };
   const moments = new Map<string, Moment>();
   /** Soleil actuel (chaque image) et poids appliqués. */
-  const sun = { elevation: 45, rising: 0.5 };
+  /** Heures de la lumière (cycle de référence) : soleil montant, descendant, et part du lever. */
+  const sun = { up: 12, down: 12, rising: 1 };
   let weights = new Map<string, number>();
   let blendBuf: Float32Array | null = null;
   const usable = () => [...moments].filter(([, m]) => !!lastLayout && m.L.key === lastLayout.key);
@@ -265,11 +266,12 @@ export function createProbes(o: {
     if (!L || capturing) return;
     const list = usable();
     if (!list.length) return;
-    const w = momentWeights(
-      list.map(([, m]) => m),
-      sun.elevation,
-      sun.rising,
-    );
+    // Heure et début du fondu de chaque moment : ceux de la structure (repère glissé : à chaud).
+    const stops = list.map(([id]) => {
+      const d = def.moments?.find((x) => x.id === id);
+      return { hour: d?.hour ?? 0, fade: d?.fade };
+    });
+    const w = momentWeights(stops, sun.up, sun.down, sun.rising);
     const same = weights.size === list.length && list.every(([id], i) => Math.abs((weights.get(id) ?? -1) - w[i]) < 0.002);
     if (same && !force) return;
     weights = new Map(list.map(([id], i) => [id, w[i]]));
@@ -705,7 +707,7 @@ export function createProbes(o: {
    * Charge une capture enregistrée (fichier « PRB1 ») : grille, forme et lumière telles qu'à
    * la capture, sans rien recalculer. `key` : forme au moment de la capture (voir `stale`).
    */
-  async function load(url: string, id: string, ref: { key: string; elevation: number; rising: boolean }) {
+  async function load(url: string, id: string, ref: { key: string }) {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`Capture des sondes introuvable (${r.status})`);
     const f = decodeProbes(await r.arrayBuffer());
@@ -730,7 +732,7 @@ export function createProbes(o: {
       lastLayout = L;
     }
     if (lastLayout.key === L.key) L.mask = lastLayout.mask;
-    moments.set(id, { L: lastLayout.key === L.key ? lastLayout : L, data: f.data, valid: f.valid, walls: f.walls, elevation: ref.elevation, rising: ref.rising });
+    moments.set(id, { L: lastLayout.key === L.key ? lastLayout : L, data: f.data, valid: f.valid, walls: f.walls });
     if (lastLayout.key === L.key) lastValid = f.valid;
     syncGrid();
     blend(true);
@@ -759,7 +761,7 @@ export function createProbes(o: {
    * Capture la forme à l'heure actuelle : validité, puis lumière directe et rebonds.
    * `hide` : objets inutiles à l'intérieur (ville), masqués pendant la capture.
    */
-  async function capture(opts: { moment: { id: string; elevation: number; rising: boolean }; cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void }) {
+  async function capture(opts: { moment: { id: string }; cubemapSize?: number; chunk?: number; hide?: Object3D[]; hour?: number; onProgress?: (p: number) => void }) {
     const { moment, cubemapSize = 16, chunk = 48, hide = [], hour = 0, onProgress } = opts;
     const L = layout();
     if (!L || !L.count) throw new Error('Aucune sonde : ajoutez une forme (boîte, sphère ou cylindre).');
@@ -809,7 +811,7 @@ export function createProbes(o: {
       lastLayout = L;
       lastData = data;
       lastValid = valid;
-      moments.set(moment.id, { L, data: data!, valid, walls, elevation: moment.elevation, rising: moment.rising });
+      moments.set(moment.id, { L, data: data!, valid, walls });
       captured = { key: L.key, hour, ms: Math.round(performance.now() - t0), count: L.count, walls };
     } finally {
       leave();
@@ -900,12 +902,17 @@ export function createProbes(o: {
         }
       syncShapes();
       syncGrid();
-      if (gone) blend(true);
+      // Heures et fondus des moments : le mélange suit.
+      blend(gone);
       refreshDots();
     },
-    /** Soleil actuel (chaque image) : hauteur (°) et part du lever ; mélange des moments. */
-    setSun(elevation: number, rising: number) {
-      sun.elevation = elevation;
+    /**
+     * Heure de la lumière (chaque image) : `up` / `down`, heures du cycle de référence où le
+     * soleil est à sa hauteur actuelle en montant / descendant ; `rising`, part du lever.
+     */
+    setSun(up: number, down: number, rising: number) {
+      sun.up = up;
+      sun.down = down;
       sun.rising = rising;
       blend();
     },

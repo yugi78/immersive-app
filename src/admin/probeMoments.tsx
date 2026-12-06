@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Color } from 'three';
 import { MAX_PROBE_MOMENTS, type ProbeMomentDef, type ProbesDef, type SkyLightRampDef, type SunCycleDef } from '../viewer/config/scene-model';
+import { fadeStart } from '../viewer/scene/probeMoments';
 import { cycleSun } from '../viewer/scene/sunCycle';
 import { fullRamp, rampColorAt, rampMarkers, sunSlope } from '../viewer/scene/skyLightRamp';
 import { formatHour } from '../viewer/scene/timeOfDay';
@@ -12,11 +13,12 @@ import { Button } from './tourFields';
 /**
  * MOMENTS DE LA JOURNÉE (sondes de lumière, back-office, usage local) : une frise de 24 h où
  * poser les moments à capturer (nuit, coucher, jour…). Chaque moment est capturé à son heure ;
- * à l'affichage, la lumière des sondes passe de l'un à l'autre selon la hauteur du soleil,
- * comme le dégradé de la lumière du ciel (voir viewer/scene/probeMoments.ts).
+ * à l'affichage, la lumière des sondes passe de l'un au suivant (voir
+ * viewer/scene/probeMoments.ts).
  *
  * Frise : double-clic pour ajouter un moment à cette heure ; repère glissé pour changer son
- * heure (la capture est alors à refaire).
+ * heure (la capture est alors à refaire). Sous la frise, une poignée par intervalle : début du
+ * fondu vers le moment suivant (double-clic : dès le moment).
  */
 
 const c = new Color();
@@ -52,6 +54,18 @@ function proposed(ramp: SkyLightRampDef, cycle: SunCycleDef | null): ProbeMoment
 
 type Status = 'empty' | 'stale' | 'moved' | 'ok' | 'lost';
 
+const wrap = (h: number) => ((h % 24) + 24) % 24;
+/** Intervalles entre moments voisins (le dernier rejoint le premier) : début du fondu borné. */
+function intervals(moments: readonly ProbeMomentDef[]) {
+  const order = [...moments].sort((a, b) => a.hour - b.hour).filter((m, k, l) => k === 0 || m.hour !== l[k - 1].hour);
+  if (order.length < 2) return [];
+  return order.map((a, k) => {
+    const b = order[(k + 1) % order.length];
+    const hb = b.hour > a.hour ? b.hour : b.hour + 24;
+    return { a, b, ha: a.hour, hb, start: fadeStart(a.hour, hb, a.fade) };
+  });
+}
+
 export function ProbeMomentsField({
   probes,
   ramp,
@@ -83,6 +97,7 @@ export function ProbeMomentsField({
   const [, bump] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<string | null>(null);
+  const dragFade = useRef<string | null>(null);
 
   // Poids du mélange affichés : rafraîchis pendant que l'heure avance.
   useEffect(() => {
@@ -114,6 +129,17 @@ export function ProbeMomentsField({
       if (Math.abs(el - m.capture.elevation) > 0.5 || (Math.abs(slope) > 1 && slope > 0 !== m.capture.rising)) return 'moved';
     }
     return api?.moment(m.id) ? 'ok' : 'lost';
+  };
+
+  /** Début du fondu de `a` vers le suivant à l'heure h (bornée à l'intervalle ; au moment : retiré). */
+  const setFade = (id: string, h: number) => {
+    const iv = intervals(current()).find((x) => x.a.id === id);
+    if (!iv) return;
+    let x = h;
+    while (x < iv.ha - 1e-6) x += 24;
+    x = Math.min(x, iv.hb);
+    const fade = x <= iv.ha + 1e-6 ? undefined : snap(wrap(x));
+    if (fade !== iv.a.fade) patch(id, { fade });
   };
 
   const hourAt = (clientX: number) => {
@@ -160,6 +186,8 @@ export function ProbeMomentsField({
   };
 
   const selected = moments.find((m) => m.id === sel) ?? null;
+  const fades = intervals(moments);
+  const selFade = selected ? fades.find((f) => f.a.id === selected.id) : undefined;
   const todo = moments.filter((m) => status(m) !== 'ok').map((m) => m.id);
   const labelOf = (s: Status) =>
     s === 'ok' ? 'capturé' : s === 'stale' ? 'à refaire (forme changée)' : s === 'moved' ? 'à refaire (heure changée)' : s === 'lost' ? 'fichier non chargé' : 'pas capturé';
@@ -168,9 +196,9 @@ export function ProbeMomentsField({
     <div className="bo-field bo-ramp">
       <span className="bo-field__label">Moments de la journée</span>
       <span className="bo-field__hint">
-        Chaque moment est capturé à son heure ; la lumière des sondes passe de l’un à l’autre selon la hauteur du soleil, comme le dégradé de la
-        lumière du ciel. Un moment capturé soleil montant sert au matin, descendant au soir ; sans équivalent, il sert aux deux. Double-clic sur la
-        frise : ajouter un moment ; glisser un repère : changer son heure.
+        Chaque moment est capturé à son heure ; la lumière des sondes reste celle d’un moment jusqu’à sa poignée (sous la frise), puis passe en
+        douceur au moment suivant. Double-clic sur la frise : ajouter un moment ; glisser un repère : changer son heure ; glisser une poignée :
+        début du fondu (double-clic : dès le moment).
       </span>
       <div
         ref={bar}
@@ -200,7 +228,8 @@ export function ProbeMomentsField({
               onPointerMove={(e) => {
                 if (drag.current !== m.id) return;
                 const h = hourAt(e.clientX);
-                if (h !== m.hour) patch(m.id, { hour: h });
+                // Le début du fondu suit le moment (même attente avant le fondu).
+                if (h !== m.hour) patch(m.id, { hour: h, fade: m.fade === undefined ? undefined : snap(wrap(m.fade + h - m.hour)) });
               }}
               onPointerUp={() => {
                 drag.current = null;
@@ -209,6 +238,42 @@ export function ProbeMomentsField({
           );
         })}
       </div>
+      {fades.length > 0 && (
+        <div className="bo-moments__fades" aria-label="Débuts des fondus">
+          {fades.flatMap((f) => {
+            // Zone du fondu (de la poignée au moment suivant), coupée à minuit.
+            const parts: [number, number][] = f.hb - f.start < 1e-6 ? [] : f.start < 24 && f.hb > 24 ? [[f.start, 24], [0, f.hb - 24]] : [[wrap(f.start), wrap(f.start) + f.hb - f.start]];
+            return parts.map(([x0, x1], k) => (
+              <span key={`${f.a.id}-z${k}`} className="bo-moments__zone" style={{ left: `${(x0 / 24) * 100}%`, width: `${((x1 - x0) / 24) * 100}%` }} />
+            ));
+          })}
+          {fades.map((f) => {
+            const label = `Fondu de « ${f.a.name || f.a.id} » vers « ${f.b.name || f.b.id} » : à partir de ${formatHour(wrap(f.start))}`;
+            return (
+              <button
+                key={f.a.id}
+                type="button"
+                className={`bo-moments__fade${f.a.fade !== undefined ? ' is-set' : ''}`}
+                style={{ left: `${(wrap(f.start) / 24) * 100}%` }}
+                title={`${label} (double-clic : dès « ${f.a.name || f.a.id} »)`}
+                aria-label={label}
+                onPointerDown={(e) => {
+                  if (busy) return;
+                  dragFade.current = f.a.id;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (dragFade.current === f.a.id) setFade(f.a.id, hourAt(e.clientX));
+                }}
+                onPointerUp={() => {
+                  dragFade.current = null;
+                }}
+                onDoubleClick={() => patch(f.a.id, { fade: undefined })}
+              />
+            );
+          })}
+        </div>
+      )}
       <div className="bo-ramp__ends bo-field__hint">
         <span>0 h</span>
         <span>12 h</span>
@@ -268,6 +333,26 @@ export function ProbeMomentsField({
               </span>
             )}
           </label>
+          {selFade && (
+            <label className="bo-field">
+              <span className="bo-field__label">Fondu vers « {selFade.b.name || selFade.b.id} » à partir de</span>
+              <input
+                className="bo-input"
+                type="time"
+                step={300}
+                value={formatTime(wrap(selFade.start))}
+                onChange={(e) => {
+                  const [hh, mm] = e.currentTarget.value.split(':').map(Number);
+                  if (Number.isFinite(hh) && Number.isFinite(mm)) setFade(selected.id, hh + mm / 60);
+                }}
+              />
+              <span className="bo-field__hint">
+                {selFade.a.fade === undefined
+                  ? `Fondu sur tout l’intervalle (${formatHour(selFade.ha)} – ${formatHour(wrap(selFade.hb))}).`
+                  : `« ${selected.name || selected.id} » seul jusque-là, puis fondu jusqu’à ${formatHour(wrap(selFade.hb))}.`}
+              </span>
+            </label>
+          )}
           <div className="bo-row">
             <Button icon={<Icon.camera size={15} />} disabled={!canCapture || !!busy} onClick={() => capture([selected.id])}>
               Capturer « {selected.name || selected.id} »
