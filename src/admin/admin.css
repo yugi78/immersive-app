@@ -3339,6 +3339,22 @@ select.bo-input {
   cursor: ew-resize;
   touch-action: none;
 }
+.bo-moments__end {
+  position: absolute;
+  top: 3px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  padding: 0;
+  border: 1.5px solid var(--bo-accent, #22b8cf);
+  border-radius: 50%;
+  background: #fff;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bo-moments__end.is-set {
+  background: var(--bo-accent, #22b8cf);
+}
 .bo-moments__fade.is-set {
   background: var(--bo-accent, #22b8cf);
 }

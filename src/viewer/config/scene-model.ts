@@ -577,6 +577,11 @@ export interface ProbeMomentDef {
    * celle du suivant (fondu de l'un à l'autre de part et d'autre). Absent : au milieu.
    */
   fade?: number;
+  /**
+   * Durée du fondu vers le suivant : part de l'intervalle (0,05 à 1) gardée autour du point de
+   * passage, en même proportion avant et après. Absent : tout l'intervalle.
+   */
+  fadeSpan?: number;
   /** Capture enregistrée (fichier chargé par le site) ; absente : pas encore capturé. */
   capture?: ProbeCaptureDef;
 }

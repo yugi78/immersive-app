@@ -439,7 +439,7 @@ function probes(v: unknown) {
       const list = v.moments.map((m: unknown, i: number) => {
         const n = `lighting.probes.moments[${i}]`;
         if (!isObj(m)) throw new Error(`${n} : objet attendu`);
-        for (const key of Object.keys(m)) if (!['id', 'name', 'hour', 'fade', 'capture'].includes(key)) throw new Error(`${n}.${key} : réglage inconnu`);
+        for (const key of Object.keys(m)) if (!['id', 'name', 'hour', 'fade', 'fadeSpan', 'capture'].includes(key)) throw new Error(`${n}.${key} : réglage inconnu`);
         if (typeof m.id !== 'string' || !ID.test(m.id) || ids.has(m.id)) throw new Error(`${n}.id : identifiant unique attendu`);
         ids.add(m.id);
         if (m.name !== undefined && typeof m.name !== 'string') throw new Error(`${n}.name : texte attendu`);
@@ -455,7 +455,7 @@ function probes(v: unknown) {
           if (typeof c.rising !== 'boolean') throw new Error(`${cn}.rising : vrai ou faux attendu`);
           capture = { file: c.file, v: Math.round(c.v), key: c.key, elevation: range(c.elevation, `${cn}.elevation`, -90, 90) ?? 0, rising: c.rising };
         }
-        return clean({ id: m.id, name: typeof m.name === 'string' ? m.name.trim().slice(0, 40).trim() || undefined : undefined, hour: range(m.hour, `${n}.hour`, 0, 24) ?? 0, fade: range(m.fade, `${n}.fade`, 0, 24), capture });
+        return clean({ id: m.id, name: typeof m.name === 'string' ? m.name.trim().slice(0, 40).trim() || undefined : undefined, hour: range(m.hour, `${n}.hour`, 0, 24) ?? 0, fade: range(m.fade, `${n}.fade`, 0, 24), fadeSpan: range(m.fadeSpan, `${n}.fadeSpan`, 0.05, 1), capture });
       });
       return list.length ? list : undefined;
     })(),

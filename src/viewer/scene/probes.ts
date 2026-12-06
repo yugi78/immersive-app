@@ -269,7 +269,7 @@ export function createProbes(o: {
     // Heure et début du fondu de chaque moment : ceux de la structure (repère glissé : à chaud).
     const stops = list.map(([id]) => {
       const d = def.moments?.find((x) => x.id === id);
-      return { hour: d?.hour ?? 0, fade: d?.fade };
+      return { hour: d?.hour ?? 0, fade: d?.fade, fadeSpan: d?.fadeSpan };
     });
     const w = momentWeights(stops, sun.up, sun.down, sun.rising);
     const same = weights.size === list.length && list.every(([id], i) => Math.abs((weights.get(id) ?? -1) - w[i]) < 0.002);
