@@ -650,6 +650,22 @@ export const DEFAULT_ENVIRONMENT: Required<EnvironmentDef> = {
   background: false,
 };
 
+/**
+ * ZONE DE MARCHE dessinée à la main dans le back-office (pointage sur le sol : maillages ou
+ * splats) : contour fermé et trous (obstacles), en coordonnées de la scène. Plusieurs zones
+ * se raccordent par leurs sommets communs (aimantés au dessin).
+ */
+export interface NavZone {
+  id: string;
+  name?: string;
+  outline: [number, number, number][];
+  holes?: [number, number, number][][];
+}
+/** Déplacement au sol : zones de marche (le chemin est calculé dans leur maillage). */
+export interface NavigationDef {
+  zones: NavZone[];
+}
+
 export interface SceneModel {
   objects: SceneObject[];
   materials: Record<string, MaterialDef>;
@@ -658,6 +674,8 @@ export interface SceneModel {
   lighting?: LightingDef;
   /** Mode de rendu (voir RenderMode). */
   renderMode?: RenderMode;
+  /** Zones de marche (déplacement au sol). */
+  navigation?: NavigationDef;
 }
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
@@ -732,7 +750,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation };
   }
   return fromLegacy(raw);
 }

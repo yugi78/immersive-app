@@ -10,6 +10,7 @@ import { Slider } from './fields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { SplatImport } from './SplatImport';
+import { NavZones } from './NavZones';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -544,6 +545,10 @@ export function StructurePanel() {
           </div>
         </Inspect>
       )}
+
+      <Section title="Zones de marche" icon={<Icon.route size={16} />}>
+        <NavZones navigation={state.navigation} onChange={(navigation) => setState((s) => ({ ...s, navigation }))} />
+      </Section>
 
       <Section title="Lumières" icon={<Icon.sun size={16} />}>
         <LightingSection lighting={state.lighting} objects={objects.map((o) => ({ id: o.id, name: o.name }))} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />

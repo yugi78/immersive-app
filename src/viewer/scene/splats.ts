@@ -1,4 +1,4 @@
-import { Group, MathUtils, type Scene, type WebGLRenderer } from 'three';
+import { Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import type { SplatObject } from '../config/scene-model';
 
@@ -12,7 +12,17 @@ import type { SplatObject } from '../config/scene-model';
  * - Mobile : pas de splats plus petits que 2 px (invisibles, mais coûteux), détail réduit
  *   sur les bords de l'écran et derrière la caméra (réglages de l'ancienne carte).
  * La lumière des splats est celle de la capture : ombre, sondes et heure ne s'y appliquent pas.
+ *
+ * POINTAGE : le rayon de Spark (test d'ellipsoïdes sur le processeur) traverse souvent le
+ * nuage et coûte ≈ 100 ms par clic. On relit plutôt la profondeur telle qu'elle est affichée :
+ * un rendu des seuls splats, au clic, où chaque splat écrit sa distance au lieu de sa couleur ;
+ * le mélange par transparence donne la profondeur moyenne pondérée par ce qui est vu
+ * (≈ 7 ms, aucun rayon ne passe à travers ce qui est visible).
  */
+/** Couche réservée au rendu de pointage (seul le rendu Spark y est inscrit). */
+const PICK_LAYER = 30;
+/** Couverture minimale au pixel visé (en dessous : le pointage traverse, rien de visible). */
+const MIN_COVERAGE = 0.2;
 export type SplatsOptions = {
   renderer: WebGLRenderer;
   scene: Scene;
@@ -26,7 +36,7 @@ export type SplatsOptions = {
 export function createSplats(o: SplatsOptions) {
   const roots = new Map<string, Group>();
   const meshes = new Map<string, SplatMesh>();
-  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), stats: () => null, setDetail() {}, setEnabled() {}, dispose() {} };
+  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, stats: () => null, setDetail() {}, setEnabled() {}, dispose() {} };
 
   const spark = new SparkRenderer({
     renderer: o.renderer,
@@ -40,6 +50,8 @@ export function createSplats(o: SplatsOptions) {
   });
   spark.name = 'spark';
   o.scene.add(spark);
+  installPickDepth(spark);
+  spark.layers.enable(PICK_LAYER);
 
   const progress = new Map<string, number>();
   const report = () => o.onProgress?.([...progress.values()].reduce((a, b) => a + b, 0) / Math.max(progress.size, 1));
@@ -58,8 +70,8 @@ export function createSplats(o: SplatsOptions) {
     const mesh = new SplatMesh({
       url: o.url(obj.file),
       paged,
-      // Pointage (œuvres, sol) : les splats presque transparents sont ignorés.
-      raycastable: true,
+      // Pointage par profondeur (pickDistance) : le rayon de Spark, lent et traversant, est coupé.
+      raycastable: false,
       onProgress: (e: ProgressEvent) => {
         if (e.lengthComputable && e.total) progress.set(obj.id, e.loaded / e.total);
         report();
@@ -91,6 +103,11 @@ export function createSplats(o: SplatsOptions) {
     meshes,
     /** Fichiers d'index chargés (un .rad continue ensuite à charger ses morceaux selon la vue). */
     ready: Promise.all(ready).then(() => {}),
+    /**
+     * Distance le long du rayon caméra → point écran (coordonnées normalisées -1…1) jusqu'à la
+     * surface de splats visible, ou null (rien de visible à cet endroit, nuages masqués).
+     */
+    pickDistance: (camera: Camera, ndc: Vector2) => (spark.visible ? pickDepth(o.renderer, spark, camera, ndc) : null),
     /** Splats affichés à la dernière image. */
     stats: () => ({ active: spark.activeSplats }),
     /** Détail (1 : réglage de l'appareil ; 0,5 : moitié moins de splats par image). */
@@ -107,7 +124,83 @@ export function createSplats(o: SplatsOptions) {
       for (const r of roots.values()) r.removeFromParent();
       spark.removeFromParent();
       spark.dispose?.();
+      pickTarget?.dispose();
+      pickTarget = null;
     },
   };
 }
 export type Splats = ReturnType<typeof createSplats>;
+
+type SparkMaterial = { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }>; needsUpdate: boolean };
+
+/**
+ * Mode « profondeur » des shaders de Spark, ajouté avant leur première compilation : la
+ * distance du centre du splat à la caméra remplace sa couleur quand `pickDepth` est vrai.
+ * Le canal vert vaut 1 : après mélange, rouge / vert = profondeur moyenne pondérée.
+ */
+function installPickDepth(spark: SparkRenderer) {
+  const mat = spark.material as unknown as SparkMaterial;
+  const swap = (src: string, a: string | RegExp, b: string) => {
+    const next = src.replace(a, b);
+    if (next === src) throw new Error('shader Spark inattendu');
+    return next;
+  };
+  try {
+    const vs = swap(swap(mat.vertexShader, 'out vec3 vNdc;', 'out vec3 vNdc;\nout float vPickDepth;'), /(vec3 viewCenter = [^\n]*\n)/, '$1    vPickDepth = -viewCenter.z;\n');
+    let fs = swap(mat.fragmentShader, 'in vec3 vNdc;', 'in vec3 vNdc;\nin float vPickDepth;');
+    fs = swap(fs, 'uniform bool encodeLinear;', 'uniform bool encodeLinear;\nuniform bool pickDepth;');
+    fs = swap(fs, '    if (encodeLinear) {', '    if (pickDepth) {\n        rgba.rgb = vec3(vPickDepth, 1.0, 0.0);\n    } else if (encodeLinear) {');
+    mat.vertexShader = vs;
+    mat.fragmentShader = fs;
+    mat.uniforms.pickDepth = { value: false };
+    mat.needsUpdate = true;
+  } catch (err) {
+    // Version de Spark différente : pointage sur les splats indisponible, rendu inchangé.
+    console.warn('[splats] pointage par profondeur indisponible', err);
+  }
+}
+
+let pickTarget: WebGLRenderTarget | null = null;
+const pickPixel = new Float32Array(4);
+const savedClear = new Color();
+const pickRay = new Vector3();
+const pickAhead = new Vector3();
+
+function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): number | null {
+  const mat = spark.material as unknown as SparkMaterial;
+  if (!mat.uniforms.pickDepth) return null;
+  const size = renderer.getDrawingBufferSize(new Vector2());
+  if (!pickTarget || pickTarget.width !== size.x || pickTarget.height !== size.y) {
+    pickTarget?.dispose();
+    // Mélange en flottants 32 bits si possible (précision), sinon 16 bits (≈ 0,05 % de la distance).
+    const full = renderer.extensions.has('EXT_float_blend') && renderer.extensions.has('EXT_color_buffer_float');
+    pickTarget = new WebGLRenderTarget(size.x, size.y, { type: full ? FloatType : HalfFloatType, depthBuffer: false });
+  }
+  const prevTarget = renderer.getRenderTarget();
+  const prevAlpha = renderer.getClearAlpha();
+  renderer.getClearColor(savedClear);
+  const layers = camera.layers.mask;
+  camera.layers.set(PICK_LAYER);
+  mat.uniforms.pickDepth.value = true;
+  try {
+    renderer.setRenderTarget(pickTarget);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(spark.parent!, camera);
+  } finally {
+    mat.uniforms.pickDepth.value = false;
+    camera.layers.mask = layers;
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(savedClear, prevAlpha);
+  }
+  const x = Math.min(size.x - 1, Math.max(0, Math.floor((ndc.x * 0.5 + 0.5) * size.x)));
+  const y = Math.min(size.y - 1, Math.max(0, Math.floor((ndc.y * 0.5 + 0.5) * size.y)));
+  renderer.readRenderTargetPixels(pickTarget, x, y, 1, 1, pickPixel);
+  const [depth, weight, , coverage] = pickPixel;
+  if (!(coverage >= MIN_COVERAGE) || !(weight > 1e-4)) return null;
+  // Profondeur (axe de la caméra) → distance le long du rayon.
+  camera.getWorldDirection(pickAhead);
+  pickRay.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.getWorldPosition(new Vector3())).normalize();
+  const cos = pickRay.dot(pickAhead);
+  return cos > 1e-3 ? depth / weight / cos : null;
+}

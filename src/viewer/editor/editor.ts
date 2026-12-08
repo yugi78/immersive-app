@@ -23,6 +23,7 @@ import {
   Vector3,
   Object3D,
   PerspectiveCamera,
+  type Camera,
   type Scene,
   type WebGLRenderer,
 } from 'three';
@@ -33,6 +34,7 @@ import type { SceneReference } from '../scene/reference';
 import { Path } from '../tour/path';
 import type { Tour } from '../tour/tour';
 import { createFly } from './fly';
+import { createNavEditor } from './navEditor';
 
 /** Vue de l'aperçu : la caméra de l'expérience, ou une caméra de contrôle (orbite, vol libre). */
 export type ViewMode = 'experience' | 'orbit' | 'fly';
@@ -48,6 +50,11 @@ export interface EditorContext {
   reference: SceneReference;
   /** Objets visés par le pointage (scan des plafonds). */
   pickTargets: Object3D[];
+  /**
+   * Surface visible sous un point de l'écran (maillages visés et nuages de splats) ; à défaut,
+   * rayon sur `pickTargets`.
+   */
+  pickSurface?: (camera: Camera, ndc: Vector2, targets: Object3D[]) => Vector3 | null;
 }
 
 /** Ce qui est affiché dans la vue 3D, selon l'onglet Puck et l'œuvre ouverte. */
@@ -444,9 +451,13 @@ export function createEditorTools(ctx: EditorContext) {
   const onPick = (e: PointerEvent) => {
     if (!pickResolve || e.button !== 0) return;
     e.stopPropagation();
-    raycaster.setFromCamera(ndcOf(e), viewCam);
-    const hit = raycaster.intersectObjects(ctx.pickTargets, true)[0];
-    finishPick(hit ? (hit.point.toArray().map(r2) as Vec3) : null);
+    let p: Vector3 | null;
+    if (ctx.pickSurface) p = ctx.pickSurface(viewCam, ndcOf(e), ctx.pickTargets);
+    else {
+      raycaster.setFromCamera(ndcOf(e), viewCam);
+      p = raycaster.intersectObjects(ctx.pickTargets, true)[0]?.point ?? null;
+    }
+    finishPick(p ? (p.toArray().map(r2) as Vec3) : null);
   };
   const onPickKey = (e: KeyboardEvent) => e.key === 'Escape' && finishPick(null);
   function finishPick(v: Vec3 | null) {
@@ -457,6 +468,18 @@ export function createEditorTools(ctx: EditorContext) {
     res?.(v);
   }
   dom.addEventListener('pointerdown', onPick, { capture: true });
+
+  // ---- Zones de marche (dessin sur la surface visible) --------------------------------
+  const nav = createNavEditor({
+    scene,
+    dom,
+    camera: () => viewCam,
+    pickSurface: (cam, ndc) => {
+      if (ctx.pickSurface) return ctx.pickSurface(cam, ndc, ctx.pickTargets);
+      raycaster.setFromCamera(ndc, cam);
+      return raycaster.intersectObjects(ctx.pickTargets, true)[0]?.point ?? null;
+    },
+  });
 
   // ---- Poignées de la boîte : chaque face glisse le long de sa normale ---------
   const handles = new Group();
@@ -871,7 +894,10 @@ export function createEditorTools(ctx: EditorContext) {
       tour.goTo(to);
     },
     stopPreview,
+    /** Dessin des zones de marche. */
+    nav,
     dispose() {
+      nav.dispose();
       offTour();
       finishPick(null);
       dom.removeEventListener('pointerdown', onPick, { capture: true });

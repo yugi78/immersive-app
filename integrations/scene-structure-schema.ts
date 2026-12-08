@@ -24,6 +24,28 @@ const bool = (v: unknown, n: string) => {
   if (typeof v !== 'boolean') throw new Error(`${n} : vrai / faux attendu`);
   return v;
 };
+/** Zones de marche : contours fermés (3 points ou plus) et trous, au centimètre. */
+function navigation(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v) || !Array.isArray(v.zones)) throw new Error('navigation : { zones: [...] } attendu');
+  const cm = (p: [number, number, number]) => p.map((x) => Math.round(x * 100) / 100) as [number, number, number];
+  const ring = (r: unknown, n: string) => {
+    if (!Array.isArray(r) || r.length < 3) throw new Error(`${n} : au moins 3 points attendus`);
+    if (r.length > 2000) throw new Error(`${n} : 2000 points au plus`);
+    return r.map((p, i) => cm(vec3(p, `${n}[${i}]`)));
+  };
+  const ids = new Set<string>();
+  const zones = v.zones.map((z, i) => {
+    const n = `navigation.zones[${i}]`;
+    if (!isObj(z)) throw new Error(`${n} : objet attendu`);
+    const id = str(z.id, `${n}.id`);
+    if (ids.has(id)) throw new Error(`${n}.id : « ${id} » en double`);
+    ids.add(id);
+    const holes = z.holes === undefined ? [] : Array.isArray(z.holes) ? z.holes.map((h, k) => ring(h, `${n}.holes[${k}]`)) : [];
+    return clean({ id, name: typeof z.name === 'string' && z.name.trim() ? z.name.trim() : undefined, outline: ring(z.outline, `${n}.outline`), holes: holes.length ? holes : undefined });
+  });
+  return zones.length ? { zones } : undefined;
+}
 /** Copie sans les clés indéfinies (JSON propre). */
 const clean = <T extends Json>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -567,5 +589,5 @@ export function sanitizeStructure(body: unknown) {
   // Mode de rendu (maillages seuls / splats + maillages).
   if (body.renderMode !== undefined && body.renderMode !== 'mesh' && body.renderMode !== 'splat') throw new Error('renderMode : « mesh » ou « splat » attendu');
   const renderMode = body.renderMode as 'mesh' | 'splat' | undefined;
-  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode };
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation) };
 }

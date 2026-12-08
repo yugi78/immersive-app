@@ -1,4 +1,4 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, VSMShadowMap, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
@@ -703,6 +703,23 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const pickTargets = rootsWhere((o) => !!o.pick);
   const pickIds = new Set(model.objects.filter((o) => o.pick).map((o) => o.id));
 
+  /**
+   * Surface visible sous un point de l'écran : maillages de `targets` (rayon, objets affichés
+   * seulement) et nuages de splats (profondeur relue sur la carte graphique) ; la plus proche.
+   */
+  const surfaceRay = new Raycaster();
+  const shown = (o: Object3D | null) => {
+    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  };
+  function pickSurface(cam: Camera, ndc: Vector2, targets: Object3D[]): Vector3 | null {
+    surfaceRay.setFromCamera(ndc, cam);
+    const hit = surfaceRay.intersectObjects(targets, true).find((h) => shown(h.object));
+    const d = splats.pickDistance(cam, ndc);
+    if (d !== null && (!hit || d < hit.distance)) return surfaceRay.ray.at(d, new Vector3());
+    return hit ? hit.point.clone() : null;
+  }
+
   // Debug : compteur des niveaux de texture chargés.
   if (debug && scan) {
     const hud = document.createElement('div');
@@ -746,6 +763,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         tour,
         reference,
         pickTargets,
+        pickSurface,
         // Vue de contrôle : l'expérience continue sans recevoir les gestes (la souris
         // pilote l'autre caméra) ; de retour sur l'expérience, ses commandes reviennent.
         onViewMode: (m) => {

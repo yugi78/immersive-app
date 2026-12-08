@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { normalizeScene, type LightingDef, type MaterialDef, type RenderMode, type SceneObject } from '../viewer/config/scene-model';
+import { normalizeScene, type LightingDef, type MaterialDef, type NavigationDef, type RenderMode, type SceneObject } from '../viewer/config/scene-model';
 import { activeProject } from './project';
 
 /**
@@ -13,12 +13,14 @@ export interface Structure {
   lighting: LightingDef | undefined;
   /** Mode de rendu (absent : selon la présence de nuages de splats). */
   renderMode?: RenderMode;
+  /** Zones de marche (déplacement au sol). */
+  navigation?: NavigationDef;
 }
 export type SaveStatus = { kind: 'ok' | 'error' | 'busy'; text: string } | null;
 
 const initial = (): Structure => {
   const m = normalizeScene(activeProject().cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode };
+  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode, navigation: structuredClone(m.navigation) };
 };
 
 let state: Structure | null = null;
