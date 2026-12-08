@@ -24,6 +24,18 @@ const bool = (v: unknown, n: string) => {
   if (typeof v !== 'boolean') throw new Error(`${n} : vrai / faux attendu`);
   return v;
 };
+/** Recalage par cibles : paires point de l'objet → cible (au millimètre), 100 au plus. */
+function align(v: unknown, n: string) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v) || !Array.isArray(v.pairs)) throw new Error(`${n} : { pairs: [...] } attendu`);
+  if (v.pairs.length > 100) throw new Error(`${n}.pairs : 100 paires au plus`);
+  const mm = (p: [number, number, number]) => p.map((x) => Math.round(x * 1000) / 1000) as [number, number, number];
+  const pairs = v.pairs.map((p: unknown, i: number) => {
+    if (!isObj(p)) throw new Error(`${n}.pairs[${i}] : objet attendu`);
+    return { source: mm(vec3(p.source, `${n}.pairs[${i}].source`)), target: mm(vec3(p.target, `${n}.pairs[${i}].target`)) };
+  });
+  return pairs.length ? { pairs } : undefined;
+}
 /** Zones de marche : contours fermés (3 points ou plus) et trous, au centimètre. */
 function navigation(v: unknown) {
   if (v === undefined || v === null) return undefined;
@@ -576,13 +588,15 @@ export function sanitizeStructure(body: unknown) {
       };
     }
     // Nuage de splats (Spark) : fichier, chargement par morceaux, placement.
-    if (o.type === 'splat') return clean({ ...common, type: 'splat', file: str(o.file, `${n}.file`), paged: typeof o.paged === 'boolean' ? o.paged : undefined, transform });
+    const aligned = align(o.align, `${n}.align`);
+    if (o.type === 'splat') return clean({ ...common, type: 'splat', file: str(o.file, `${n}.file`), paged: typeof o.paged === 'boolean' ? o.paged : undefined, transform, align: aligned });
     return clean({
       ...common,
       file: str(o.file, `${n}.file`),
       merge: o.merge ? true : o.merge === false ? false : undefined,
       optional: o.optional ? true : undefined,
       transform,
+      align: aligned,
     });
   });
   if (references !== 1) throw new Error(`Il faut exactement un objet de référence (actuellement ${references})`);

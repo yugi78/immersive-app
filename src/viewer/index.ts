@@ -719,10 +719,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     for (let p = o; p; p = p.parent) if (!p.visible) return false;
     return true;
   };
-  function pickSurface(cam: Camera, ndc: Vector2, targets: Object3D[]): Vector3 | null {
+  function pickSurface(cam: Camera, ndc: Vector2, targets: Object3D[], withSplats = true): Vector3 | null {
     surfaceRay.setFromCamera(ndc, cam);
     const hit = surfaceRay.intersectObjects(targets, true).find((h) => shown(h.object));
-    const d = splats.pickDistance(cam, ndc);
+    const d = withSplats ? splats.pickDistance(cam, ndc) : null;
     if (d !== null && (!hit || d < hit.distance)) return surfaceRay.ray.at(d, new Vector3());
     return hit ? hit.point.clone() : null;
   }

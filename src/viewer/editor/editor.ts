@@ -54,7 +54,7 @@ export interface EditorContext {
    * Surface visible sous un point de l'écran (maillages visés et nuages de splats) ; à défaut,
    * rayon sur `pickTargets`.
    */
-  pickSurface?: (camera: Camera, ndc: Vector2, targets: Object3D[]) => Vector3 | null;
+  pickSurface?: (camera: Camera, ndc: Vector2, targets: Object3D[], withSplats?: boolean) => Vector3 | null;
 }
 
 /** Ce qui est affiché dans la vue 3D, selon l'onglet Puck et l'œuvre ouverte. */
@@ -71,6 +71,17 @@ export interface EditorView {
 export const TAB_ORBIT = 'Expérience';
 export const TAB_TOUR = 'Œuvres';
 export const TAB_SCENARIO = 'Expérience';
+
+/** Pointage limité : seulement ces maillages, et les nuages de splats ou non. */
+export interface PickOptions {
+  targets: Object3D[];
+  splats: boolean;
+}
+
+/** Recalage par cibles : paires point de l'objet (orange) → cible (bleu-vert), en coordonnées de la scène. */
+export interface AlignHelpers {
+  pairs: { source: Vec3; target: Vec3 }[];
+}
 
 /** Repères du scénario, étape par étape : trajets (points, regard), boucles, vues de départ. */
 export interface ScenarioHelpers {
@@ -336,6 +347,51 @@ export function createEditorTools(ctx: EditorContext) {
     }
   }
 
+  // ---- Recalage par cibles : paires numérotées, trait de l'objet vers sa cible -------
+  // Clés : aln:<n°>:src (point de l'objet), aln:<n°>:tgt (cible, déplaçable au gizmo).
+  const alignGroup = new Group();
+  alignGroup.name = 'align-helpers';
+  scene.add(alignGroup);
+  const alignLineMat = new LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.85 });
+  let alignCount = -1;
+  function setAlignHelpers(h: AlignHelpers | null) {
+    const n = h?.pairs.length ?? 0;
+    if (n !== alignCount) {
+      alignCount = n;
+      for (const o of [...alignGroup.children]) {
+        alignGroup.remove(o);
+        if (o instanceof LineSegments) o.geometry.dispose();
+      }
+      for (const k of [...markers.keys()]) if (k.startsWith('aln:')) markers.delete(k);
+      h?.pairs.forEach((p, i) => {
+        sprite(`aln:${i}:src`, COLORS.orbit, String(i + 1), SIZE.point, alignGroup, p.source);
+        sprite(`aln:${i}:tgt`, COLORS.loop, String(i + 1), SIZE.point, alignGroup, p.target);
+      });
+      const lines = new LineSegments(new BufferGeometry(), alignLineMat);
+      lines.name = 'aln:lines';
+      lines.renderOrder = 999;
+      alignGroup.add(lines);
+      if (gizmoKey?.startsWith('aln:')) {
+        if (markers.has(gizmoKey)) {
+          setActiveLook(gizmoKey, true);
+          gizmo.attach(markers.get(gizmoKey)!);
+        } else detachGizmo();
+      }
+    }
+    if (!h) return;
+    const put = (key: string, p: Vec3) => {
+      const m = markers.get(key);
+      if (m && !(gizmo.dragging && gizmoKey === key)) m.position.set(...p);
+    };
+    h.pairs.forEach((p, i) => {
+      put(`aln:${i}:src`, p.source);
+      put(`aln:${i}:tgt`, p.target);
+    });
+    const lines = alignGroup.getObjectByName('aln:lines') as LineSegments;
+    lines.geometry.dispose();
+    lines.geometry = new BufferGeometry().setFromPoints(h.pairs.flatMap((p) => [new Vector3(...p.source), new Vector3(...p.target)]));
+  }
+
   // ---- Visibilité selon l'onglet -------------------------------------------------
   function applyView() {
     const inTour = view.tab === TAB_TOUR && view.tourHelpers;
@@ -387,6 +443,8 @@ export function createEditorTools(ctx: EditorContext) {
     gizmoKey = key;
     gizmoMove = onMove;
     gizmoRotate = opts.rotate ?? null;
+    // Le gizmo quitte l'objet éventuel (outliner) : ses déplacements ne le pilotent plus.
+    objectChange = null;
     const rotate = !!opts.rotate;
     gizmo.setMode(rotate ? 'rotate' : 'translate');
     gizmo.setSpace('world');
@@ -444,6 +502,8 @@ export function createEditorTools(ctx: EditorContext) {
   // ---- Pointage sur le scan -------------------------------------------------
   const raycaster = new Raycaster();
   let pickResolve: ((v: Vec3 | null) => void) | null = null;
+  /** Pointage limité (recalage) : maillages visés, nuages de splats compris ou non. */
+  let pickOnly: PickOptions | null = null;
   const ndcOf = (e: PointerEvent) => {
     const r = dom.getBoundingClientRect();
     return new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -452,10 +512,11 @@ export function createEditorTools(ctx: EditorContext) {
     if (!pickResolve || e.button !== 0) return;
     e.stopPropagation();
     let p: Vector3 | null;
-    if (ctx.pickSurface) p = ctx.pickSurface(viewCam, ndcOf(e), ctx.pickTargets);
+    const targets = pickOnly?.targets ?? ctx.pickTargets;
+    if (ctx.pickSurface) p = ctx.pickSurface(viewCam, ndcOf(e), targets, pickOnly?.splats ?? true);
     else {
       raycaster.setFromCamera(ndcOf(e), viewCam);
-      p = raycaster.intersectObjects(ctx.pickTargets, true)[0]?.point ?? null;
+      p = raycaster.intersectObjects(targets, true)[0]?.point ?? null;
     }
     finishPick(p ? (p.toArray().map(r2) as Vec3) : null);
   };
@@ -463,6 +524,7 @@ export function createEditorTools(ctx: EditorContext) {
   function finishPick(v: Vec3 | null) {
     const res = pickResolve;
     pickResolve = null;
+    pickOnly = null;
     dom.style.cursor = '';
     window.removeEventListener('keydown', onPickKey);
     res?.(v);
@@ -699,7 +761,7 @@ export function createEditorTools(ctx: EditorContext) {
   let focusGoal: Vector3 | null = null;
   const onDblClick = (e: MouseEvent) => {
     if (mode !== 'orbit' || pickResolve) return;
-    const helpers = new Set<Object3D>([tourGroup, orbitGroup, scnGroup, handles, objHandles, selBox, camGizmo, camTarget, gizmo.getHelper()]);
+    const helpers = new Set<Object3D>([tourGroup, orbitGroup, scnGroup, alignGroup, handles, objHandles, selBox, camGizmo, camTarget, gizmo.getHelper()]);
     const targets = scene.children.filter((o) => o.visible && !helpers.has(o));
     const ndc = ndcOf(e as PointerEvent);
     raycaster.setFromCamera(ndc, viewCam);
@@ -817,6 +879,7 @@ export function createEditorTools(ctx: EditorContext) {
     },
     setHelpers,
     setScenarioHelpers,
+    setAlignHelpers,
     /** Onglet courant, œuvre ouverte, interrupteur des repères. */
     setView(next: Partial<EditorView>) {
       view = { ...view, ...next };
@@ -860,7 +923,7 @@ export function createEditorTools(ctx: EditorContext) {
     async captureThumbnail(width = 960): Promise<Blob> {
       // Tous les repères d'édition masqués le temps du rendu : visite, focus, scénario,
       // poignées, gizmo, cadre de sélection.
-      const hidden = [tourGroup, orbitGroup, scnGroup, handles, objHandles, selBox, gizmo.getHelper()].map((o) => [o, o.visible] as const);
+      const hidden = [tourGroup, orbitGroup, scnGroup, alignGroup, handles, objHandles, selBox, gizmo.getHelper()].map((o) => [o, o.visible] as const);
       hidden.forEach(([o]) => (o.visible = false));
       try {
         renderer.render(scene, viewCam);
@@ -879,9 +942,13 @@ export function createEditorTools(ctx: EditorContext) {
     },
     /** Position actuelle de la caméra de la vue (arrondie au cm). */
     capture: (): Vec3 => viewCam.position.toArray().map(r2) as Vec3,
-    /** Prochain clic sur le scan → point touché (Échap : annulé). */
-    pick(): Promise<Vec3 | null> {
+    /**
+     * Prochain clic sur le scan → point touché (Échap : annulé). `only` : seulement ces
+     * maillages, et les nuages de splats ou non (recalage : l'objet, puis la référence).
+     */
+    pick(only?: PickOptions): Promise<Vec3 | null> {
       finishPick(null);
+      pickOnly = only ?? null;
       dom.style.cursor = 'crosshair';
       window.addEventListener('keydown', onPickKey);
       return new Promise((res) => (pickResolve = res));
@@ -917,7 +984,7 @@ export function createEditorTools(ctx: EditorContext) {
       obsOrbit.dispose();
       dom.removeEventListener('dblclick', onDblClick);
       scene.remove(camGizmo, camTarget);
-      scene.remove(tourGroup, orbitGroup, scnGroup, handles, objHandles, gizmo.getHelper());
+      scene.remove(tourGroup, orbitGroup, scnGroup, alignGroup, handles, objHandles, gizmo.getHelper());
       for (const m of badgeCache.values()) {
         m.map?.dispose();
         m.dispose();

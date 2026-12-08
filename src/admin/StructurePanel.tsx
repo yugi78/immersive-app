@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_SCAN_LIMITS, IDENTITY, isGlb, isSplat, isTiled, type RenderMode, NEUTRAL_COLOR, type MaterialDef, type ScanLimits, type TiledObject, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
-import { useViewer } from './bridge';
+import { bridge, useViewer } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
@@ -11,6 +11,7 @@ import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
 import { SplatImport } from './SplatImport';
 import { NavZones } from './NavZones';
+import { AlignTargets } from './AlignTargets';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -462,6 +463,18 @@ export function StructurePanel() {
                   <Button variant="ghost" icon={<Icon.undo size={15} />} title="Réinitialiser le placement" onClick={() => setTransform(selected, IDENTITY)} />
                 </div>
               </div>
+            )}
+            {!isTiled(selected) && (
+              <AlignTargets
+                object={selected}
+                objects={objects}
+                transform={t}
+                onApply={(align, tr) => {
+                  patchObject(selected.id, { align, transform: tr } as Partial<SceneObject>);
+                  viewer?.objects.setTransform(selected.id, tr);
+                  if (viewer?.editor && !bridge.gizmoKey) viewer.editor.highlight(viewer.objects.root(selected.id));
+                }}
+              />
             )}
 
             <div className="bo-field">

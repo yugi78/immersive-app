@@ -79,6 +79,17 @@ interface ObjectBase {
   color?: ObjectColor;
   /** Ombres du soleil (absent : selon le matériau, voir ObjectShadow). */
   shadow?: ObjectShadow;
+  /** Recalage par cibles (back-office) : paires gardées pour reprendre le réglage. */
+  align?: AlignDef;
+}
+
+/**
+ * Recalage par cibles : chaque paire relie un point de l'objet (dans son repère, avant
+ * placement) à un point visé sur la référence (coordonnées de la scène). Le placement
+ * (transform) en est calculé : position, rotation, échelle uniforme.
+ */
+export interface AlignDef {
+  pairs: { source: [number, number, number]; target: [number, number, number] }[];
 }
 
 /**
