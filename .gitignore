@@ -48,3 +48,7 @@ projects/*/sync/sauvegardes/
 
 # captures du rendu (tests de non-régression, back-office local)
 captures/
+
+# Outils compilés en local (build-lod de Spark pour l’import de splats)
+tools/*.exe
+tools/build-lod

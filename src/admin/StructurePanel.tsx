@@ -9,6 +9,7 @@ import { Button, XYZ } from './tourFields';
 import { Slider } from './fields';
 import { ModelImport } from './ModelImport';
 import { ScanTiler } from './ScanTiler';
+import { SplatImport } from './SplatImport';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -396,6 +397,7 @@ export function StructurePanel() {
         </ul>
         <ModelImport objects={objects.map((o) => ({ id: o.id, name: o.name }))} materials={Object.keys(materials)} dirty={dirty} />
         <ScanTiler dirty={dirty} />
+        <SplatImport dirty={dirty} />
         <WorksSync />
       </Section>
 

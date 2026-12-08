@@ -35,6 +35,9 @@ const IMPORT_MODEL = '/__admin/import-model';
 const WORKS_SYNC = '/__admin/works-sync';
 /** Tuilage du scan (calcul local en processus séparé). */
 const SCAN_TILER = '/__admin/scan-tiler';
+// Import de nuages de splats (local) : conversion en .rad par build-lod.
+const SPLAT_IMPORT = '/__admin/splat-import';
+const SPLAT_MAX = 4 * 1024 * 1024 * 1024;
 const MODEL_MAX = 1024 * 1024 * 1024;
 /** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
 const HOST_FILE_MAX = 25 * 1024 * 1024;
@@ -356,6 +359,140 @@ export default function sceneConfigApi(): AstroIntegration {
               logger.info(`tuilage ${slug} terminé (${signal ?? code})`);
             });
             logger.info(`tuilage ${slug} lancé`);
+            send(200, { ok: true });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Import de nuages de splats : conversion en .rad à niveaux de détail par l'outil
+        // build-lod de Spark (processus séparé, priorité basse), suivi par interrogation.
+        //   GET  ?project&since=n                 → { tool, job, events, sources, outputs, splats }
+        //   POST ?project&action=upload&name=x.ply  corps : le fichier → models/src/ (tel quel)
+        //   POST ?project&action=start  corps : SplatImportOptions
+        //   POST ?project&action=cancel
+        type SplatJob = { slug: string; events: unknown[]; running: boolean; started: number; kill: () => void };
+        const splatStore = globalThis as typeof globalThis & { __pvSplatJob?: SplatJob | null };
+        const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+        server.middlewares.use(SPLAT_IMPORT, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
+            const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+            const models = join(publicProjects, slug, 'models');
+            const S = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-import.ts', import.meta.url)))) as typeof import('./splat-import');
+            const cur = splatStore.__pvSplatJob;
+            if (req.method === 'GET') {
+              const since = Number(url.searchParams.get('since') ?? 0) || 0;
+              const { sources, outputs } = await S.listSplats(models);
+              const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; name?: string; type?: string; file?: string }[] };
+              const splats = (scene.objects ?? []).filter((o) => o.type === 'splat').map((o) => ({ id: o.id, name: o.name ?? o.id, file: o.file }));
+              const job = cur && cur.slug === slug ? { running: cur.running, started: cur.started, count: cur.events.length } : null;
+              const tool = !!(await S.findBuildLod(repoRoot));
+              return send(200, { tool, job, events: job ? cur!.events.slice(since) : [], sources, outputs, splats });
+            }
+            if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            const action = url.searchParams.get('action');
+            if (action === 'upload') {
+              // Nuage envoyé tel quel dans models/src/ (hors Git), converti ensuite.
+              const name = url.searchParams.get('name') ?? '';
+              const ext = S.SPLAT_EXT.exec(name)?.[0].toLowerCase();
+              const base = S.slugify(name);
+              if (!ext || !base) throw new Error('Fichier .ply, .spz, .splat, .ksplat ou .sog attendu');
+              const { createWriteStream } = await import('node:fs');
+              const { pipeline } = await import('node:stream/promises');
+              const { Transform } = await import('node:stream');
+              const { rename } = await import('node:fs/promises');
+              await mkdir(join(models, 'src'), { recursive: true });
+              const dest = join(models, 'src', `${base}${ext}`);
+              let size = 0;
+              const limit = new Transform({
+                transform(chunk: Buffer, _enc, cb) {
+                  size += chunk.length;
+                  cb(size > SPLAT_MAX ? new Error('Fichier trop lourd (4 Go max)') : null, chunk);
+                },
+              });
+              const tmp = `${dest}.part`;
+              try {
+                await pipeline(req, limit, createWriteStream(tmp));
+                await rename(tmp, dest);
+              } catch (err) {
+                await rm(tmp, { force: true });
+                throw err;
+              }
+              logger.info(`splats ${slug} : source reçue src/${base}${ext} (${Math.round(size / 1e6)} Mo)`);
+              return send(200, { ok: true, file: `src/${base}${ext}` });
+            }
+            let raw = '';
+            for await (const chunk of req) raw += chunk;
+            const body = (raw ? JSON.parse(raw) : {}) as import('./splat-import').SplatImportOptions;
+            if (action === 'cancel') {
+              if (cur?.running) cur.kill();
+              return send(200, { ok: true });
+            }
+            if (action !== 'start') throw new Error('Action inconnue');
+            if (cur?.running) throw new Error('Une conversion est déjà en cours');
+            const tool = await S.findBuildLod(repoRoot);
+            if (!tool) throw new Error('Outil build-lod introuvable (tools/build-lod.exe ou variable PV_BUILD_LOD)');
+            const source = String(body.source ?? '');
+            if (!/^src\/[\w-]+\.(ply|spz|splat|ksplat|sog)$/i.test(source)) throw new Error('Source invalide');
+            await access(join(models, source)).catch(() => {
+              throw new Error(`Source introuvable : ${source}`);
+            });
+            const name = S.slugify(body.name || source.slice(4));
+            if (!name) throw new Error('Nom invalide');
+            const { spawn } = await import('node:child_process');
+            const child = spawn(tool, S.buildLodArgs(join(models, source), body), { stdio: ['ignore', 'pipe', 'pipe'], cwd: join(models, 'src') });
+            try {
+              const { setPriority, constants } = await import('node:os');
+              if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+            } catch {
+              // priorité inchangée
+            }
+            const job: SplatJob = { slug, events: [], running: true, started: Date.now(), kill: () => child.kill() };
+            splatStore.__pvSplatJob = job;
+            // build-lod écrit du texte : chaque ligne devient un évènement « log ».
+            const lines = (stream: NodeJS.ReadableStream) => {
+              let buf = '';
+              stream.on('data', (d: Buffer) => {
+                buf += d.toString('utf8');
+                let i: number;
+                while ((i = buf.search(/[\r\n]/)) >= 0) {
+                  const line = buf.slice(0, i).trim();
+                  buf = buf.slice(i + 1);
+                  if (line) job.events.push({ type: 'log', message: line.slice(0, 300) });
+                }
+              });
+            };
+            lines(child.stdout);
+            lines(child.stderr);
+            child.on('exit', async (code, signal) => {
+              try {
+                if (signal || code) throw new Error(signal ? 'Conversion arrêtée' : `build-lod s'est arrêté (code ${code})`);
+                const out = await S.moveOutputs(models, source, name);
+                const added = await S.addToScene(sceneFile, slug, name, out.rad, body);
+                const { outputs } = await S.listSplats(models);
+                const o = outputs.find((x) => x.name === name);
+                const big = await (async () => {
+                  const { readdir, stat } = await import('node:fs/promises');
+                  const dir = join(models, name);
+                  const list: string[] = [];
+                  for (const f of await readdir(dir)) if ((await stat(join(dir, f))).size > HOST_FILE_MAX) list.push(f);
+                  return list;
+                })();
+                job.events.push({ type: 'done', id: added.id, file: added.file, chunks: out.chunks, mb: o?.mb ?? null, splats: o?.splats ?? null, seconds: Math.round((Date.now() - job.started) / 1000), warnings: big.length ? [`Fichiers de plus de 25 Mo (refusés par l’espace client) : ${big.join(', ')}`] : [] });
+                logger.info(`splats ${slug} : ${name}/${out.rad} (${out.chunks} morceaux) → objet ${added.id}`);
+              } catch (err) {
+                job.events.push({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+              } finally {
+                job.running = false;
+              }
+            });
+            logger.info(`splats ${slug} : conversion de ${source} lancée`);
             send(200, { ok: true });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
