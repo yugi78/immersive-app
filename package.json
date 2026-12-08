@@ -19,6 +19,7 @@
   "dependencies": {
     "@astrojs/react": "^7.1.9",
     "@puckeditor/core": "^0.24.1",
+    "@sparkjsdev/spark": "^2.4.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.13",

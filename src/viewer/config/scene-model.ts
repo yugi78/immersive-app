@@ -159,7 +159,28 @@ export interface ScanLimits {
 }
 export const DEFAULT_SCAN_LIMITS: ScanLimits = { hdDistance: 0, hdMax: 0, nearDistance: 3, autoFps: false, fpsTarget: 30, hdMin: 2 };
 
-export type SceneObject = GlbObject | TiledObject;
+/**
+ * Nuage de splats gaussiens (Spark) : fichier .spz / .ply / .splat chargé en entier, ou
+ * .rad à niveaux de détail, chargé par morceaux selon la vue (« paged »).
+ */
+export interface SplatObject extends ObjectBase {
+  type: 'splat';
+  /** Chemin depuis la racine du site (public/). */
+  file: string;
+  /** Placement dans la scène (outliner). Absent : tel que dans le fichier. */
+  transform?: ObjectTransform;
+  /** Chargement par morceaux (.rad à niveaux de détail). Absent : vrai pour un .rad. */
+  paged?: boolean;
+}
+
+export type SceneObject = GlbObject | TiledObject | SplatObject;
+
+/**
+ * Mode de rendu du projet : « mesh » (maillages seuls, tous les effets) ou « splat »
+ * (splats + maillages ; les effets qui lisent la profondeur, faux sur les splats, sont
+ * coupés sans être perdus). Absent : « splat » s'il y a des nuages, sinon « mesh ».
+ */
+export type RenderMode = 'mesh' | 'splat';
 
 /**
  * Environnement (lumière ambiante globale, sans ombre) des matériaux éclairés : une couleur
@@ -635,9 +656,13 @@ export interface SceneModel {
   decoders: { basisTranscoderPath: string };
   /** Éclairage des matériaux éclairés (absent : environnement blanc neutre). */
   lighting?: LightingDef;
+  /** Mode de rendu (voir RenderMode). */
+  renderMode?: RenderMode;
 }
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
+export const isSplat = (o: SceneObject): o is SplatObject => o.type === 'splat';
+export const isGlb = (o: SceneObject): o is GlbObject => !isTiled(o) && !isSplat(o);
 
 // ---- Ancien format (rôles) -----------------------------------------------------------
 
@@ -707,7 +732,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode };
   }
   return fromLegacy(raw);
 }

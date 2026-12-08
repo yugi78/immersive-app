@@ -227,6 +227,11 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   const { renderer, dof, mobile } = opts;
   let cfg = normalizePost(opts.initial);
   let compare: PostCompare = { ...NO_COMPARE };
+  // Effets coupés par le mode de rendu (splats : les effets qui lisent la profondeur), en plus
+  // de la comparaison ; réglages gardés, rien n'est enregistré.
+  let modeOff: PostCompare = { ...NO_COMPARE };
+  let dofModeOff = false;
+  const cut = (k: keyof PostCompare) => compare[k] || modeOff[k];
   const atmoLight: AtmoLight = { ambient: new Color(1, 1, 1), sunDir: new Vector3(0, 1, 0), sunColor: new Color(0, 0, 0), groundY: 0, field: null, shadow: null, lamps: [] };
   const size = new Vector2();
   const rt = (w: number, h: number, extra: ConstructorParameters<typeof WebGLRenderTarget>[2] = {}) =>
@@ -242,13 +247,13 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
   let key = '';
 
   const low = () => lowQuality(cfg.quality, mobile);
-  const bloomOn = () => cfg.bloomEnabled && cfg.bloomStrength > 0 && !compare.bloom;
-  const aoOn = () => cfg.aoEnabled && cfg.aoIntensity > 0 && !low() && !compare.ao;
-  const atmoOn = () => cfg.atmoEnabled && cfg.atmoDensity > 0 && !compare.atmo;
-  const halosOn = () => cfg.haloEnabled && cfg.haloDensity > 0 && !compare.halos && atmoLight.lamps.length > 0;
-  const probesOn = () => atmoOn() && !compare.atmoProbes && cfg.atmoProbeTint > 0 && !!atmoLight.field;
+  const bloomOn = () => cfg.bloomEnabled && cfg.bloomStrength > 0 && !cut('bloom');
+  const aoOn = () => cfg.aoEnabled && cfg.aoIntensity > 0 && !low() && !cut('ao');
+  const atmoOn = () => cfg.atmoEnabled && cfg.atmoDensity > 0 && !cut('atmo');
+  const halosOn = () => cfg.haloEnabled && cfg.haloDensity > 0 && !cut('halos') && atmoLight.lamps.length > 0;
+  const probesOn = () => atmoOn() && !cut('atmoProbes') && cfg.atmoProbeTint > 0 && !!atmoLight.field;
   /** Rais : atmosphère, sondes (leur boîte), soleil avec ombre. */
-  const shaftsOn = () => atmoOn() && !compare.atmoShafts && cfg.atmoShafts > 0 && !!atmoLight.field && !!atmoLight.shadow;
+  const shaftsOn = () => atmoOn() && !cut('atmoShafts') && cfg.atmoShafts > 0 && !!atmoLight.field && !!atmoLight.shadow;
   /** Lumière de l'air en demi-résolution (sondes ou rais). */
   const airOn = () => probesOn() || shaftsOn();
   /** Au moins un effet actif : sinon rendu direct (identique à avant). */
@@ -622,6 +627,7 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
    * tone mapping. `dofAmount` : part du flou de profondeur (0 : coupé).
    */
   function render(scene: Scene, camera: PerspectiveCamera, focusDistance: number, dofAmount: number) {
+    if (dofModeOff) dofAmount = 0;
     // Debug (back-office) : image brute, sans flou ni effets, couleurs exactes.
     if (bypass) {
       if (sceneRT) release();
@@ -701,12 +707,12 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     const u = final.uniforms;
     const L = atmoLight;
     // Hauteur coupée (comparaison) : densité uniforme, celle du niveau de référence.
-    const falloff = compare.atmoHeight ? 0 : Math.max(0, cfg.atmoFalloff);
+    const falloff = cut('atmoHeight') ? 0 : Math.max(0, cfg.atmoFalloff);
     u.uAtmo.value.set(Math.max(0, cfg.atmoDensity), L.groundY + cfg.atmoHeight, falloff, Math.max(1, cfg.atmoMaxDistance));
     const albedo = tmp.set(cfg.atmoColor);
     u.uAtmoAmb.value.copy(L.ambient).multiply(albedo);
     u.uSunDir.value.copy(L.sunDir);
-    u.uSunCol.value.copy(L.sunColor).multiply(albedo).multiplyScalar(compare.atmoSun ? 0 : Math.max(0, cfg.atmoSunGlow));
+    u.uSunCol.value.copy(L.sunColor).multiply(albedo).multiplyScalar(cut('atmoSun') ? 0 : Math.max(0, cfg.atmoSunGlow));
     u.uSunG.value = Math.min(0.95, Math.max(0, cfg.atmoSunFocus));
     const f = L.field;
     if (!f || !airOn() || !atmoRT) return;
@@ -754,6 +760,11 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     /** Comparaison (back-office, jamais enregistrée) : effets coupés. */
     setCompare(patch: Partial<PostCompare>) {
       compare = { ...compare, ...patch };
+    },
+    /** Mode de rendu : effets coupés (en plus de la comparaison) et flou de profondeur. */
+    setModeOff(patch: Partial<PostCompare>, dofOff: boolean) {
+      modeOff = { ...NO_COMPARE, ...patch };
+      dofModeOff = dofOff;
     },
     get compare(): Readonly<PostCompare> {
       return compare;

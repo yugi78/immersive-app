@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { DEFAULT_SCAN_LIMITS, IDENTITY, isTiled, NEUTRAL_COLOR, type MaterialDef, type ScanLimits, type TiledObject, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
+import { DEFAULT_SCAN_LIMITS, IDENTITY, isGlb, isSplat, isTiled, type RenderMode, NEUTRAL_COLOR, type MaterialDef, type ScanLimits, type TiledObject, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject } from '../viewer/config/scene-model';
 import type { CutPreset, Vec3 } from '../viewer/config/types';
 import { createUsePuck } from '@puckeditor/core';
 import { useViewer } from './bridge';
@@ -236,6 +236,10 @@ function ShadowSection({ object, onChange }: { object: SceneObject; onChange: (s
   );
 }
 
+/** Icône et libellé d'un objet selon son type. */
+const kindIcon = (o: SceneObject) => (isTiled(o) ? <Icon.layout size={15} /> : isSplat(o) ? <Icon.splat size={15} /> : <Icon.box size={15} />);
+const kindName = (o: SceneObject) => (isTiled(o) ? 'Ensemble tuilé' : isSplat(o) ? 'Nuage de splats' : 'Objet 3D');
+
 export function StructurePanel() {
   const viewer = useViewer();
   const { state, dirty, status } = useStructure();
@@ -245,6 +249,13 @@ export function StructurePanel() {
   const [mat, setMat] = useState<string | null>(null);
   const [gizmo, setGizmo] = useState<'translate' | 'rotate' | 'scale' | null>(null);
   const { objects, materials } = state;
+  // Mode de rendu : absent = « splat » s'il y a des nuages, sinon « mesh ».
+  const hasSplats = objects.some(isSplat);
+  const renderMode: RenderMode = state.renderMode ?? (hasSplats ? 'splat' : 'mesh');
+  const setRenderMode = (mode: RenderMode) => {
+    setState((s) => ({ ...s, renderMode: mode }));
+    viewer?.setRenderMode(mode);
+  };
   const selected = objects.find((o) => o.id === sel) ?? null;
 
   const setObjects = (fn: (list: SceneObject[]) => SceneObject[]) => setState((s) => ({ ...s, objects: fn(s.objects) }));
@@ -344,11 +355,25 @@ export function StructurePanel() {
           <span className="bo-field__hint">{objects.length} objets</span>
         }
       >
+        <div className="bo-field">
+          <span className="bo-field__label">Mode de rendu</span>
+          <div className="bo-seg bo-seg--block" role="radiogroup">
+            {([
+              ['mesh', 'Maillages', 'Maillages seuls, tous les effets ; les nuages de splats sont masqués'],
+              ['splat', 'Splats + maillages', 'Nuages de splats affichés ; occlusion ambiante, atmosphère, halos et flou de profondeur coupés (réglages gardés)'],
+            ] as const).map(([id, name, hint]) => (
+              <button key={id} type="button" role="radio" aria-checked={renderMode === id} className={renderMode === id ? 'is-on' : ''} title={hint} onClick={() => setRenderMode(id)}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <small className="bo-field__hint">{renderMode === 'splat' ? 'Effets qui lisent la profondeur coupés, réglages gardés.' : hasSplats ? 'Nuages de splats masqués.' : 'Aucun nuage de splats dans la scène.'}</small>
+        </div>
         <ul className="bo-outliner" role="listbox" aria-label="Objets de la scène">
           {objects.map((o) => (
             <li key={o.id} role="option" aria-selected={o.id === sel} className={`bo-outliner__row${o.id === sel ? ' is-on' : ''}${o.visible === false ? ' is-hidden' : ''}`}>
               <button type="button" className="bo-outliner__main" aria-pressed={o.id === sel} onClick={() => setSel(o.id === sel ? null : o.id)}>
-                <span className="bo-outliner__icon">{isTiled(o) ? <Icon.layout size={15} /> : <Icon.box size={15} />}</span>
+                <span className="bo-outliner__icon">{kindIcon(o)}</span>
                 <span className="bo-outliner__name">{o.name || o.id}</span>
                 {o.reference && (
                   <span className="bo-tag bo-tag--accent" title="Objet de référence">
@@ -380,8 +405,8 @@ export function StructurePanel() {
           open
           close={() => setSel((x) => (x === selected.id ? null : x))}
           title={selected.name || selected.id}
-          subtitle={`${isTiled(selected) ? 'Ensemble tuilé' : 'Objet 3D'} · matériau ${selected.material}`}
-          icon={isTiled(selected) ? <Icon.layout size={15} /> : <Icon.box size={15} />}
+          subtitle={`${kindName(selected)} · matériau ${selected.material}`}
+          icon={kindIcon(selected)}
         >
           <div className="bo-inspector">
             <label className="bo-field">
@@ -453,7 +478,7 @@ export function StructurePanel() {
                   viewer?.objects.setPick(selected.id, v);
                 }}
               />
-              {!isTiled(selected) && (
+              {isGlb(selected) && (
                 <Toggle
                   label="Fusionner les maillages"
                   hint="Plus rapide à afficher ; s'applique à l'enregistrement"

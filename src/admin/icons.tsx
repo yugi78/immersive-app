@@ -189,6 +189,15 @@ export const Icon = {
       <path d="m21 16-5-5-9 9" />
     </Svg>
   ),
+  splat: (p: P) => (
+    <Svg {...p}>
+      <circle cx="7" cy="8" r="2.2" />
+      <circle cx="15.5" cy="6.5" r="1.6" />
+      <circle cx="12" cy="13" r="3" />
+      <circle cx="6" cy="16.5" r="1.4" />
+      <circle cx="18" cy="15" r="2" />
+    </Svg>
+  ),
   box: (p: P) => (
     <Svg {...p}>
       <path d="M12 3.2 19.6 7.6v8.8L12 20.8l-7.6-4.4V7.6z" />

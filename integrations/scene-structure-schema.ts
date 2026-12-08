@@ -553,6 +553,8 @@ export function sanitizeStructure(body: unknown) {
         scale: vec3(o.transform.scale, `${n}.transform.scale`),
       };
     }
+    // Nuage de splats (Spark) : fichier, chargement par morceaux, placement.
+    if (o.type === 'splat') return clean({ ...common, type: 'splat', file: str(o.file, `${n}.file`), paged: typeof o.paged === 'boolean' ? o.paged : undefined, transform });
     return clean({
       ...common,
       file: str(o.file, `${n}.file`),
@@ -562,5 +564,8 @@ export function sanitizeStructure(body: unknown) {
     });
   });
   if (references !== 1) throw new Error(`Il faut exactement un objet de référence (actuellement ${references})`);
-  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body };
+  // Mode de rendu (maillages seuls / splats + maillages).
+  if (body.renderMode !== undefined && body.renderMode !== 'mesh' && body.renderMode !== 'splat') throw new Error('renderMode : « mesh » ou « splat » attendu');
+  const renderMode = body.renderMode as 'mesh' | 'splat' | undefined;
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode };
 }

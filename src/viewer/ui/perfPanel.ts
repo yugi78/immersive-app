@@ -27,6 +27,8 @@ export type PerfHooks = {
   dof: { off(on: boolean): void };
   /** Densité de pixels du rendu (le redimensionnement suit). */
   setPixelRatio(r: number): void;
+  /** Nuages de splats (absent : aucun) : splats affichés, détail (1 : réglage de l'appareil). */
+  splats?: { stats(): { active: number } | null; setDetail(scale: number): void };
 };
 
 type Toggle = { id: string; label: string; group: string; note?: string; set(off: boolean): void; each?: (off: boolean) => void };
@@ -154,6 +156,23 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
   lowBox.onchange = () => h.post.set({ quality: lowBox.checked ? 'low' : quality0 === 'low' ? 'high' : quality0 });
   row.append(sel);
   res.append(row, lowLabel);
+  // Nuages de splats : nombre de splats affichés par image (budget choisi par Spark × détail).
+  if (h.splats) {
+    const sRow = document.createElement('div');
+    sRow.className = 'pv-perf__row';
+    const dSel = document.createElement('select');
+    for (const d of [0.25, 0.5, 0.75, 1, 1.5, 2]) {
+      const o = document.createElement('option');
+      o.value = String(d);
+      o.textContent = `Détail des splats × ${d}`;
+      o.selected = d === 1;
+      dSel.appendChild(o);
+    }
+    const splats = h.splats;
+    dSel.onchange = () => splats.setDetail(Number(dSel.value));
+    sRow.append(dSel);
+    res.append(sRow);
+  }
   body.appendChild(res);
 
   // Saccades : images lentes et calculs ponctuels tombés dessus (ou juste avant).
@@ -332,6 +351,8 @@ export function createPerfPanel(container: HTMLElement, h: PerfHooks) {
           size.h = c.height;
           info.textContent = `${c.width}×${c.height} px · ${h.renderer.getPixelRatio()} px/pt${gpu ? ` · ${gpu}` : ''}`;
         }
+        const st = h.splats?.stats();
+        if (st) msEl.textContent += ` · ${(st.active / 1e6).toFixed(2)} M splats`;
         frames = 0;
         sum = 0;
         workSum = 0;

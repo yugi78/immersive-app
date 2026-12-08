@@ -1,6 +1,6 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector3, VSMShadowMap, type Object3D } from 'three';
 import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
-import { isTiled, normalizeScene, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
+import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
@@ -26,6 +26,7 @@ import { createTimeOfDay, patchPointLight, type TimeOfDay } from './scene/timeOf
 import { createCycleHelper, fullCycle, sameCycle } from './scene/sunCycle';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
+import { createSplats } from './scene/splats';
 import { isMobile } from './scene/renderer';
 import { createScenario, homePose, type CutMix } from './scene/scenario';
 import { playableZones, zoneOf, zoneWorks } from './config/motion';
@@ -85,6 +86,9 @@ export interface Viewer {
   setPost(patch: Partial<PostConfig>): void;
   /** Comparaison (back-office, jamais enregistrée) : coupe des effets du rendu. */
   setPostCompare(patch: Partial<PostCompare>): void;
+  /** Mode de rendu (maillages seuls / splats + maillages), à chaud, sans rien perdre. */
+  setRenderMode(mode: RenderMode): void;
+  readonly renderMode: RenderMode;
   /** Effets de post-traitement réellement actifs (qualité comprise). */
   readonly postStats: { active: boolean; bloom: boolean; ao: boolean; low: boolean; bloomLevels: number };
   /** Champ de vision vertical (degrés) des caméras en perspective, à chaud. */
@@ -303,7 +307,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // rôles est converti à la volée. Le code ne connaît aucun nom d'objet.
   const model = normalizeScene(cfg as unknown as Parameters<typeof normalizeScene>[0]);
   const matOf = (o: SceneObject): MaterialDef => model.materials[o.material] ?? {};
-  const glbObjects = model.objects.filter((o): o is GlbObject => !isTiled(o));
+  const glbObjects = model.objects.filter((o): o is GlbObject => isGlb(o));
+  const splatObjects = model.objects.filter(isSplat);
   // Un seul ensemble tuilé pour l'instant (le scan).
   const tiled = model.objects.find(isTiled) ?? null;
   const basisPath = withBase(model.decoders.basisTranscoderPath);
@@ -313,7 +318,26 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Progression : 75 % pour les GLB, 25 % pour les tuiles.
   let assetsRatio = 0;
   let scanRatio = tiled ? 0 : 1;
-  const report = () => progress.set(assetsRatio * 0.75 + scanRatio * 0.25);
+  let splatRatio = 1;
+  const report = () => {
+    const meshes = assetsRatio * 0.75 + scanRatio * 0.25;
+    progress.set(splatObjects.length ? meshes * 0.5 + splatRatio * 0.5 : meshes);
+  };
+
+  // Nuages de splats (Spark) : chargés en parallèle ; un .rad continue ensuite à charger
+  // ses morceaux selon la vue.
+  if (splatObjects.length) splatRatio = 0;
+  const splats = createSplats({
+    renderer,
+    scene,
+    objects: splatObjects,
+    mobile: isMobile(),
+    url: withBase,
+    onProgress: (r) => {
+      splatRatio = r;
+      report();
+    },
+  });
 
   // Ensemble tuilé : tuiles à LOD de texture (256 px d'emblée, 2048 ensuite en
   // arrière-plan), placées par leur matrice.
@@ -667,10 +691,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   /** Racine 3D de chaque objet, par identifiant (outliner). */
   const objectRoots = new Map<string, Object3D>(assets.map((a) => [objOf(a).id, a.root]));
   if (scan && tiled) objectRoots.set(tiled.id, scan.root);
+  for (const [id, r] of splats.roots) objectRoots.set(id, r);
   /** Racine 3D de chaque objet (pour le pointage, la mini-carte…). */
   const rootsWhere = (pred: (o: SceneObject) => boolean) => [
     ...assets.filter((a) => pred(objOf(a))).map((a) => a.root),
     ...(scan && tiled && pred(tiled) ? [scan.root] : []),
+    ...splatObjects.filter(pred).map((o) => splats.roots.get(o.id)!),
   ];
 
   /** Objets visés par le pointage (focus, points d'intérêt…) ; modifiable à chaud (outliner). */
@@ -846,6 +872,18 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const dof = createDof(renderer, cfg.dof, isMobile() ? 16 : 32);
   // Post-traitement (exposition, tone mapping, bloom, AO) : neutre par défaut = rendu direct.
   const post = createPost({ renderer, dof, initial: postInit, mobile: isMobile() });
+
+  // Mode de rendu. « splat » : nuages affichés ; occlusion ambiante, atmosphère, halos et
+  // flou de profondeur coupés (ils lisent la profondeur, que les splats n'écrivent pas) ;
+  // leurs réglages sont gardés. « mesh » : nuages masqués, tous les effets.
+  let renderMode: RenderMode = model.renderMode ?? (splatObjects.length ? 'splat' : 'mesh');
+  function applyRenderMode(mode: RenderMode) {
+    renderMode = mode;
+    const on = mode === 'splat';
+    splats.setEnabled(on);
+    post.setModeOff(on ? { ao: true, atmo: true, halos: true } : {}, on);
+  }
+  applyRenderMode(renderMode);
   /** Lumière de la scène pour l'atmosphère : ciel (ou environnement), soleil, sondes. */
   function syncAtmoLight() {
     const a = post.atmoLight;
@@ -1161,9 +1199,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     perf = createPerfPanel(container, {
       renderer,
       scene,
-      objects: model.objects.map((o) => ({ id: o.id, name: o.name ?? o.id, root: () => (isTiled(o) ? (scan?.root ?? null) : (assets.find((a) => objOf(a).id === o.id)?.root ?? null)) })),
+      objects: model.objects.map((o) => ({ id: o.id, name: o.name ?? o.id, root: () => objectRoots.get(o.id) ?? null })),
       post,
       sky: { mesh: proceduralSky.mesh },
+      splats: splatObjects.length ? splats : undefined,
       probes: {
         off(on) {
           if (on) {
@@ -1237,6 +1276,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setPost(patch) {
       post.set(patch);
+    },
+    setRenderMode(mode) {
+      applyRenderMode(mode);
+    },
+    get renderMode() {
+      return renderMode;
     },
     setPostCompare(patch) {
       post.setCompare(patch);
