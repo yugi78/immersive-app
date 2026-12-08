@@ -75,7 +75,7 @@ export interface DesignIcon {
   svg: string;
 }
 /** Boutons d'une barre d'écran : actions disponibles. */
-export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit' | 'back';
+export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit' | 'back' | 'walk';
 export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?: BarScreen[] }[] = [
   { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée', screens: ['exterior', 'motion', 'map', 'collection', 'about'] },
   { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior', 'tour', 'map', 'collection', 'about'] },
@@ -88,6 +88,7 @@ export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?:
   { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
   { id: 'orbit', name: 'Observer', hint: 'Visite : tourner autour de l’œuvre ; parcours : regarder autour (le parcours s’arrête)', screens: ['tour', 'motion'] },
   { id: 'back', name: 'Retour au parcours', hint: 'Revient au parcours animé, là où on l’avait quitté pour l’œuvre', screens: ['tour'] },
+  { id: 'walk', name: 'Au sol', hint: 'Déplacement au sol dans les zones de marche (affiché s’il y en a) ; pendant la marche : retour à la vue aérienne', screens: ['exterior', 'map', 'collection', 'about'] },
 ];
 /** Groupes d'une barre (de gauche à droite), et placement libre (n'importe où à l'écran). */
 export type BarGroup = 'left' | 'center' | 'right' | 'free';
@@ -108,6 +109,7 @@ const ELEMENT_ITEM: Record<string, BarAction> = {
   share: 'share',
   orbit: 'orbit',
   back: 'back',
+  walk: 'walk',
 };
 /**
  * Placement libre d'origine de certains boutons (centre en % [x, y]) : le monument en haut
@@ -253,6 +255,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
   { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], label: 'Pause', shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
+  { id: 'walk', name: 'Bouton « Au sol »', kind: 'button', component: 'bouton-sombre', label: 'Au sol', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché s’il y a des zones de marche (Outils) ; pendant la marche, il devient « Vue aérienne »' },
   { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'back', name: 'Bouton « Retour à la visite » (vers le parcours)', kind: 'button', component: 'bouton-clair', label: 'Retour à la visite', screens: ['tour'], icon: true, shape: true, hint: 'Revient au parcours animé, là où on l’avait quitté' },
   { id: 'zonesbtn', name: 'Bouton des zones (timeline)', kind: 'button', component: 'bouton-sombre', screens: ['motion', 'tour'], icon: true, hint: 'À gauche de la timeline : ouvre le menu « Parcours de visite » (au moins deux zones ; sur une œuvre, seulement si on vient du parcours)' },
@@ -328,7 +331,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
   icons: [],
   bars: {
     // La visite commence par le parcours ; les œuvres s'ouvrent depuis ses points et pastilles.
-    exterior: { left: [], center: ['map', 'motion', 'collection'], right: [], free: [], corner: null, top: null },
+    // « Au sol » : seulement si le projet a des zones de marche.
+    exterior: { left: [], center: ['map', 'motion', 'walk', 'collection'], right: [], free: [], corner: null, top: null },
     // Parcours et visite : boutons de part et d'autre de la timeline / frise, monument en haut
     // à droite (place de « à propos »). La carte : mini-carte (écran large), bouton (mobile).
     motion: { left: [], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },

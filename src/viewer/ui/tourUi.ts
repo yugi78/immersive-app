@@ -71,6 +71,8 @@ export interface TourUiOptions {
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
   lineOfSight?: (from: Vector3, to: Vector3) => boolean;
+  /** Déplacement au sol (zones de marche) : disponible, en cours, entrer / sortir. */
+  walk?: { available(): boolean; active(): boolean; toggle(): void; leave(): void };
 }
 
 type Screen = 'exterior' | 'auto' | 'info';
@@ -1413,6 +1415,9 @@ export function createTourUi(o: TourUiOptions) {
 
   // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
   let barsKey = '';
+  /** État du déplacement au sol (bouton « Au sol » / « Vue aérienne »). */
+  const walkState = () => (o.walk?.available() ? (o.walk.active() ? 2 : 1) : 0);
+  let walkShown = walkState();
   /**
    * Boutons des barres : action → élément du design, texte, icône d'origine, forme par
    * défaut (dans les barres du bas, et dans la rangée de la visite guidée). La forme
@@ -1461,6 +1466,11 @@ export function createTourUi(o: TourUiOptions) {
         return screen === 'tour' ? { act: 'pause', el: 'pause', label: 'Pause', icon: ICONS.pause, shape: 'round', cls: 'pv-pause', light: true } : null;
       case 'share':
         return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, shape: ['pill', 'round'], cls: 'pv-share' } : null;
+      case 'walk':
+        if (!o.walk?.available() || screen === 'tour' || screen === 'motion') return null;
+        return o.walk.active()
+          ? { act: 'walk', el: 'walk', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' ? 'text' : 'pill' }
+          : { act: 'walk', el: 'walk', label: 'Au sol', icon: ICONS.walk, shape: screen === 'exterior' ? 'text' : 'pill' };
       case 'orbit':
         // Visite : tourner autour de l'œuvre ; parcours : regarder autour (regard libre).
         if (screen === 'tour') return { act: 'orbit', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: 'pill', cls: 'pv-orbit' };
@@ -1518,7 +1528,7 @@ export function createTourUi(o: TourUiOptions) {
     const bars = o.design?.().bars;
     if (!bars) return;
     // Formes par appareil : reconstruites au passage écran large ↔ mobile.
-    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches]);
+    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches, walkState()]);
     if (key === barsKey) return;
     barsKey = key;
     for (const screen of BAR_SCREENS) {
@@ -1880,6 +1890,12 @@ export function createTourUi(o: TourUiOptions) {
       closeOverlays();
       if (o.motion?.active()) o.motion.stop();
       else if (tour.active) tour.stop();
+      else if (o.walk?.active()) o.walk.leave();
+    },
+    // Au sol ↔ vue aérienne.
+    walk: () => {
+      closeOverlays();
+      o.walk?.toggle();
     },
     // Parcours : regarder autour (le parcours s'arrête ; reprise avec le bouton).
     'motion-observe': () => {
@@ -2070,6 +2086,11 @@ export function createTourUi(o: TourUiOptions) {
   return {
     /** Chaque image, après la mise à jour de la caméra. */
     update(dt: number) {
+      // Marche commencée ou finie, zones ajoutées : le bouton « Au sol » change.
+      if (walkState() !== walkShown) {
+        walkShown = walkState();
+        applyDesign();
+      }
       const inMotion = !!o.motion?.active();
       if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();
       if (inMotion || tour.active) updateTimeline(dt);

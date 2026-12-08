@@ -1,7 +1,8 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
-import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3 } from '../viewer/config/types';
+import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3, WalkMode } from '../viewer/config/types';
+import { DEFAULT_WALK } from '../viewer/config/types';
 import { playableShots, playableZones } from '../viewer/config/motion';
 import { useEditedZone, withZone, ZoneList, ZonePicker } from './zoneFields';
 import { ShotList } from './shotFields';
@@ -14,7 +15,7 @@ import { Button, GizmoButton, XYZ } from './tourFields';
 /**
  * Onglet Expérience → « Scénario » :
  *   ACCUEIL   intro → boucle d'attente → premier mode (une fois, à l'arrivée)
- *   MODES     vue extérieure, visite guidée (visite à pied plus tard)
+ *   MODES     vue extérieure, visite guidée, parcours animé, au sol
  *   TRANSITIONS  comment la caméra va d'un mode à l'autre : découpes (selon le mode
  *                d'origine et d'arrivée), orientation, trajet éventuel
  * Une seule valeur Puck (`scenario`), au format de content.json.
@@ -394,6 +395,87 @@ function Waypoints(p: { id: string; waypoints: Vec3[]; look: Vec3 | null; endsOn
   );
 }
 
+/** Déplacement au sol : hauteur des yeux, vitesse, point de départ (sinon le point des zones le plus proche de la vue). */
+function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; onChange: (v: WalkMode) => void; readOnly?: boolean }) {
+  const viewer = useViewer();
+  const ed = viewer?.editor;
+  const w = { ...DEFAULT_WALK, ...walk };
+  const set = (v: Partial<WalkMode>) => onChange({ ...w, ...v });
+  const [picking, setPicking] = useState<'position' | 'look' | null>(null);
+  // Les zones de marche se dessinent ailleurs (onglet Structure) : relu chaque seconde.
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const read = () => setAvailable(!!viewer?.walk.available);
+    read();
+    const t = setInterval(read, 1000);
+    return () => clearInterval(t);
+  }, [viewer]);
+  const pick = async (what: 'position' | 'look') => {
+    if (!ed) return;
+    setPicking(what);
+    const v = await ed.pick();
+    setPicking(null);
+    if (!v) return;
+    if (what === 'position') set({ start: { position: v, look: w.start?.look } });
+    else if (w.start) set({ start: { ...w.start, look: v } });
+  };
+  return (
+    <Card
+      icon={<Icon.route size={15} />}
+      tone="control"
+      title="Au sol"
+      summary={!w.enabled ? 'Désactivé' : available ? `Yeux à ${w.eyeHeight.toFixed(2).replace(".", ",")} m · ${w.speed.toFixed(1).replace(".", ",")} m/s` : 'Aucune zone de marche'}
+      enabled={w.enabled}
+      onToggle={(enabled) => set({ enabled })}
+      readOnly={readOnly}
+    >
+      <p className="bo-scn__help">
+        Le visiteur marche dans les zones dessinées (onglet Structure › Zones de marche) : il glisse pour regarder autour et touche le sol pour s’y rendre. Le bouton « Au sol » n’apparaît que s’il existe au moins une zone.
+      </p>
+      <Slider label="Hauteur des yeux" min={0.3} max={5} step={0.05} unit="m" value={w.eyeHeight} readOnly={readOnly} onChange={(eyeHeight) => set({ eyeHeight })} />
+      <Slider label="Vitesse de marche" min={0.2} max={10} step={0.1} unit="m/s" value={w.speed} readOnly={readOnly} onChange={(speed) => set({ speed })} />
+      <div className="bo-scn__sub">
+        <b>Point de départ</b>
+        <small>{w.start ? 'Point choisi (ramené dans la zone la plus proche)' : 'Sinon : le point des zones le plus proche de ce que regarde la caméra'}</small>
+      </div>
+      {w.start && <XYZ value={w.start.position} readOnly={readOnly} onChange={(position) => set({ start: { ...w.start!, position } })} />}
+      <div className="bo-scn__bar">
+        <Button icon={<Icon.target size={15} />} on={picking === 'position'} disabled={readOnly || !ed} title="Cliquer ensuite sur le sol dans la vue 3D (Échap : annuler)" onClick={() => pick('position')}>
+          {picking === 'position' ? 'Cliquez sur le sol…' : 'Pointer le départ'}
+        </Button>
+        {w.start && (
+          <Button variant="ghost" disabled={readOnly} title="Revenir au départ automatique" onClick={() => set({ start: null })}>
+            Automatique
+          </Button>
+        )}
+      </div>
+      {w.start && (
+        <>
+          <div className="bo-scn__sub">
+            <b>Regard au départ</b>
+            <small>{w.start.look ? 'Point regardé en arrivant au sol' : 'Sinon : la direction de la caméra au moment d’entrer'}</small>
+          </div>
+          <div className="bo-scn__bar">
+            <Button icon={<Icon.eye size={15} />} on={picking === 'look'} disabled={readOnly || !ed} title="Cliquer ensuite sur le scan dans la vue 3D (Échap : annuler)" onClick={() => pick('look')}>
+              {picking === 'look' ? 'Cliquez sur le scan…' : 'Pointer le regard'}
+            </Button>
+            {w.start.look && (
+              <Button variant="ghost" disabled={readOnly} onClick={() => set({ start: { position: w.start!.position } })}>
+                Retirer
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      <div className="bo-scn__bar">
+        <Button icon={<Icon.play size={15} />} disabled={!available || !w.enabled} title={available ? 'Essayer dans l’aperçu' : 'Dessinez d’abord une zone de marche'} onClick={() => (viewer?.walk.active ? viewer.walk.leave() : viewer?.walk.enter())}>
+          Essayer
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) => void; readOnly?: boolean }) {
   const viewer = useViewer();
   const s = value;
@@ -625,6 +707,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           )}
           <p className="bo-scn__help">Boutons de l’écran, timeline et pastilles : onglet Interface › Parcours animé.</p>
         </Card>
+        <WalkCard walk={s.walk} readOnly={readOnly} onChange={(walk) => onChange({ ...s, walk })} />
         {MODES.filter((x) => x.soon).map((x) => (
           <Card key={x.id} icon={<Icon.fly size={15} />} tone="soon" title={x.label} summary="Bientôt" soon enabled={false} />
         ))}

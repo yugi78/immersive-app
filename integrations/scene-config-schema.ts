@@ -336,6 +336,17 @@ OBJECT_KEYS.scenario = {
     };
   },
   firstMode: (v, n) => str(v, n, /^(orbit|tour|motion)$/),
+  // Déplacement au sol : hauteur des yeux, vitesse, point de départ (facultatif).
+  walk: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const s = q.start as Record<string, unknown> | null | undefined;
+    return {
+      enabled: bool(q.enabled ?? true, `${n}.enabled`),
+      eyeHeight: Math.min(Math.max(num(q.eyeHeight ?? 1.6, `${n}.eyeHeight`), 0.3), 5),
+      speed: Math.min(Math.max(num(q.speed ?? 1.4, `${n}.speed`), 0.2), 10),
+      start: s ? { position: vec3(s.position, `${n}.start.position`), ...(s.look ? { look: vec3(s.look, `${n}.start.look`) } : {}) } : null,
+    };
+  },
   orbit: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
     const st = (q.start ?? {}) as Record<string, unknown>;
@@ -484,7 +495,7 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|btn:[\w-]{1,40})$/;
+    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|btn:[\w-]{1,40})$/;
     const list = (v: unknown, m: string) => {
       if (v == null) return [];
       if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);

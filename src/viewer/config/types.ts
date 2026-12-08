@@ -236,6 +236,20 @@ export interface MotionMarker {
  * Chaque élément porte sa découpe (formes de la bibliothèque, onglet Rendu).
  */
 export type ModeId = 'orbit' | 'tour' | 'motion';
+
+/**
+ * Déplacement au sol (zones de marche de scene.json) : hauteur des yeux, vitesse de marche,
+ * et point de départ (absent : le point des zones le plus proche de ce que regarde la caméra).
+ */
+export interface WalkMode {
+  enabled: boolean;
+  /** Hauteur des yeux au-dessus du sol (m). */
+  eyeHeight: number;
+  /** Vitesse de marche (m/s). */
+  speed: number;
+  start?: { position: Vec3; look?: Vec3 } | null;
+}
+export const DEFAULT_WALK: WalkMode = { enabled: true, eyeHeight: 1.6, speed: 1.4, start: null };
 export type PassageId = 'orbit>tour' | 'tour>orbit';
 
 /** Trajet de caméra : arrivée du ciel (paramétrique) ou points de passage, sur une durée totale. */
@@ -330,6 +344,8 @@ export interface ScenarioConfig {
   transitions: Record<TransitionId, ModeTransition>;
   /** Raccords de l'accueil (intro → boucle → premier mode), et fondu de chaque forme. */
   blend: { durationMs: number; cut: string[]; cutFade: Record<string, number> };
+  /** Déplacement au sol (absent : réglages par défaut). */
+  walk?: WalkMode;
 }
 
 /** Écran de démarrage : titre, description, image de fond, bouton (« Entrer »). */

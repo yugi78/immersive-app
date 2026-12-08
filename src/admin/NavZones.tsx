@@ -32,7 +32,8 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
   }, [nav, open]);
   useEffect(() => {
     nav?.setZones(navigation);
-  }, [nav, navigation]);
+    viewer?.setNavigation(navigation);
+  }, [nav, viewer, navigation]);
   useEffect(() => {
     nav?.select(sel);
   }, [nav, sel]);

@@ -1,5 +1,8 @@
 import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
-import type { SceneConfig, TourConfig, UiConfig, Vec3, ScenarioConfig, StartConfig, CutPreset, PassageId, TransitionId } from './config/types';
+import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
+import { buildNavMesh } from './nav/navmesh';
+import { createWalk } from './nav/walk';
+import type { NavigationDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
@@ -89,6 +92,10 @@ export interface Viewer {
   /** Mode de rendu (maillages seuls / splats + maillages), à chaud, sans rien perdre. */
   setRenderMode(mode: RenderMode): void;
   readonly renderMode: RenderMode;
+  /** Zones de marche (back-office : essai sans enregistrer). */
+  setNavigation(def: NavigationDef | undefined): void;
+  /** Déplacement au sol. */
+  readonly walk: { readonly available: boolean; readonly active: boolean; enter(): void; leave(): void };
   /** Effets de post-traitement réellement actifs (qualité comprise). */
   readonly postStats: { active: boolean; bloom: boolean; ao: boolean; low: boolean; bloomLevels: number };
   /** Champ de vision vertical (degrés) des caméras en perspective, à chaud. */
@@ -828,8 +835,37 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     };
   })();
 
+  // Déplacement au sol : maillage des zones de marche (scene.json), caméra à hauteur d'yeux.
+  let navMesh = buildNavMesh(model.navigation);
+  const walkCfg = () => scenarioCfg.walk ?? DEFAULT_WALK;
+  const walk = createWalk({
+    camera,
+    dom: renderer.domElement,
+    scene,
+    nav: () => (navMesh.triangles ? navMesh : null),
+    settings: walkCfg,
+    pickSurface: (ndc) => pickSurface(camera, ndc, pickTargets),
+  });
+  const walkAvailable = () => walkCfg().enabled && navMesh.triangles > 0;
+  function enterWalk() {
+    if (walk.active || !walkAvailable()) return;
+    const pose = walk.entryPose();
+    if (!pose) return;
+    if (tour.active) tour.cancel();
+    scenario.enterWalk(pose, () => walk.start(pose.ground));
+  }
+  function leaveWalk() {
+    if (!walk.active) return;
+    walk.stop();
+    scenario.leaveWalk();
+  }
+
   const uiTour = Object.assign(Object.create(tour) as typeof tour, {
-    start: (i: number) => (tour.active ? tour.start(i) : scenario.enterTour(i)),
+    start: (i: number) => {
+      // Depuis la marche : la visite part de là où on est.
+      walk.stop();
+      return tour.active ? tour.start(i) : scenario.enterTour(i);
+    },
     stop: () => (tour.active ? scenario.leaveTour() : undefined),
   });
   function onReady() {
@@ -856,7 +892,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       motion: {
         available: () => scenarioCfg.motion.enabled && playableZones(scenarioCfg.motion).length > 0,
         active: () => scenario.inMotion,
-        start: (zone) => scenario.enterMotion(0, undefined, zone),
+        start: (zone) => {
+          walk.stop();
+          scenario.enterMotion(0, undefined, zone);
+        },
         zones: () =>
           scenarioCfg.motion.enabled
             ? playableZones(scenarioCfg.motion).map((z) => ({ id: z.id, name: z.name, image: z.image, works: zoneWorks(z) }))
@@ -879,6 +918,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         setPaused: (v) => scenario.setMotionPaused(v),
       },
       lineOfSight,
+      walk: {
+        available: walkAvailable,
+        active: () => walk.active,
+        toggle: () => (walk.active ? leaveWalk() : enterWalk()),
+        leave: leaveWalk,
+      },
     });
     const i = tourUi!.initialIndex();
     if (i >= 0) tour.start(i);
@@ -1029,6 +1074,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     } else if (tour.active) {
       // Fin de la sortie : la caméra est à la vue de départ, prise en main.
       if (tour.update(delta)) scenario.resume();
+    } else if (walk.active) {
+      // Au sol : la marche pilote la caméra.
+      walk.update(delta);
     } else {
       // Vue extérieure (l'expérience continue aussi en vue de contrôle du back-office).
       scenario.update(delta);
@@ -1188,7 +1236,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     // Carte d'ombre recalculée seulement si le soleil, un volume ou un objet a changé
     // (espacée pendant un trajet de la visite, sur mobile).
-    shadows.setMoving(tour.active || scenario.driving);
+    shadows.setMoving(tour.active || scenario.driving || walk.moving);
     shadows.beforeRender();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
     if (observing) renderer.render(scene, viewCam);
@@ -1297,6 +1345,20 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setRenderMode(mode) {
       applyRenderMode(mode);
+    },
+    setNavigation(def) {
+      navMesh = buildNavMesh(def);
+      if (walk.active && !navMesh.triangles) leaveWalk();
+    },
+    walk: {
+      get available() {
+        return walkAvailable();
+      },
+      get active() {
+        return walk.active;
+      },
+      enter: enterWalk,
+      leave: leaveWalk,
     },
     get renderMode() {
       return renderMode;
@@ -1649,6 +1711,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       orbit.dispose();
       scan?.dispose();
       cycleHelper.dispose();
+      walk.dispose();
       post.dispose();
       dof.dispose();
       renderer.dispose();

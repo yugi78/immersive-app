@@ -8,6 +8,8 @@ export const ICONS = {
   play: svg('<path class="fill" d="M8 5.2v13.6L19 12z"/>'),
   /** Zones du parcours (menu « Parcours de visite ») : carré aux bords arrondis. */
   zones: svg('<rect x="5" y="5" width="14" height="14" rx="4"/>'),
+  /** Déplacement au sol : silhouette qui marche. */
+  walk: svg('<circle cx="13" cy="4.6" r="1.8"/><path d="M9.5 21l2.2-6.2 2.6 2.4V21"/><path d="M11.7 14.8 12.6 9l-3.4 1.6-1.4 3.2"/><path d="M12.6 9l2 3 3.2 1.2"/>'),
   close: svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
   grid: svg(
     '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',

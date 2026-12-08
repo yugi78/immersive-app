@@ -1,4 +1,4 @@
-import type { IntroConfig, ModeId, ModeTransition, OrbitMode, Passage, PassageId, ScenarioConfig, ScenarioPoint, Shot, TransitionId, Vec3 } from './types';
+import { DEFAULT_WALK, type IntroConfig, type ModeId, type ModeTransition, type OrbitMode, type Passage, type PassageId, type ScenarioConfig, type ScenarioPoint, type Shot, type TransitionId, type Vec3, type WalkMode } from './types';
 import { normalizeShot, shotFromLoopPoints, zonesOf } from './motion';
 
 /** Parcours enregistré sans ses anciens champs (plans et pastilles, repris dans les zones). */
@@ -12,7 +12,7 @@ export const MODES: { id: ModeId | 'walk'; label: string; hint: string; soon?: b
   { id: 'orbit', label: 'Vue extérieure', hint: 'Orbite autour du bâtiment' },
   { id: 'tour', label: 'Visite guidée', hint: 'Œuvre par œuvre' },
   { id: 'motion', label: 'Parcours animé', hint: 'Plans de caméra enchaînés' },
-  { id: 'walk', label: 'Visite à pied', hint: 'Bientôt', soon: true },
+  { id: 'walk', label: 'Au sol', hint: 'Marche dans les zones dessinées' },
 ];
 export const modeLabel = (id: ModeId) => MODES.find((m) => m.id === id)?.label ?? id;
 
@@ -276,7 +276,8 @@ function fromV1(v1: V1, use: Use): ScenarioConfig {
 
 /** Scénario complet d'un projet : le sien (converti des anciens formats au besoin), sinon par défaut. */
 export function normalizeScenario(raw: Legacy): ScenarioConfig {
-  return withCuts(normalizeBase(raw), raw);
+  const walk = (raw.scenario as { walk?: Partial<WalkMode> } | undefined)?.walk;
+  return { ...withCuts(normalizeBase(raw), raw), walk: { ...DEFAULT_WALK, ...walk } };
 }
 
 function normalizeBase(raw: Legacy): ScenarioConfig {

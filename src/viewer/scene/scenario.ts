@@ -22,7 +22,7 @@ import type { SceneReference } from './reference';
 
 export type ScenarioState = 'intro' | 'blend' | 'loop' | 'motion' | 'passage' | 'control' | 'paused';
 /** Partie de l'expérience en cours (découpe, back-office). */
-export type ScenarioPart = 'intro' | 'loop' | 'motion' | 'motion>in' | 'motion>out' | 'orbit' | 'tour' | PassageId | 'blend';
+export type ScenarioPart = 'intro' | 'loop' | 'motion' | 'motion>in' | 'motion>out' | 'orbit' | 'tour' | PassageId | 'blend' | 'walk';
 /**
  * Transition entre deux modes : découpes du mode d'origine (sortantes) et du mode
  * d'arrivée (entrantes), avancement de 0 (départ) à 1 (arrivée). Les plages de chaque
@@ -752,6 +752,25 @@ export function createScenario(o: Options) {
     },
     enterMotion,
     leaveMotion,
+    /**
+     * Déplacement au sol : transition jusqu'à la pose d'entrée, puis `then` (la marche pilote
+     * la caméra, le scénario s'efface comme pendant la visite).
+     */
+    enterWalk(pose: { position: Vector3; target: Vector3 }, then: () => void) {
+      clearIdle();
+      stopMotion();
+      markReady();
+      blendTo(pose, () => {
+        state = 'paused';
+        part = 'walk';
+        controls.enabled = false;
+        then();
+      });
+    },
+    /** Retour à la vue extérieure depuis la marche (transition jusqu'à la vue de départ). */
+    leaveWalk() {
+      blendTo(orbitPose(), () => enterOrbit(reference.focus));
+    },
     /** Visite guidée → parcours animé, là où on l'avait quitté pour l'œuvre (sinon au début). */
     backToMotion() {
       if (!motionOk()) return;
