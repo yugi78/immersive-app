@@ -76,11 +76,16 @@ export const TAB_SCENARIO = 'Expérience';
 export interface PickOptions {
   targets: Object3D[];
   splats: boolean;
+  /** Pointé au relâcher d'un clic sans mouvement : un glisser continue de tourner la vue. */
+  click?: boolean;
 }
 
-/** Recalage par cibles : paires point de l'objet (orange) → cible (bleu-vert), en coordonnées de la scène. */
+/**
+ * Recalage par cibles : points numérotés sur l'objet (orange) et sur la référence
+ * (bleu-vert), en coordonnées de la scène ; un trait relie les paires complètes.
+ */
 export interface AlignHelpers {
-  pairs: { source: Vec3; target: Vec3 }[];
+  pairs: { source: Vec3 | null; target: Vec3 | null }[];
 }
 
 /** Repères du scénario, étape par étape : trajets (points, regard), boucles, vues de départ. */
@@ -353,9 +358,9 @@ export function createEditorTools(ctx: EditorContext) {
   alignGroup.name = 'align-helpers';
   scene.add(alignGroup);
   const alignLineMat = new LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.85 });
-  let alignCount = -1;
+  let alignCount: string | null = null;
   function setAlignHelpers(h: AlignHelpers | null) {
-    const n = h?.pairs.length ?? 0;
+    const n = h ? h.pairs.map((p) => `${p.source ? 's' : '-'}${p.target ? 't' : '-'}`).join('') : '';
     if (n !== alignCount) {
       alignCount = n;
       for (const o of [...alignGroup.children]) {
@@ -364,8 +369,8 @@ export function createEditorTools(ctx: EditorContext) {
       }
       for (const k of [...markers.keys()]) if (k.startsWith('aln:')) markers.delete(k);
       h?.pairs.forEach((p, i) => {
-        sprite(`aln:${i}:src`, COLORS.orbit, String(i + 1), SIZE.point, alignGroup, p.source);
-        sprite(`aln:${i}:tgt`, COLORS.loop, String(i + 1), SIZE.point, alignGroup, p.target);
+        if (p.source) sprite(`aln:${i}:src`, COLORS.orbit, String(i + 1), SIZE.point, alignGroup, p.source);
+        if (p.target) sprite(`aln:${i}:tgt`, COLORS.loop, String(i + 1), SIZE.point, alignGroup, p.target);
       });
       const lines = new LineSegments(new BufferGeometry(), alignLineMat);
       lines.name = 'aln:lines';
@@ -384,12 +389,12 @@ export function createEditorTools(ctx: EditorContext) {
       if (m && !(gizmo.dragging && gizmoKey === key)) m.position.set(...p);
     };
     h.pairs.forEach((p, i) => {
-      put(`aln:${i}:src`, p.source);
-      put(`aln:${i}:tgt`, p.target);
+      if (p.source) put(`aln:${i}:src`, p.source);
+      if (p.target) put(`aln:${i}:tgt`, p.target);
     });
     const lines = alignGroup.getObjectByName('aln:lines') as LineSegments;
     lines.geometry.dispose();
-    lines.geometry = new BufferGeometry().setFromPoints(h.pairs.flatMap((p) => [new Vector3(...p.source), new Vector3(...p.target)]));
+    lines.geometry = new BufferGeometry().setFromPoints(h.pairs.flatMap((p) => (p.source && p.target ? [new Vector3(...p.source), new Vector3(...p.target)] : [])));
   }
 
   // ---- Visibilité selon l'onglet -------------------------------------------------
@@ -508,9 +513,7 @@ export function createEditorTools(ctx: EditorContext) {
     const r = dom.getBoundingClientRect();
     return new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   };
-  const onPick = (e: PointerEvent) => {
-    if (!pickResolve || e.button !== 0) return;
-    e.stopPropagation();
+  const pickAt = (e: PointerEvent) => {
     let p: Vector3 | null;
     const targets = pickOnly?.targets ?? ctx.pickTargets;
     if (ctx.pickSurface) p = ctx.pickSurface(viewCam, ndcOf(e), targets, pickOnly?.splats ?? true);
@@ -518,7 +521,27 @@ export function createEditorTools(ctx: EditorContext) {
       raycaster.setFromCamera(ndcOf(e), viewCam);
       p = raycaster.intersectObjects(targets, true)[0]?.point ?? null;
     }
-    finishPick(p ? (p.toArray().map(r2) as Vec3) : null);
+    return p ? (p.toArray().map(r2) as Vec3) : null;
+  };
+  let pickDown: { x: number; y: number } | null = null;
+  const onPick = (e: PointerEvent) => {
+    if (!pickResolve || e.button !== 0) return;
+    // Pointage au clic : la vue tourne toujours au glisser, le point se pose au relâcher.
+    if (pickOnly?.click) {
+      pickDown = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    e.stopPropagation();
+    finishPick(pickAt(e));
+  };
+  const onPickUp = (e: PointerEvent) => {
+    const d = pickDown;
+    pickDown = null;
+    if (!pickResolve || !pickOnly?.click || !d || e.button !== 0) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+    const p = pickAt(e);
+    // Clic dans le vide : on attend le suivant (Échap pour arrêter).
+    if (p) finishPick(p);
   };
   const onPickKey = (e: KeyboardEvent) => e.key === 'Escape' && finishPick(null);
   function finishPick(v: Vec3 | null) {
@@ -530,6 +553,7 @@ export function createEditorTools(ctx: EditorContext) {
     res?.(v);
   }
   dom.addEventListener('pointerdown', onPick, { capture: true });
+  dom.addEventListener('pointerup', onPickUp, { capture: true });
 
   // ---- Zones de marche (dessin sur la surface visible) --------------------------------
   const nav = createNavEditor({
@@ -946,6 +970,8 @@ export function createEditorTools(ctx: EditorContext) {
      * Prochain clic sur le scan → point touché (Échap : annulé). `only` : seulement ces
      * maillages, et les nuages de splats ou non (recalage : l'objet, puis la référence).
      */
+    /** Arrête le pointage en cours (comme Échap). */
+    cancelPick: () => finishPick(null),
     pick(only?: PickOptions): Promise<Vec3 | null> {
       finishPick(null);
       pickOnly = only ?? null;
@@ -972,6 +998,7 @@ export function createEditorTools(ctx: EditorContext) {
       offTour();
       finishPick(null);
       dom.removeEventListener('pointerdown', onPick, { capture: true });
+      dom.removeEventListener('pointerup', onPickUp, { capture: true });
       dom.removeEventListener('pointerdown', onHandleDown, { capture: true });
       dom.removeEventListener('pointermove', onHandleMove);
       dom.removeEventListener('pointerup', onHandleUp);

@@ -84,12 +84,13 @@ interface ObjectBase {
 }
 
 /**
- * Recalage par cibles : chaque paire relie un point de l'objet (dans son repère, avant
- * placement) à un point visé sur la référence (coordonnées de la scène). Le placement
- * (transform) en est calculé : position, rotation, échelle uniforme.
+ * Recalage par cibles : points posés sur l'objet (dans son repère, avant placement), puis
+ * sur la référence (coordonnées de la scène), dans le même ordre ; une paire peut attendre
+ * son second point. Le placement (transform) est calculé sur les paires complètes :
+ * position, rotation, échelle uniforme.
  */
 export interface AlignDef {
-  pairs: { source: [number, number, number]; target: [number, number, number] }[];
+  pairs: { source?: [number, number, number]; target?: [number, number, number] }[];
 }
 
 /**

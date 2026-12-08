@@ -24,7 +24,7 @@ const bool = (v: unknown, n: string) => {
   if (typeof v !== 'boolean') throw new Error(`${n} : vrai / faux attendu`);
   return v;
 };
-/** Recalage par cibles : paires point de l'objet → cible (au millimètre), 100 au plus. */
+/** Recalage par cibles : paires point de l'objet → cible (au millimètre, l'un des deux peut manquer), 100 au plus. */
 function align(v: unknown, n: string) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v) || !Array.isArray(v.pairs)) throw new Error(`${n} : { pairs: [...] } attendu`);
@@ -32,7 +32,11 @@ function align(v: unknown, n: string) {
   const mm = (p: [number, number, number]) => p.map((x) => Math.round(x * 1000) / 1000) as [number, number, number];
   const pairs = v.pairs.map((p: unknown, i: number) => {
     if (!isObj(p)) throw new Error(`${n}.pairs[${i}] : objet attendu`);
-    return { source: mm(vec3(p.source, `${n}.pairs[${i}].source`)), target: mm(vec3(p.target, `${n}.pairs[${i}].target`)) };
+    const at = (k: 'source' | 'target') => (p[k] === undefined || p[k] === null ? undefined : mm(vec3(p[k], `${n}.pairs[${i}].${k}`)));
+    const source = at('source');
+    const target = at('target');
+    if (!source && !target) throw new Error(`${n}.pairs[${i}] : point ou cible attendu`);
+    return clean({ source, target });
   });
   return pairs.length ? { pairs } : undefined;
 }
