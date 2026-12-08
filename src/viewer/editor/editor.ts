@@ -701,9 +701,13 @@ export function createEditorTools(ctx: EditorContext) {
     if (mode !== 'orbit' || pickResolve) return;
     const helpers = new Set<Object3D>([tourGroup, orbitGroup, scnGroup, handles, objHandles, selBox, camGizmo, camTarget, gizmo.getHelper()]);
     const targets = scene.children.filter((o) => o.visible && !helpers.has(o));
-    raycaster.setFromCamera(ndcOf(e as PointerEvent), viewCam);
+    const ndc = ndcOf(e as PointerEvent);
+    raycaster.setFromCamera(ndc, viewCam);
     const hit = raycaster.intersectObjects(targets, true).find((h) => (h.object as Mesh).isMesh && visibleInScene(h.object));
-    if (hit) focusGoal = hit.point.clone();
+    // Nuages de splats : surface lue sur la carte graphique (aucune cible maillage passée).
+    const splat = ctx.pickSurface?.(viewCam, ndc, []) ?? null;
+    if (splat && (!hit || splat.distanceTo(raycaster.ray.origin) < hit.distance)) focusGoal = splat;
+    else if (hit) focusGoal = hit.point.clone();
   };
   dom.addEventListener('dblclick', onDblClick);
 

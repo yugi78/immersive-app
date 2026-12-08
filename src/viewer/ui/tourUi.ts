@@ -70,7 +70,7 @@ export interface TourUiOptions {
     observe(): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
-  lineOfSight?: (from: Vector3, to: Vector3) => boolean;
+  lineOfSight?: (camera: PerspectiveCamera, to: Vector3) => boolean;
   /** Déplacement au sol (zones de marche) : disponible, en cours, entrer / sortir. */
   walk?: { available(): boolean; active(): boolean; toggle(): void; leave(): void };
 }
@@ -562,7 +562,7 @@ export function createTourUi(o: TourUiOptions) {
     if (motion && extDots.length) {
       const i = sightNext++ % extDots.length;
       const c = cam();
-      sight.set(i, o.lineOfSight ? o.lineOfSight(c.position, extDots[i].pos) : true);
+      sight.set(i, o.lineOfSight ? o.lineOfSight(c, extDots[i].pos) : true);
     }
     for (const [j, d] of extDots.entries()) {
       ndc.copy(d.pos).project(cam());

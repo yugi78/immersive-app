@@ -818,20 +818,42 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Interface créée à la fin de l'intro (pas de visite pendant l'ouverture).
   // L'interface publique lance et quitte la visite par le scénario (passages : trajet
   // éventuel entre la vue extérieure et la visite) ; le reste passe à la visite.
-  // Points d'œuvre du parcours animé : rien entre la caméra et l'œuvre (scan, maquettes).
+  // Points d'œuvre du parcours animé : rien entre la caméra et l'œuvre (scan, maquettes,
+  // nuages de splats). Les splats se testent sur la carte graphique, lecture différée (une
+  // mesure à la fois, au plus 4 par seconde) : la réponse arrive une ou deux images après.
   const lineOfSight = (() => {
     const ray = new Raycaster();
     const dir = new Vector3();
+    const ndc = new Vector3();
     let targets: Object3D[] | null = null;
-    return (from: Vector3, to: Vector3) => {
+    const splatSight = new Map<string, boolean>();
+    let busy = false;
+    let last = 0;
+    return (cam: Camera, to: Vector3) => {
       targets ??= pickTargets;
+      const from = cam.getWorldPosition(new Vector3());
       dir.subVectors(to, from);
       const d = dir.length();
       if (d < 0.5) return true;
       ray.set(from, dir.normalize());
       ray.near = 0.1;
       ray.far = d - 0.6;
-      return ray.intersectObjects(targets, true).length === 0;
+      if (ray.intersectObjects(targets, true).length) return false;
+      const key = `${to.x},${to.y},${to.z}`;
+      const now = performance.now();
+      ndc.copy(to).project(cam);
+      if (!busy && now - last > 250 && ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) {
+        busy = true;
+        last = now;
+        // Marge : l'œuvre posée sur le nuage ne se cache pas elle-même.
+        const margin = Math.max(0.6, d * 0.03);
+        splats
+          .pickDistanceAsync(cam, new Vector2(ndc.x, ndc.y))
+          .then((hit) => splatSight.set(key, hit === null || hit > d - margin))
+          .catch(() => splatSight.delete(key))
+          .finally(() => (busy = false));
+      }
+      return splatSight.get(key) ?? true;
     };
   })();
 
@@ -1254,7 +1276,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
+  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, splats, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
   if (debug) Object.assign(window, { __viewer: debugHandle });
 
   // Diagnostic des performances (`?perf`, en ligne aussi ; rien n'est enregistré).

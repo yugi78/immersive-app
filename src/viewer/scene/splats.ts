@@ -36,7 +36,7 @@ export type SplatsOptions = {
 export function createSplats(o: SplatsOptions) {
   const roots = new Map<string, Group>();
   const meshes = new Map<string, SplatMesh>();
-  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, stats: () => null, setDetail() {}, setEnabled() {}, dispose() {} };
+  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setEnabled() {}, dispose() {} };
 
   const spark = new SparkRenderer({
     renderer: o.renderer,
@@ -108,6 +108,11 @@ export function createSplats(o: SplatsOptions) {
      * surface de splats visible, ou null (rien de visible à cet endroit, nuages masqués).
      */
     pickDistance: (camera: Camera, ndc: Vector2) => (spark.visible ? pickDepth(o.renderer, spark, camera, ndc) : null),
+    /**
+     * Même mesure sans attendre la carte graphique (lecture différée) : pour les tests répétés
+     * pendant les trajets, qui ne doivent pas bloquer l'image.
+     */
+    pickDistanceAsync: async (camera: Camera, ndc: Vector2) => (spark.visible ? pickDepthAsync(o.renderer, spark, camera, ndc) : null),
     /** Splats affichés à la dernière image. */
     stats: () => ({ active: spark.activeSplats }),
     /** Détail (1 : réglage de l'appareil ; 0,5 : moitié moins de splats par image). */
@@ -166,7 +171,8 @@ const savedClear = new Color();
 const pickRay = new Vector3();
 const pickAhead = new Vector3();
 
-function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): number | null {
+/** Dessine la profondeur des splats au seul pixel visé ; renvoie ce pixel et le cosinus du rayon. */
+function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2) {
   const mat = spark.material as unknown as SparkMaterial;
   if (!mat.uniforms.pickDepth) return null;
   const size = renderer.getDrawingBufferSize(new Vector2());
@@ -176,31 +182,56 @@ function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera
     const full = renderer.extensions.has('EXT_float_blend') && renderer.extensions.has('EXT_color_buffer_float');
     pickTarget = new WebGLRenderTarget(size.x, size.y, { type: full ? FloatType : HalfFloatType, depthBuffer: false });
   }
+  // Seul le pixel visé est dessiné (ciseaux).
+  const x = Math.min(size.x - 1, Math.max(0, Math.floor((ndc.x * 0.5 + 0.5) * size.x)));
+  const y = Math.min(size.y - 1, Math.max(0, Math.floor((ndc.y * 0.5 + 0.5) * size.y)));
+  pickTarget.scissor.set(x, y, 1, 1);
+  pickTarget.scissorTest = true;
   const prevTarget = renderer.getRenderTarget();
   const prevAlpha = renderer.getClearAlpha();
   renderer.getClearColor(savedClear);
   const layers = camera.layers.mask;
   camera.layers.set(PICK_LAYER);
   mat.uniforms.pickDepth.value = true;
+  // Pas de mise à jour de Spark pendant ce rendu : elle ne garderait que les nuages visibles
+  // sur la couche de pointage (aucun) et viderait l'affichage jusqu'à la mise à jour suivante.
+  const autoUpdate = spark.autoUpdate;
+  spark.autoUpdate = false;
   try {
     renderer.setRenderTarget(pickTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(spark.parent!, camera);
   } finally {
+    spark.autoUpdate = autoUpdate;
     mat.uniforms.pickDepth.value = false;
     camera.layers.mask = layers;
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(savedClear, prevAlpha);
   }
-  const x = Math.min(size.x - 1, Math.max(0, Math.floor((ndc.x * 0.5 + 0.5) * size.x)));
-  const y = Math.min(size.y - 1, Math.max(0, Math.floor((ndc.y * 0.5 + 0.5) * size.y)));
-  renderer.readRenderTargetPixels(pickTarget, x, y, 1, 1, pickPixel);
-  const [depth, weight, , coverage] = pickPixel;
-  if (!(coverage >= MIN_COVERAGE) || !(weight > 1e-4)) return null;
   // Profondeur (axe de la caméra) → distance le long du rayon.
   camera.getWorldDirection(pickAhead);
   pickRay.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.getWorldPosition(new Vector3())).normalize();
-  const cos = pickRay.dot(pickAhead);
+  return { target: pickTarget, x, y, cos: pickRay.dot(pickAhead) };
+}
+
+function distanceOf(px: Float32Array, cos: number): number | null {
+  const [depth, weight, , coverage] = px;
+  if (!(coverage >= MIN_COVERAGE) || !(weight > 1e-4)) return null;
   return cos > 1e-3 ? depth / weight / cos : null;
+}
+
+function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): number | null {
+  const r = renderPick(renderer, spark, camera, ndc);
+  if (!r) return null;
+  renderer.readRenderTargetPixels(r.target, r.x, r.y, 1, 1, pickPixel);
+  return distanceOf(pickPixel, r.cos);
+}
+
+async function pickDepthAsync(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): Promise<number | null> {
+  const r = renderPick(renderer, spark, camera, ndc);
+  if (!r) return null;
+  const px = new Float32Array(4);
+  await renderer.readRenderTargetPixelsAsync(r.target, r.x, r.y, 1, 1, px);
+  return distanceOf(px, r.cos);
 }
