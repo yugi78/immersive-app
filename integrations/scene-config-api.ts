@@ -37,6 +37,8 @@ const WORKS_SYNC = '/__admin/works-sync';
 const SCAN_TILER = '/__admin/scan-tiler';
 // Import de nuages de splats (local) : conversion en .rad par build-lod.
 const SPLAT_IMPORT = '/__admin/splat-import';
+/** Tri automatique d'un nuage de splats (sol, végétation basse, arbres). */
+const SPLAT_CLASSIFY = '/__admin/splat-classify';
 const SPLAT_MAX = 4 * 1024 * 1024 * 1024;
 const MODEL_MAX = 1024 * 1024 * 1024;
 /** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
@@ -360,6 +362,44 @@ export default function sceneConfigApi(): AstroIntegration {
             });
             logger.info(`tuilage ${slug} lancé`);
             send(200, { ok: true });
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Tri automatique d'un nuage (sol par simulation de tissu, hauteur au-dessus du sol).
+        //   GET  ?project&id                         → { meta } (dernier tri enregistré ou null)
+        //   GET  ?project&id&file&preview            → aperçu binaire (positions, terrain, classes)
+        //   POST ?project&id&action=run  corps : { file, transform, params } → { meta }
+        server.middlewares.use(SPLAT_CLASSIFY, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug } = await projectOf(req.originalUrl ?? req.url);
+            const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+            const models = join(publicProjects, slug, 'models');
+            const id = url.searchParams.get('id') ?? '';
+            const C = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-classify-store.ts', import.meta.url)))) as typeof import('./splat-classify-store');
+            if (req.method === 'GET') {
+              if (url.searchParams.has('preview')) {
+                const buf = await C.previewBuffer(models, slug, id, url.searchParams.get('file') ?? '');
+                res.statusCode = 200;
+                res.setHeader('content-type', 'application/octet-stream');
+                return res.end(buf);
+              }
+              return send(200, { meta: await C.readMeta(models, id) });
+            }
+            if (req.method !== 'POST' || url.searchParams.get('action') !== 'run') return send(405, { error: 'GET, ou POST action=run' });
+            let raw = '';
+            for await (const chunk of req) raw += chunk;
+            const body = JSON.parse(raw || '{}') as { file?: string; transform?: { position?: number[]; rotation?: number[]; scale?: number[] }; params?: object };
+            const t0 = Date.now();
+            const meta = await C.runClassify(models, slug, id, String(body.file ?? ''), body.transform, body.params ?? {});
+            logger.info(`tri ${slug}/${id} : ${meta.count} splats, ${meta.counts.join(' / ')} (${Date.now() - t0} ms)`);
+            send(200, { meta });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

@@ -12,6 +12,7 @@ import { ScanTiler } from './ScanTiler';
 import { SplatImport } from './SplatImport';
 import { NavZones } from './NavZones';
 import { AlignTargets } from './AlignTargets';
+import { SplatClassify } from './SplatClassify';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -476,6 +477,7 @@ export function StructurePanel() {
                 }}
               />
             )}
+            {isSplat(selected) && <SplatClassify object={selected} transform={t} />}
 
             <div className="bo-field">
               <span className="bo-field__label">Rôle dans la scène</span>
