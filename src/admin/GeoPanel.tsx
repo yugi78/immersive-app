@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MathUtils, Vector3, type Group } from 'three';
+import { MathUtils, Vector3, type Group, type Object3D } from 'three';
+import { isSplat } from '../viewer/config/scene-model';
 import type { GeoDef } from '../viewer/config/scene-model';
 import { fromLambert93, lambert93Scale, toLambert93 } from '../viewer/geo/lambert93';
-import { useViewer } from './bridge';
+import { bridge, useGizmoKey, useViewer } from './bridge';
+import { GeoPoints, type GeoPhase } from './GeoPoints';
 import { Icon } from './icons';
 import { activeProject } from './project';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -116,6 +118,12 @@ export function GeoPanel() {
   const [saved, setSaved] = useState<Saved | null>(load);
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [gizmo, setGizmo] = useState<GizmoMode>(null);
+  const [phase, setPhase] = useState<GeoPhase>(null);
+  // Gizmo pris par un point du calage : celui de la scène se libère.
+  const pointGizmo = useGizmoKey();
+  useEffect(() => {
+    if (pointGizmo) setGizmo(null);
+  }, [pointGizmo]);
   const [stats, setStats] = useState<{ drawn: number; loaded: number; loading: number; failed: number } | null>(null);
   const seq = useRef(0);
   const trunk = useRef<Group | null>(null);
@@ -165,8 +173,17 @@ export function GeoPanel() {
   const isShown = (id: string, visible: boolean | undefined) => shown[id] ?? visible !== false;
   useEffect(() => {
     if (!viewer) return;
-    for (const o of state.objects) viewer.objects.setVisible(o.id, isShown(o.id, o.visible));
+    // Pose des points sur la carte : scène masquée ; sur la scène : carte masquée.
+    for (const o of state.objects) viewer.objects.setVisible(o.id, phase !== 'target' && isShown(o.id, o.visible));
+    if (viewer.geo.map) viewer.geo.map.group.visible = phase !== 'source';
   });
+  const pickSources = () => {
+    const vis = state.objects.filter((o) => isShown(o.id, o.visible));
+    return {
+      targets: vis.filter((o) => !isSplat(o)).flatMap((o) => (viewer?.objects.root(o.id) ? [viewer.objects.root(o.id) as Object3D] : [])),
+      splats: vis.some(isSplat),
+    };
+  };
   const latestObjs = useRef(state.objects);
   latestObjs.current = state.objects;
   useEffect(() => {
@@ -185,6 +202,7 @@ export function GeoPanel() {
       return;
     }
     let lastScale = t.scale.x;
+    if (bridge.gizmoKey) bridge.setGizmoKey(null);
     ed.attachObject(
       TRUNK_KEY,
       t,
@@ -411,6 +429,8 @@ export function GeoPanel() {
           </>
         )}
       </div>
+
+      {geo && mapOrigin && <GeoPoints geo={geo} setGeo={setGeo} mapOrigin={mapOrigin} k={k} phase={phase} setPhase={setPhase} pickSources={pickSources} />}
 
       <div className="bo-field">
         <span className="bo-field__label">Objets affichés</span>

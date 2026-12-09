@@ -74,12 +74,25 @@ function geo(v: unknown) {
   if (!Number.isFinite(rot)) throw new Error('geo.rotation : nombre attendu');
   if (!Number.isFinite(scale) || scale < 0.01 || scale > 100) throw new Error('geo.scale : entre 0,01 et 100');
   const mm = (x: number) => Math.round(x * 1000) / 1000;
-  return {
+  if (v.pairs !== undefined && !Array.isArray(v.pairs)) throw new Error('geo.pairs : liste attendue');
+  const raw = (v.pairs ?? []) as unknown[];
+  if (raw.length > 100) throw new Error('geo.pairs : 100 paires au plus');
+  const pairs = raw.map((p, i) => {
+    if (!isObj(p)) throw new Error(`geo.pairs[${i}] : objet attendu`);
+    const at = (key: 'source' | 'target') => (p[key] === undefined || p[key] === null ? undefined : (vec3(p[key], `geo.pairs[${i}].${key}`).map(mm) as [number, number, number]));
+    const source = at('source');
+    const target = at('target');
+    if (!source && !target) throw new Error(`geo.pairs[${i}] : point ou cible attendu`);
+    return clean({ source, target, surface: p.surface === 'mns' ? ('mns' as const) : undefined });
+  });
+  return clean({
     crs: 'EPSG:2154' as const,
     origin: o.map(mm) as [number, number, number],
     rotation: Math.round((((rot % 360) + 540) % 360 - 180) * 1e4) / 1e4,
     scale: Math.round(scale * 1e6) / 1e6,
-  };
+    pairs: pairs.length ? pairs : undefined,
+    lockScale: v.lockScale === true ? true : undefined,
+  });
 }
 /** Copie sans les clés indéfinies (JSON propre). */
 const clean = <T extends Json>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;

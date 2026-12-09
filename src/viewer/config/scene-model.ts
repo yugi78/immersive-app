@@ -692,6 +692,14 @@ export interface GeoDef {
   rotation: number;
   /** Échelle de la scène (1 : ses mètres sont de vrais mètres). */
   scale: number;
+  /**
+   * Calage par points : point de la scène (coordonnées de la scène) → point du terrain
+   * [E, N, altitude] en Lambert 93 ; une paire peut attendre son second point. `surface` :
+   * altitude prise au sol (MNT, par défaut) ou au sursol, toits compris (MNS) du LiDAR HD.
+   */
+  pairs?: { source?: [number, number, number]; target?: [number, number, number]; surface?: 'mns' }[];
+  /** Échelle gardée au calage (seules position et rotation sont calculées). */
+  lockScale?: boolean;
 }
 
 export interface SceneModel {
