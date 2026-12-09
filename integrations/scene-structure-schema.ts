@@ -61,6 +61,7 @@ function splatLod(v: unknown) {
     coneEdge: r(v.coneEdge, 'coneEdge', 0, 180),
     edgeDetail: r(v.edgeDetail, 'edgeDetail', 0, 1),
     behindDetail: r(v.behindDetail, 'behindDetail', 0, 1),
+    releaseSeconds: v.releaseSeconds === undefined ? 3 : r(v.releaseSeconds, 'releaseSeconds', 0, 600),
   };
 }
 
@@ -659,6 +660,7 @@ export function sanitizeStructure(body: unknown) {
       pick: o.pick ? true : undefined,
       color: objectColor(o.color, `${n}.color`),
       shadow: objectShadow(o.shadow, `${n}.shadow`),
+      maxDistance: o.maxDistance === undefined || o.maxDistance === null ? undefined : Math.round(range(o.maxDistance, `${n}.maxDistance`, 1, 100000) as number),
     };
     if (o.type === 'tiled') {
       // Ensemble tuilé : ses paramètres techniques (manifeste, matrice, LOD) sont repris tels quels.
@@ -687,7 +689,7 @@ export function sanitizeStructure(body: unknown) {
     }
     // Nuage de splats (Spark) : fichier, chargement par morceaux, placement.
     const aligned = align(o.align, `${n}.align`);
-    if (o.type === 'splat') return clean({ ...common, type: 'splat', file: str(o.file, `${n}.file`), paged: typeof o.paged === 'boolean' ? o.paged : undefined, transform, align: aligned });
+    if (o.type === 'splat') return clean({ ...common, type: 'splat', file: str(o.file, `${n}.file`), paged: typeof o.paged === 'boolean' ? o.paged : undefined, lodDetail: o.lodDetail === undefined || o.lodDetail === null ? undefined : Math.round((range(o.lodDetail, `${n}.lodDetail`, 0.1, 8) as number) * 100) / 100, transform, align: aligned });
     return clean({
       ...common,
       file: str(o.file, `${n}.file`),

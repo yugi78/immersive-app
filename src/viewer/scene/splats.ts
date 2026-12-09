@@ -1,4 +1,4 @@
-import { Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { splatLodOf, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
@@ -40,7 +40,7 @@ export type SplatsOptions = {
 export function createSplats(o: SplatsOptions) {
   const roots = new Map<string, Group>();
   const meshes = new Map<string, SplatMesh>();
-  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setLod() {}, setEnabled() {}, dispose() {} };
+  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setLod() {}, setLodDetail() {}, worldBounds: (): Box3 | null => null, setEnabled() {}, dispose() {} };
 
   const startLod = splatLodOf(o.lod);
   const startDevice = o.mobile ? startLod.mobile : startLod.desktop;
@@ -62,9 +62,49 @@ export function createSplats(o: SplatsOptions) {
     spark.coneFov = Math.max(def.coneFull, def.coneEdge);
     spark.coneFoveate = def.edgeDetail;
     spark.behindFoveate = def.behindDetail;
+    spark.lodCleanupTimeoutMs = def.releaseSeconds * 1000;
     spark.lodDirty = true;
   }
   applyLod(startLod);
+
+  // BORNES DES NUAGES (repère du nuage) pour la distance d'affichage. Un .rad ne les donne
+  // pas : on les lit dans chaque morceau reçu, au passage vers la carte graphique (le premier
+  // morceau, la racine du LOD, couvre déjà tout le nuage en basse définition).
+  const bounds = new Map<SplatMesh, Box3>();
+  const byPaged = new Map<unknown, SplatMesh>();
+  type Pager = { uploadPage: (page: number, packed: Uint32Array, ...rest: unknown[]) => void; pageToSplatsChunk: ({ splats: unknown } | undefined)[] };
+  let pagerRef: Pager | undefined;
+  Object.defineProperty(spark, 'pager', {
+    configurable: true,
+    get: () => pagerRef,
+    set: (p: Pager | undefined) => {
+      pagerRef = p;
+      if (!p) return;
+      const upload = p.uploadPage.bind(p);
+      p.uploadPage = (page, packed, ...rest) => {
+        const mesh = byPaged.get(p.pageToSplatsChunk[page]?.splats);
+        if (mesh) growBounds(mesh, packed);
+        upload(page, packed, ...rest);
+      };
+    },
+  });
+  function growBounds(mesh: SplatMesh, packed: Uint32Array) {
+    const n = packed.length >> 2;
+    const stride = Math.max(1, Math.floor(n / 4096));
+    let b = bounds.get(mesh);
+    for (let i = 0; i < n; i += stride) {
+      const w1 = packed[i * 4 + 1];
+      const w2 = packed[i * 4 + 2];
+      if (!packed[i * 4] && !w1 && !w2) continue;
+      const x = half(w1 & 0xffff);
+      const y = half(w1 >>> 16);
+      const z = half(w2 & 0xffff);
+      if (!Number.isFinite(x + y + z)) continue;
+      if (!b) bounds.set(mesh, (b = new Box3()));
+      b.expandByPoint(tmpV.set(x, y, z));
+    }
+  }
+  spark.lodCleanupTimeoutMs = startLod.releaseSeconds * 1000;
   spark.name = 'spark';
   o.scene.add(spark);
   installPickDepth(spark);
@@ -94,16 +134,27 @@ export function createSplats(o: SplatsOptions) {
         report();
       },
     });
+    if (obj.lodDetail !== undefined) mesh.lodScale = obj.lodDetail;
     mesh.name = `${obj.id}:splats`;
     root.add(mesh);
     o.scene.add(root);
     roots.set(obj.id, root);
     meshes.set(obj.id, mesh);
+    if (paged) mesh.initialized.then(() => mesh.paged && byPaged.set(mesh.paged, mesh), () => {});
     ready.push(
       mesh.initialized.then(
         () => {
           progress.set(obj.id, 1);
           report();
+          // Nuage entier en mémoire : bornes lues tout de suite (les .rad : au fil des morceaux).
+          if (!mesh.paged) {
+            try {
+              const b = mesh.getBoundingBox(true);
+              if (!b.isEmpty()) bounds.set(mesh, b);
+            } catch {
+              /* bornes indisponibles : pas de distance d'affichage */
+            }
+          }
         },
         (err: unknown) => {
           progress.set(obj.id, 1);
@@ -161,6 +212,21 @@ export function createSplats(o: SplatsOptions) {
       const full = splatLodOf(def);
       applyLod(full, as ? full[as] : undefined);
     },
+    /** Priorité de détail d'un nuage (1 : normale). */
+    setLodDetail(id: string, v: number) {
+      const m = meshes.get(id);
+      if (!m) return;
+      m.lodScale = v;
+      spark.lodDirty = true;
+    },
+    /** Boîte englobante du nuage dans la scène (null : pas encore connue). */
+    worldBounds(id: string, target: Box3): Box3 | null {
+      const m = meshes.get(id);
+      const b = m && bounds.get(m);
+      if (!m || !b) return null;
+      m.updateWorldMatrix(true, false);
+      return target.copy(b).applyMatrix4(m.matrixWorld);
+    },
     /** Nuages affichés (mode « splat ») ou masqués (mode « mesh ») ; visibilité par objet gardée. */
     setEnabled(on: boolean) {
       spark.visible = on;
@@ -205,6 +271,15 @@ function installPickDepth(spark: SparkRenderer) {
     // Version de Spark différente : pointage sur les splats indisponible, rendu inchangé.
     console.warn('[splats] pointage par profondeur indisponible', err);
   }
+}
+
+const tmpV = new Vector3();
+/** Demi-flottant (16 bits) → nombre. */
+function half(h: number) {
+  const e = (h >>> 10) & 0x1f;
+  const f = h & 0x3ff;
+  const v = e === 0 ? f * 2 ** -24 : e === 31 ? (f ? NaN : Infinity) : (1 + f / 1024) * 2 ** (e - 15);
+  return h & 0x8000 ? -v : v;
 }
 
 let pickTarget: WebGLRenderTarget | null = null;

@@ -1,4 +1,4 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
+import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
@@ -197,6 +197,14 @@ export interface Viewer {
     setMap(id: string, flags: MapFlags | undefined): void;
     /** L'objet est-il visé par le pointage (focus, points d'intérêt…), à chaud. */
     setPick(id: string, on: boolean): void;
+    /** Distance d'affichage (m ; undefined : toujours affiché), à chaud. */
+    setMaxDistance(id: string, d: number | undefined): void;
+    /** Priorité de détail d'un nuage de splats (1 : normale), à chaud. */
+    setLodDetail(id: string, v: number | undefined): void;
+    /** Distance de la caméra à la boîte de l'objet (m), ou null (boîte pas encore connue). */
+    distance(id: string): number | null;
+    /** Hors de portée (masqué par sa distance d'affichage). */
+    outOfRange(id: string): boolean;
   };
   /** Éclairage des matériaux éclairés : environnement (couleur unie ou HDR), à chaud. */
   lighting: {
@@ -1163,6 +1171,41 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // retirée (tuiles libérées). En vue aérienne : les objets « masqués en vue aérienne » sont
   // retirés, sauf dans le back-office pendant le dessin des zones de marche (outil ouvert).
   const baseVisible = new Map(model.objects.map((o) => [o.id, o.visible !== false]));
+  // Distance d'affichage (objects[].maxDistance, en mètres) : masqué quand la caméra est plus
+  // loin que cela de sa boîte englobante (5 % de marge au retour) ; un nuage masqué libère
+  // ensuite sa mémoire (splatLod.releaseSeconds).
+  const maxDist = new Map(model.objects.flatMap((o) => (o.maxDistance ? [[o.id, o.maxDistance] as const] : [])));
+  const outOfRange = new Set<string>();
+  const localBoxes = new Map<string, Box3>();
+  const rangeBox = new Box3();
+  function rangeBoxOf(id: string): Box3 | null {
+    if (splats.roots.has(id)) return splats.worldBounds(id, rangeBox);
+    const r = objectRoots.get(id);
+    if (!r) return null;
+    let local = localBoxes.get(id);
+    if (!local) {
+      r.updateWorldMatrix(true, true);
+      const world = new Box3().setFromObject(r);
+      if (world.isEmpty()) return null;
+      local = world.applyMatrix4(r.matrixWorld.clone().invert());
+      localBoxes.set(id, local);
+    }
+    return rangeBox.copy(local).applyMatrix4(r.matrixWorld);
+  }
+  function updateRanges(eye: Vector3) {
+    let changed = false;
+    for (const [id, d] of maxDist) {
+      const b = rangeBoxOf(id);
+      const was = outOfRange.has(id);
+      const out = !!b && b.distanceToPoint(eye) > (was ? d * 0.95 : d);
+      if (out === was) continue;
+      if (out) outOfRange.add(id);
+      else outOfRange.delete(id);
+      applyObjectView(id);
+      changed = true;
+    }
+    if (changed) shadows.invalidate();
+  }
   let groundView = false;
   let navDrawing = false;
   function applyObjectView(id: string) {
@@ -1170,7 +1213,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (!r) return;
     const w = walkCfg();
     const shown = groundView ? !w.groundShow || w.groundShow.includes(id) : !w.aerialHide?.includes(id) || navDrawing;
-    r.visible = (baseVisible.get(id) ?? true) && shown;
+    r.visible = (baseVisible.get(id) ?? true) && shown && !outOfRange.has(id);
   }
   const applyObjectViews = () => {
     for (const id of objectRoots.keys()) applyObjectView(id);
@@ -1408,6 +1451,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     // Au sol dès l'arrivée de la descente, aérien dès la sortie de la marche.
     setGroundView(walk.active);
+    if (maxDist.size) updateRanges(viewCam.position);
     if (!!editorTools?.nav.active !== navDrawing) {
       navDrawing = !navDrawing;
       applyObjectViews();
@@ -1748,6 +1792,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         applyObjectView(id);
         shadows.invalidate();
       },
+      setMaxDistance(id, d) {
+        if (d) maxDist.set(id, d);
+        else maxDist.delete(id);
+        if (!d && outOfRange.delete(id)) {
+          applyObjectView(id);
+          shadows.invalidate();
+        }
+      },
+      setLodDetail(id, v) {
+        splats.setLodDetail(id, v ?? 1);
+      },
+      distance(id) {
+        const b = rangeBoxOf(id);
+        return b ? b.distanceToPoint((editorTools?.viewCamera ?? camera).position) : null;
+      },
+      outOfRange: (id) => outOfRange.has(id),
       setTransform(id, t) {
         const r = objectRoots.get(id);
         // Ensemble tuilé : placé par sa propre matrice (pas de déplacement depuis l'outliner).

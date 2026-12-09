@@ -81,6 +81,11 @@ interface ObjectBase {
   shadow?: ObjectShadow;
   /** Recalage par cibles (back-office) : paires gardées pour reprendre le réglage. */
   align?: AlignDef;
+  /**
+   * Distance d'affichage (m) : masqué quand la caméra est plus loin que cela de sa boîte
+   * englobante (un nuage masqué libère ensuite sa mémoire). Absent : toujours affiché.
+   */
+  maxDistance?: number;
 }
 
 /**
@@ -183,6 +188,8 @@ export interface SplatObject extends ObjectBase {
   transform?: ObjectTransform;
   /** Chargement par morceaux (.rad à niveaux de détail). Absent : vrai pour un .rad. */
   paged?: boolean;
+  /** Priorité de détail face aux autres nuages (1 : normale ; 2 : splats deux fois plus fins à l'écran). */
+  lodDetail?: number;
 }
 
 export type SceneObject = GlbObject | TiledObject | SplatObject;
@@ -763,6 +770,8 @@ export interface SplatLodDef {
   edgeDetail: number;
   /** Détail derrière la caméra (1 : plein). */
   behindDetail: number;
+  /** Délai (s) après lequel un nuage masqué ou hors de portée libère sa mémoire. */
+  releaseSeconds: number;
 }
 export const DEFAULT_SPLAT_LOD: SplatLodDef = {
   desktop: { budget: 2.5, minPixels: 1, memory: 16.8 },
@@ -771,6 +780,7 @@ export const DEFAULT_SPLAT_LOD: SplatLodDef = {
   coneEdge: 75,
   edgeDetail: 0.4,
   behindDetail: 0.03,
+  releaseSeconds: 3,
 };
 /** Réglages complets (valeurs par défaut pour ce qui manque). */
 export const splatLodOf = (d: Partial<SplatLodDef> | undefined): SplatLodDef => ({

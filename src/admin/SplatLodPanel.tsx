@@ -70,6 +70,8 @@ export function SplatLodPanel() {
       <Slider label="Cône réduit (bord)" min={0} max={180} step={1} unit="°" value={lod.coneEdge} onChange={(coneEdge) => set({ coneEdge })} />
       <Slider label="Détail au bord du cône" min={0} max={1} step={0.01} unit={null} value={lod.edgeDetail} onChange={(edgeDetail) => set({ edgeDetail })} />
       <Slider label="Détail derrière la caméra" min={0} max={1} step={0.01} unit={null} value={lod.behindDetail} onChange={(behindDetail) => set({ behindDetail })} />
+      <Slider label="Libérer la mémoire d’un nuage masqué après" min={0} max={60} step={1} unit="s" value={lod.releaseSeconds} onChange={(releaseSeconds) => set({ releaseSeconds })} />
+      <span className="bo-field__hint">Nuage masqué (vue, outliner) ou hors de sa distance d’affichage : ses morceaux sont libérés, puis rechargés à son retour.</span>
 
       {stats && (
         <div className="bo-field__hint bo-mono">
