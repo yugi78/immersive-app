@@ -72,17 +72,57 @@ function CutSubscription({ value, onChange }: { value: string[] | undefined; onC
   );
 }
 
-export function Section({ title, icon, children, actions }: { title: string; icon: ReactNode; children: ReactNode; actions?: ReactNode }) {
+/**
+ * Section repliable des panneaux Scène et Éditeur : un clic sur le titre l'ouvre ou la ferme ;
+ * l'état est gardé par ce navigateur (clé : le titre).
+ */
+export function Section({
+  title,
+  icon,
+  children,
+  actions,
+  defaultOpen = true,
+  keepMounted = false,
+}: {
+  title: string;
+  icon: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  defaultOpen?: boolean;
+  /** Contenu gardé actif une fois replié (masqué seulement) : il pilote la vue 3D (carte…). */
+  keepMounted?: boolean;
+}) {
+  const key = `immersive-app:section:${title}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? defaultOpen : v === '1';
+    } catch {
+      return defaultOpen;
+    }
+  });
+  const toggle = () =>
+    setOpen((o) => {
+      try {
+        localStorage.setItem(key, o ? '0' : '1');
+      } catch {
+        // préférence non gardée
+      }
+      return !o;
+    });
   return (
-    <section className="bo-section">
+    <section className={`bo-section${open ? '' : ' is-closed'}`}>
       <header className="bo-section__head">
-        <span className="bo-section__title">
+        <button type="button" className="bo-section__title" aria-expanded={open} onClick={toggle}>
+          <span className="bo-section__chevron" aria-hidden="true">
+            {open ? <Icon.chevronDown size={14} /> : <Icon.chevronRight size={14} />}
+          </span>
           {icon}
           {title}
-        </span>
-        {actions}
+        </button>
+        {open && actions}
       </header>
-      {children}
+      {keepMounted ? <div hidden={!open}>{children}</div> : open && children}
     </section>
   );
 }
@@ -378,7 +418,6 @@ export function StructurePanel() {
             </li>
           ))}
         </ul>
-        <WorksSync />
       </Section>
 
       {selected && (
@@ -510,16 +549,9 @@ export function StructurePanel() {
         </Inspect>
       )}
 
-      <Section title="Zones de marche" icon={<Icon.route size={16} />}>
-        <NavZones navigation={state.navigation} onChange={(navigation) => setState((s) => ({ ...s, navigation }))} />
-      </Section>
-
-      <Section title="Lumières" icon={<Icon.sun size={16} />}>
-        <LightingSection lighting={state.lighting} objects={objects.map((o) => ({ id: o.id, name: o.name }))} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />
-      </Section>
-
       <Section
         title="Matériaux"
+        defaultOpen={false}
         icon={<Icon.layout size={16} />}
         actions={
           <Button variant="ghost" icon={<Icon.plus size={15} />} title="Nouveau matériau" onClick={addMaterial} />
@@ -548,7 +580,7 @@ export function StructurePanel() {
             </label>
             <Toggle
               label="Sans ombrage (unlit)"
-              hint="Texture affichée telle quelle (éclairage déjà cuit). Décoché : matériau éclairé par l’environnement et les lumières (Lumières ci-dessus) ; s’applique à l’enregistrement"
+              hint="Texture affichée telle quelle (éclairage déjà cuit). Décoché : matériau éclairé par l’environnement et les lumières (section Lumières) ; s’applique à l’enregistrement"
               checked={m.unlit !== false}
               onChange={(v) => patchMaterial(mat, { unlit: v })}
             />
@@ -609,6 +641,18 @@ export function StructurePanel() {
           </div>
           </Inspect>
         )}
+      </Section>
+
+      <Section title="Lumières" defaultOpen={false} icon={<Icon.sun size={16} />}>
+        <LightingSection lighting={state.lighting} objects={objects.map((o) => ({ id: o.id, name: o.name }))} onChange={(lighting) => setState((s) => ({ ...s, lighting }))} />
+      </Section>
+
+      <Section title="Zones de marche" defaultOpen={false} icon={<Icon.route size={16} />}>
+        <NavZones navigation={state.navigation} onChange={(navigation) => setState((s) => ({ ...s, navigation }))} />
+      </Section>
+
+      <Section title="Œuvres : synchronisation" defaultOpen={false} icon={<Icon.link size={16} />}>
+        <WorksSync />
       </Section>
 
       <div className="bo-savebar">

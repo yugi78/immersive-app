@@ -10,7 +10,7 @@ import { INTERFACE_TAB } from './InterfaceTab';
 import { UiGizmo } from './UiGizmo';
 import { uiElements, type DesignConfig } from '../viewer/config/design';
 import { Icon } from './icons';
-import { StructurePanel } from './StructurePanel';
+import { Section, StructurePanel } from './StructurePanel';
 import { GeoPanel } from './GeoPanel';
 import { ImportTools, ObjectEditor } from './ObjectEditor';
 import { EDITOR_TAB, TOOLS_TAB } from './tabs';
@@ -110,6 +110,21 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
 
   // Adresses du projet : bouton de l'en-tête, et rappel après chaque publication réussie.
   const [addresses, setAddresses] = useState<null | 'manual' | 'published'>(null);
+
+  // Textes d'aide coupés à deux lignes (Scène, Éditeur, panneau de droite) : un clic les déplie ou les replie.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('.bo-field__hint');
+      if (!el || !el.closest('.bo-structure, .bo-tools__structure, .bo-inspector')) return;
+      if (el.closest('button')) return;
+      if (!el.classList.contains('is-open') && el.scrollHeight <= el.clientHeight + 1) return;
+      // Dans un interrupteur (label) : le clic déplie le texte sans basculer l'interrupteur.
+      if (el.closest('label')) e.preventDefault();
+      el.classList.toggle('is-open');
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
   const prevSave = useRef(save.kind);
   useEffect(() => {
     if (prevSave.current === 'saving' && save.kind === 'saved') setAddresses('published');
@@ -226,24 +241,22 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
             <p>{SUBTITLES[tab] ?? ''}</p>
           </div>
           <div className="bo-panel__fields">
+            {/* Scène, en local : la structure (scene.json) d'abord, les outils d'affichage (repères, comparaison) ensuite. */}
+            {tab === TOOLS_TAB && isFull && (
+              <section className="bo-tools__structure">
+                <StructurePanel />
+              </section>
+            )}
             <Puck.Fields />
-            {/* Outils, en local : structure de la scène (scene.json) sous les réglages d'édition. */}
             {tab === GEO_TAB && isFull && (
               <>
                 <ObjectEditor />
-                <section className="bo-tools__structure">
-                  <h2>Géoréférencement de la scène</h2>
+                <Section title="Géoréférencement de la scène" icon={<Icon.globe size={16} />} keepMounted>
                   <small className="bo-field__hint">Cale toute la scène sur la carte : tous les objets bougent ensemble. Pour un seul objet, utilisez « Objets » ci-dessus.</small>
-                </section>
-                <GeoPanel />
+                  <GeoPanel />
+                </Section>
                 <ImportTools />
               </>
-            )}
-            {tab === TOOLS_TAB && isFull && (
-              <section className="bo-tools__structure">
-                <h2>Objets 3D et matériaux</h2>
-                <StructurePanel />
-              </section>
             )}
           </div>
         </aside>

@@ -753,7 +753,7 @@ const config: Config<{}, Record<string, unknown>> = {
           <FieldGroup label="Repères" defaultExpanded>
             {fields.showTourHelpers}
           </FieldGroup>
-          <FieldGroup label="Comparer les effets (avec / sans)" defaultExpanded>
+          <FieldGroup label="Comparer les effets (avec / sans)">
             {fields.cmpAtmo}
             {fields.cmpAtmoHeight}
             {fields.cmpAtmoSun}

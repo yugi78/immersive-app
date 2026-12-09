@@ -153,7 +153,7 @@ export function ObjectEditor() {
 export function ImportTools() {
   const { state, dirty } = useStructure();
   return (
-    <Section title="Importer et convertir" icon={<Icon.upload size={16} />}>
+    <Section title="Importer et convertir" defaultOpen={false} icon={<Icon.upload size={16} />}>
       <ModelImport objects={state.objects.map((o) => ({ id: o.id, name: o.name }))} materials={Object.keys(state.materials)} dirty={dirty} />
       <ScanTiler dirty={dirty} />
       <SplatImport dirty={dirty} />

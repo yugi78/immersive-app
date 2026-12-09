@@ -3457,3 +3457,42 @@ select.bo-input {
   min-width: 0;
   flex: 1;
 }
+
+/* Sections repliables (Scène, Éditeur) : le titre ouvre ou ferme la section. */
+button.bo-section__title {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.bo-section__chevron {
+  display: inline-flex;
+  color: var(--bo-muted);
+}
+.bo-section.is-closed .bo-section__head {
+  margin-bottom: 0;
+}
+
+/* Textes d'aide longs (Scène, Éditeur, panneau de droite) : deux lignes, un clic les déplie. */
+.bo-structure .bo-field__hint,
+.bo-tools__structure .bo-field__hint,
+.bo-inspector .bo-field__hint {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  cursor: help;
+}
+.bo-structure .bo-field__hint.is-open,
+.bo-tools__structure .bo-field__hint.is-open,
+.bo-inspector .bo-field__hint.is-open {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
