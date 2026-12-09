@@ -107,10 +107,62 @@ function Num({ label, value, step, unit, onChange }: { label: string; value: num
   );
 }
 
+/**
+ * Export d'un objet en PLY, coordonnées Lambert 93 complètes en double précision (CloudCompare,
+ * QGIS), d'après scene.json tel qu'enregistré.
+ */
+function GeoExport({ objects, savedGeo, dirty }: { objects: { id: string; name: string }[]; savedGeo: boolean; dirty: boolean }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ id: string; text: string; error?: boolean } | null>(null);
+  const base = (id: string) => `/__admin/geo-export?project=${encodeURIComponent(activeProject().slug)}&id=${encodeURIComponent(id)}`;
+  async function run(id: string) {
+    setBusy(id);
+    setMsg(null);
+    try {
+      const r = await fetch(`${base(id)}&check`);
+      const d = (await r.json()) as { ok?: boolean; name?: string; error?: string };
+      if (!r.ok || !d.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      // Téléchargement direct (le fichier est écrit au fil de l'eau par le serveur).
+      const a = document.createElement('a');
+      a.href = base(id);
+      a.download = d.name ?? `${id}-lambert93.ply`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setMsg({ id, text: `Export lancé : ${d.name} (dans les téléchargements du navigateur)` });
+    } catch (err) {
+      setMsg({ id, text: err instanceof Error ? err.message : String(err), error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+  const blocked = !savedGeo || dirty;
+  return (
+    <div className="bo-field">
+      <span className="bo-field__label">Export en Lambert 93</span>
+      <small className="bo-field__hint">
+        Un objet par fichier PLY, en coordonnées Lambert 93 complètes (EPSG:2154, altitudes NGF-IGN69) et en double précision : il s’ouvre à sa place dans CloudCompare ou
+        QGIS, superposable à un nuage LiDAR HD. Maillage : sommets colorés par sa texture et faces ; splats : points colorés, opacité en champ scalaire.
+      </small>
+      {blocked && <p className="bo-warn">{!savedGeo ? 'Enregistrez d’abord la géo-origine (« Enregistrer la structure »).' : 'Modifications non enregistrées : l’export suit scene.json tel qu’enregistré.'}</p>}
+      {objects.map((o) => (
+        <div key={o.id} className="bo-row" style={{ alignItems: 'center' }}>
+          <Button icon={<Icon.upload size={15} />} disabled={blocked || !!busy} onClick={() => run(o.id)}>
+            {busy === o.id ? 'Préparation…' : o.name}
+          </Button>
+          {msg?.id === o.id && <small className={msg.error ? 'bo-warn' : 'bo-field__hint'}>{msg.text}</small>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function GeoPanel() {
   const viewer = useViewer();
   const { state, dirty, status } = useStructure();
   const geo = state.geo;
+  // Géo-origine présente dans scene.json tel qu'enregistré (l'export le lit).
+  const savedGeo = !!(activeProject().cfg as { geo?: unknown }).geo || (!!geo && !dirty);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
   const [searching, setSearching] = useState(false);
@@ -449,6 +501,8 @@ export function GeoPanel() {
           </label>
         ))}
       </div>
+
+      {geo && <GeoExport objects={objectsList} savedGeo={savedGeo} dirty={dirty} />}
 
       <div className="bo-field">
         <Button icon={<Icon.check size={15} />} disabled={!dirty || status?.kind === 'busy'} onClick={() => saveStructure()}>

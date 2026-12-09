@@ -39,6 +39,7 @@ const SCAN_TILER = '/__admin/scan-tiler';
 const SPLAT_IMPORT = '/__admin/splat-import';
 /** Tri automatique d'un nuage de splats (sol, végétation basse, arbres). */
 const SPLAT_CLASSIFY = '/__admin/splat-classify';
+const GEO_EXPORT = '/__admin/geo-export';
 const SPLAT_MAX = 4 * 1024 * 1024 * 1024;
 const MODEL_MAX = 1024 * 1024 * 1024;
 /** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
@@ -401,6 +402,50 @@ export default function sceneConfigApi(): AstroIntegration {
             logger.info(`tri ${slug}/${id} : ${meta.count} splats, ${meta.counts.join(' / ')} (${Date.now() - t0} ms)`);
             send(200, { meta });
           } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Export géoréférencé d'un objet (PLY, Lambert 93 en double précision), d'après
+        // scene.json tel qu'enregistré (géo-origine et placement des objets).
+        //   GET ?project&id&check  → { ok, name } ou { error }
+        //   GET ?project&id        → le fichier .ply (téléchargement)
+        server.middlewares.use(GEO_EXPORT, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          let started = false;
+          try {
+            if (req.method !== 'GET') return send(405, { error: 'GET uniquement' });
+            const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
+            const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
+            const id = url.searchParams.get('id') ?? '';
+            const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { geo?: { origin: [number, number, number]; rotation: number; scale: number }; objects?: { id: string; type?: string; file: string }[] };
+            if (!scene.geo) throw new Error('Scène pas encore géoréférencée (enregistrer d’abord la géo-origine)');
+            const obj = scene.objects?.find((o) => o.id === id);
+            if (!obj) throw new Error(`Objet inconnu : ${id}`);
+            const models = join(publicProjects, slug, 'models');
+            const name = `${slug}-${id}-lambert93.ply`;
+            const X = (await server.ssrLoadModule(fileURLToPath(new URL('./geo-export.ts', import.meta.url)))) as typeof import('./geo-export');
+            if (url.searchParams.has('check')) {
+              if (obj.type === 'splat') {
+                const C = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-classify-store.ts', import.meta.url)))) as typeof import('./splat-classify-store');
+                await C.resolveSource(models, slug, obj.file);
+              } else if (obj.type === 'tiled') throw new Error('Scan en tuiles : export non pris en charge');
+              return send(200, { ok: true, name });
+            }
+            res.statusCode = 200;
+            res.setHeader('content-type', 'application/octet-stream');
+            res.setHeader('content-disposition', `attachment; filename="${name}"`);
+            started = true;
+            const t0 = Date.now();
+            const r = await X.exportObject(repoRoot, models, slug, obj, scene.geo, res);
+            res.end();
+            logger.info(`export Lambert 93 ${slug}/${id} : ${r.vertices} sommets, ${r.faces} faces (${Date.now() - t0} ms)`);
+          } catch (err) {
+            if (started) return res.destroy(err instanceof Error ? err : new Error(String(err)));
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }
         });
