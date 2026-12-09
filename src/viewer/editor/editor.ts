@@ -488,7 +488,7 @@ export function createEditorTools(ctx: EditorContext) {
     if (o) selBox.setFromObject(o);
   }
   /** Gizmo sur la racine d'un objet : déplacer, tourner ou mettre à l'échelle. */
-  function attachObject(key: string, o: Object3D, mode: 'translate' | 'rotate' | 'scale', onChange: (t: ObjTransform) => void) {
+  function attachObject(key: string, o: Object3D, mode: 'translate' | 'rotate' | 'scale', onChange: (t: ObjTransform) => void, opts: { yawOnly?: boolean } = {}) {
     setActiveLook(gizmoKey, false);
     gizmoKey = key;
     gizmoMove = null;
@@ -499,6 +499,8 @@ export function createEditorTools(ctx: EditorContext) {
     // suivent l'objet) ; rotation autour des axes du monde.
     gizmo.setSpace(mode === 'rotate' ? 'world' : 'local');
     gizmo.showX = gizmo.showY = gizmo.showZ = true;
+    // Rotation autour de la verticale seulement (ex. scène posée sur la carte).
+    if (opts.yawOnly && mode === 'rotate') gizmo.showX = gizmo.showZ = false;
     gizmo.attach(o);
     highlight(o);
     return true;

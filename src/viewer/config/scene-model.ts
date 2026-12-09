@@ -678,6 +678,22 @@ export interface NavigationDef {
   zones: NavZone[];
 }
 
+/**
+ * Géoréférencement de la scène (tronc commun) : où est le (0, 0, 0) de la scène dans le
+ * monde réel, sans toucher aux coordonnées de la scène. Un point p de la scène (en mètres)
+ * est en Lambert 93 : origin + k × scale × Ry(rotation) × p, avec X → Est, Y → altitude
+ * (NGF-IGN69), −Z → Nord, et k le facteur d'échelle de la projection au lieu.
+ */
+export interface GeoDef {
+  crs: 'EPSG:2154';
+  /** [E, N, altitude] du (0, 0, 0) de la scène (m). */
+  origin: [number, number, number];
+  /** Rotation autour de la verticale (degrés, sens de three.js) de la scène sur la carte. */
+  rotation: number;
+  /** Échelle de la scène (1 : ses mètres sont de vrais mètres). */
+  scale: number;
+}
+
 export interface SceneModel {
   objects: SceneObject[];
   materials: Record<string, MaterialDef>;
@@ -688,6 +704,8 @@ export interface SceneModel {
   renderMode?: RenderMode;
   /** Zones de marche (déplacement au sol). */
   navigation?: NavigationDef;
+  /** Géoréférencement (absent : scène non placée sur la carte). */
+  geo?: GeoDef;
 }
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
@@ -762,7 +780,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation, geo: raw.geo };
   }
   return fromLegacy(raw);
 }

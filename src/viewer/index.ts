@@ -1,4 +1,4 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
@@ -168,6 +168,12 @@ export interface Viewer {
     setMap(origin: [number, number, number] | null): void;
     /** Carte en cours (conversions scène ↔ Lambert, état des tuiles), ou null. */
     readonly map: IgnMap | null;
+    /**
+     * Scène posée sur la carte (onglet de géoréférencement) : toutes les racines d'objets passent
+     * sous un groupe commun (le « tronc commun »), renvoyé pour être placé ou manipulé au gizmo ;
+     * false : chaque racine retrouve sa place. Les coordonnées propres des objets ne changent pas.
+     */
+    placeScene(on: boolean): Group | null;
   };
   objects: {
     root(id: string): Object3D | null;
@@ -1084,6 +1090,26 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let geoMap: IgnMap | null = null;
   const GEO_FAR = 60_000;
   let geoFar: { cam: PerspectiveCamera; far: number } | null = null;
+  let geoTrunk: Group | null = null;
+  function placeScene(on: boolean): Group | null {
+    if (!on) {
+      if (geoTrunk) {
+        for (const r of [...geoTrunk.children]) scene.add(r);
+        geoTrunk.removeFromParent();
+        geoTrunk = null;
+        shadows.invalidate();
+      }
+      return null;
+    }
+    if (!geoTrunk) {
+      geoTrunk = new Group();
+      geoTrunk.name = 'scene-georeferencee';
+      scene.add(geoTrunk);
+      for (const r of objectRoots.values()) if (r.parent === scene) geoTrunk.add(r);
+      shadows.invalidate();
+    }
+    return geoTrunk;
+  }
   function setGeoMap(origin: [number, number, number] | null) {
     if (!origin) {
       geoMap?.setOrigin(null);
@@ -1580,6 +1606,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     geo: {
       setMap: setGeoMap,
+      placeScene,
       get map() {
         return geoMap?.origin ? geoMap : null;
       },

@@ -598,7 +598,7 @@ export default function sceneConfigApi(): AstroIntegration {
             let raw = '';
             for await (const chunk of req) raw += chunk;
             const { sanitizeStructure } = (await server.ssrLoadModule(structureSchema)) as typeof import('./scene-structure-schema');
-            const { objects, materials, lighting, hasLighting, renderMode, navigation } = sanitizeStructure(JSON.parse(raw));
+            const { objects, materials, lighting, hasLighting, renderMode, navigation, geo } = sanitizeStructure(JSON.parse(raw));
             const { scene: sceneFile, slug } = await projectOf(req.originalUrl ?? req.url);
             const text = await readFile(sceneFile, 'utf8');
             const scene = JSON.parse(text);
@@ -622,6 +622,9 @@ export default function sceneConfigApi(): AstroIntegration {
             // Zones de marche : écrites si présentes, retirées sinon.
             delete scene.navigation;
             if (navigation) out.navigation = navigation;
+            // Géoréférencement : écrit s'il est présent, retiré sinon.
+            delete scene.geo;
+            if (geo) out.geo = geo;
             for (const [k, v] of Object.entries(scene)) if (!(k in out)) out[k] = v;
             const eol = text.includes('\r\n') ? '\r\n' : '\n';
             await writeFile(sceneFile, JSON.stringify(out, null, 2).replace(/\n/g, eol) + eol, 'utf8');

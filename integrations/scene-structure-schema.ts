@@ -62,6 +62,25 @@ function navigation(v: unknown) {
   });
   return zones.length ? { zones } : undefined;
 }
+/** Géoréférencement : origine en Lambert 93 (au millimètre), rotation, échelle. */
+function geo(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new Error('geo : objet attendu');
+  if (v.crs !== 'EPSG:2154') throw new Error('geo.crs : « EPSG:2154 » (Lambert 93) attendu');
+  const o = vec3(v.origin, 'geo.origin');
+  if (o[0] < -500_000 || o[0] > 2_000_000 || o[1] < 5_000_000 || o[1] > 8_000_000 || Math.abs(o[2]) > 10_000) throw new Error('geo.origin : hors de la zone du Lambert 93');
+  const rot = Number(v.rotation);
+  const scale = Number(v.scale);
+  if (!Number.isFinite(rot)) throw new Error('geo.rotation : nombre attendu');
+  if (!Number.isFinite(scale) || scale < 0.01 || scale > 100) throw new Error('geo.scale : entre 0,01 et 100');
+  const mm = (x: number) => Math.round(x * 1000) / 1000;
+  return {
+    crs: 'EPSG:2154' as const,
+    origin: o.map(mm) as [number, number, number],
+    rotation: Math.round((((rot % 360) + 540) % 360 - 180) * 1e4) / 1e4,
+    scale: Math.round(scale * 1e6) / 1e6,
+  };
+}
 /** Copie sans les clés indéfinies (JSON propre). */
 const clean = <T extends Json>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -607,5 +626,5 @@ export function sanitizeStructure(body: unknown) {
   // Mode de rendu (maillages seuls / splats + maillages).
   if (body.renderMode !== undefined && body.renderMode !== 'mesh' && body.renderMode !== 'splat') throw new Error('renderMode : « mesh » ou « splat » attendu');
   const renderMode = body.renderMode as 'mesh' | 'splat' | undefined;
-  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation) };
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation), geo: geo(body.geo) };
 }

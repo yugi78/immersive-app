@@ -3436,3 +3436,24 @@ select.bo-input {
 .bo-georesults__item:focus-visible {
   background: var(--bo-hover, rgba(0, 0, 0, 0.06));
 }
+
+/* Géoréférencement : valeurs de la géo-origine. */
+.bo-geogrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px 8px;
+}
+.bo-geonum {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bo-geonum__box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.bo-geonum__box .bo-input {
+  min-width: 0;
+  flex: 1;
+}

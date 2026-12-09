@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
-import { Vector3 } from 'three';
-import { fromLambert93, toLambert93 } from '../viewer/geo/lambert93';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MathUtils, Vector3, type Group } from 'three';
+import type { GeoDef } from '../viewer/config/scene-model';
+import { fromLambert93, lambert93Scale, toLambert93 } from '../viewer/geo/lambert93';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { activeProject } from './project';
-import { useStructure } from './structureStore';
+import { saveStructure, setStructure, useStructure } from './structureStore';
 import { Button } from './tourFields';
 
 /**
- * GÉORÉFÉRENCEMENT (back-office local), première partie : recherche d'un lieu (géocodage de
- * l'IGN, ou coordonnées tapées) et carte IGN en 3D autour de lui (photographies aériennes sur
- * relief, en tuiles Lambert 93). La carte n'existe que dans cet onglet ; rien n'est enregistré
- * dans la scène (la géo-origine de la scène viendra avec le calage).
+ * GÉORÉFÉRENCEMENT (back-office local).
+ *  - Recherche d'un lieu (géocodage de l'IGN, ou coordonnées tapées) et carte IGN en 3D
+ *    autour de lui (photographies aériennes sur relief, tuiles Lambert 93).
+ *  - Géo-origine de la scène (scene.json « geo ») : le (0, 0, 0) de la scène en Lambert 93,
+ *    rotation autour de la verticale, échelle. La scène entière est posée sur la carte comme
+ *    un tronc commun (les objets gardent leurs coordonnées), déplaçable au gizmo ou par valeurs.
+ * Carte et placement n'existent que dans cet onglet ; tout est rétabli en le quittant.
  */
 const GEOCODE = 'https://data.geopf.fr/geocodage/search';
 const ALTI = 'https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json';
+const TRUNK_KEY = 'geo:scene';
 
 interface Place {
   label: string;
@@ -27,9 +32,10 @@ interface Place {
 }
 interface Saved {
   place: Place;
-  /** Géo-origine de la carte [E, N, altitude]. */
+  /** Centre de la carte [E, N, altitude]. */
   origin: [number, number, number];
 }
+type GizmoMode = 'translate' | 'rotate' | 'scale' | null;
 
 const storeKey = () => `pv-geo-${activeProject().slug}`;
 const load = (): Saved | null => {
@@ -40,6 +46,8 @@ const load = (): Saved | null => {
   }
 };
 const fr = (n: number, d = 2) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Facteur d'échelle du Lambert 93 au point (E, N). */
+const kAt = (e: number, n: number) => lambert93Scale(fromLambert93(e, n)[1]);
 
 /** Coordonnées tapées : « 607622 6880166 » (Lambert 93) ou « 49.0147, 1.7371 » (latitude, longitude). */
 function parseCoords(q: string): Place | null {
@@ -69,33 +77,140 @@ async function altitude(lon: number, lat: number): Promise<number | null> {
   }
 }
 
+/** Champ numérique (virgule acceptée), validé à la sortie ou sur Entrée. */
+function Num({ label, value, step, unit, onChange }: { label: string; value: number; step: number; unit?: string; onChange: (v: number) => void }) {
+  const d = Math.max(0, Math.ceil(-Math.log10(step)));
+  const [text, setText] = useState(fr(value, d));
+  useEffect(() => setText(fr(value, d)), [value, d]);
+  const commit = () => {
+    const n = Number(text.replace(/\s/g, '').replace(',', '.'));
+    if (Number.isFinite(n)) onChange(n);
+    else setText(fr(value, d));
+  };
+  return (
+    <label className="bo-geonum">
+      <span className="bo-field__hint">{label}</span>
+      <span className="bo-geonum__box">
+        <input
+          className="bo-input"
+          inputMode="decimal"
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+        />
+        {unit && <span className="bo-field__hint">{unit}</span>}
+      </span>
+    </label>
+  );
+}
+
 export function GeoPanel() {
   const viewer = useViewer();
-  const { state } = useStructure();
+  const { state, dirty, status } = useStructure();
+  const geo = state.geo;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<Saved | null>(load);
-  const [showScene, setShowScene] = useState(true);
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const [gizmo, setGizmo] = useState<GizmoMode>(null);
   const [stats, setStats] = useState<{ drawn: number; loaded: number; loading: number; failed: number } | null>(null);
   const seq = useRef(0);
+  const trunk = useRef<Group | null>(null);
+
+  // Centre de la carte : le dernier lieu cherché, sinon la géo-origine de la scène.
+  const mapOrigin: [number, number, number] | null = saved?.origin ?? geo?.origin ?? null;
+  const k = geo ? kAt(geo.origin[0], geo.origin[1]) : mapOrigin ? kAt(mapOrigin[0], mapOrigin[1]) : 1;
+  const setGeo = (g: GeoDef | undefined) => setStructure((s) => ({ ...s, geo: g }));
+  const latest = useRef({ geo, mapOrigin, k });
+  latest.current = { geo, mapOrigin, k };
 
   // Carte : affichée dans cet onglet seulement.
+  const originKey = mapOrigin?.join(',');
   useEffect(() => {
     if (!viewer) return;
-    viewer.geo.setMap(saved?.origin ?? null);
+    viewer.geo.setMap(latest.current.mapOrigin);
     return () => viewer.geo.setMap(null);
-  }, [viewer, saved]);
+  }, [viewer, originKey]);
 
-  // Scène masquée ou affichée par-dessus la carte ; visibilité enregistrée rétablie en sortant.
+  // Scène posée sur la carte (tronc commun) ; rendue à sa place en quittant l'onglet.
   useEffect(() => {
     if (!viewer) return;
-    for (const o of state.objects) viewer.objects.setVisible(o.id, showScene && o.visible !== false);
+    trunk.current = viewer.geo.placeScene(true);
     return () => {
-      for (const o of state.objects) viewer.objects.setVisible(o.id, o.visible !== false);
+      viewer.editor?.detachGizmo(TRUNK_KEY);
+      viewer.geo.placeScene(false);
+      trunk.current = null;
     };
-  }, [viewer, showScene, state.objects]);
+  }, [viewer]);
+  // Placement du tronc d'après la géo-origine (sans géo-origine : au centre de la carte, tel quel).
+  useEffect(() => {
+    const t = trunk.current;
+    if (!t) return;
+    if (geo && mapOrigin) {
+      t.position.set(geo.origin[0] - mapOrigin[0], geo.origin[2] - mapOrigin[2], -(geo.origin[1] - mapOrigin[1]));
+      t.rotation.set(0, MathUtils.degToRad(geo.rotation), 0);
+      t.scale.setScalar(k * geo.scale);
+    } else {
+      t.position.set(0, 0, 0);
+      t.rotation.set(0, 0, 0);
+      t.scale.setScalar(1);
+    }
+    t.updateMatrixWorld(true);
+  }, [geo, originKey, k]);
+
+  // Objets affichés (dans cet onglet seulement) ; visibilité enregistrée rétablie en sortant.
+  const isShown = (id: string, visible: boolean | undefined) => shown[id] ?? visible !== false;
+  useEffect(() => {
+    if (!viewer) return;
+    for (const o of state.objects) viewer.objects.setVisible(o.id, isShown(o.id, o.visible));
+  });
+  const latestObjs = useRef(state.objects);
+  latestObjs.current = state.objects;
+  useEffect(() => {
+    if (!viewer) return;
+    return () => {
+      for (const o of latestObjs.current) viewer.objects.setVisible(o.id, o.visible !== false);
+    };
+  }, [viewer]);
+
+  // Gizmo sur le tronc : déplacer, tourner autour de la verticale, échelle uniforme.
+  useEffect(() => {
+    const ed = viewer?.editor;
+    const t = trunk.current;
+    if (!ed || !t || !gizmo || !geo) {
+      ed?.detachGizmo(TRUNK_KEY);
+      return;
+    }
+    let lastScale = t.scale.x;
+    ed.attachObject(
+      TRUNK_KEY,
+      t,
+      gizmo,
+      () => {
+        const { geo: g, mapOrigin: m, k: kk } = latest.current;
+        if (!g || !m) return;
+        if (gizmo === 'scale') {
+          // Échelle uniforme : l'axe qui a le plus bougé donne la valeur.
+          const s = [t.scale.x, t.scale.y, t.scale.z].reduce((a, b) => (Math.abs(b - lastScale) > Math.abs(a - lastScale) ? b : a), lastScale);
+          t.scale.setScalar(s);
+          lastScale = s;
+        }
+        if (gizmo === 'rotate') t.rotation.set(0, t.rotation.y, 0);
+        setGeo({
+          crs: 'EPSG:2154',
+          origin: [m[0] + t.position.x, m[1] - t.position.z, m[2] + t.position.y],
+          rotation: Math.round(MathUtils.radToDeg(t.rotation.y) * 1e4) / 1e4,
+          scale: Math.round((t.scale.x / kk) * 1e6) / 1e6,
+        });
+      },
+      { yawOnly: true },
+    );
+    return () => ed.detachGizmo(TRUNK_KEY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, gizmo, !!geo]);
 
   // État des tuiles.
   useEffect(() => {
@@ -146,6 +261,15 @@ export function GeoPanel() {
     return () => window.clearTimeout(id);
   }, [query]);
 
+  const lookAtTrunk = () => {
+    const ed = viewer?.editor;
+    const t = trunk.current;
+    if (!ed) return;
+    const c = t ? t.position.clone() : new Vector3();
+    ed.setViewMode('orbit');
+    ed.placeObserver(c.clone().add(new Vector3(0, 350, 350)), c);
+  };
+
   async function go(place: Place) {
     const z = (await altitude(place.lon, place.lat)) ?? 0;
     const next: Saved = { place, origin: [place.x, place.y, z] };
@@ -153,13 +277,23 @@ export function GeoPanel() {
     setSaved(next);
     setResults([]);
     setQuery('');
-    // Vue de contrôle au-dessus du lieu.
     const ed = viewer?.editor;
     if (ed) {
       ed.setViewMode('orbit');
       ed.placeObserver(new Vector3(0, 450, 450), new Vector3(0, 0, 0));
     }
   }
+  /** Carte recentrée sur la géo-origine de la scène. */
+  function centerOnScene() {
+    if (!geo) return;
+    const [lon, lat] = fromLambert93(geo.origin[0], geo.origin[1]);
+    const next: Saved = { place: { label: 'Géo-origine de la scène', x: geo.origin[0], y: geo.origin[1], lon, lat }, origin: [...geo.origin] };
+    localStorage.setItem(storeKey(), JSON.stringify(next));
+    setSaved(next);
+    lookAtTrunk();
+  }
+
+  const objectsList = useMemo(() => state.objects.map((o) => ({ id: o.id, name: o.name ?? o.id, visible: o.visible })), [state.objects]);
 
   return (
     <section className="bo-tools__structure">
@@ -193,55 +327,120 @@ export function GeoPanel() {
             ))}
           </ul>
         )}
+        {saved && (
+          <small className="bo-field__hint">
+            Carte centrée sur : {saved.place.label} — E {fr(saved.origin[0])} · N {fr(saved.origin[1])} · alt. {fr(saved.origin[2])} m
+          </small>
+        )}
+        {mapOrigin && stats && (
+          <small className="bo-field__hint">
+            Tuiles : {stats.drawn} affichées, {stats.loaded} en mémoire{stats.loading ? `, ${stats.loading} en chargement` : ''}
+          </small>
+        )}
       </div>
 
-      {saved ? (
-        <div className="bo-field">
-          <span className="bo-field__label">Carte</span>
-          <span>{saved.place.label}</span>
-          <small className="bo-field__hint">
-            Centre de la carte : E {fr(saved.origin[0])} m · N {fr(saved.origin[1])} m · altitude {fr(saved.origin[2])} m (Lambert 93, NGF-IGN69) — GPS{' '}
-            {fr(saved.place.lat, 6)} ; {fr(saved.place.lon, 6)}
-          </small>
-          <label className="bo-check">
-            <input type="checkbox" checked={showScene} onChange={(e) => setShowScene(e.currentTarget.checked)} /> Afficher la scène par-dessus (pas
-            encore calée sur la carte)
-          </label>
-          <div className="bo-row">
+      <div className="bo-field">
+        <span className="bo-field__label">Géo-origine de la scène</span>
+        <small className="bo-field__hint">
+          Le point (0, 0, 0) de la scène placé dans le monde réel (Lambert 93, altitudes NGF-IGN69), avec une rotation autour de la verticale et
+          une échelle. Toute la scène suit comme un seul bloc ; les objets gardent leurs coordonnées.
+        </small>
+        {!geo ? (
+          <>
+            <p className="bo-field__hint">Scène pas encore placée : elle est montrée au centre de la carte, sans calage.</p>
             <Button
-              icon={<Icon.target size={15} />}
-              disabled={!viewer?.editor}
-              onClick={() => {
-                viewer?.editor?.setViewMode('orbit');
-                viewer?.editor?.placeObserver(new Vector3(0, 450, 450), new Vector3(0, 0, 0));
-              }}
+              icon={<Icon.pin size={15} />}
+              disabled={!saved}
+              onClick={() => saved && setGeo({ crs: 'EPSG:2154', origin: [...saved.origin], rotation: 0, scale: 1 })}
             >
-              Recentrer la vue
+              Poser la scène au centre de la carte
             </Button>
-            <Button
-              variant="ghost"
-              icon={<Icon.trash size={15} />}
-              onClick={() => {
-                localStorage.removeItem(storeKey());
-                setSaved(null);
-              }}
-            >
-              Retirer la carte
-            </Button>
-          </div>
-          {stats && (
+            {!saved && <small className="bo-field__hint">Cherchez d’abord le lieu.</small>}
+          </>
+        ) : (
+          <>
+            <div className="bo-geogrid">
+              <Num label="E (X)" value={geo.origin[0]} step={0.01} unit="m" onChange={(v) => setGeo({ ...geo, origin: [v, geo.origin[1], geo.origin[2]] })} />
+              <Num label="N (Y)" value={geo.origin[1]} step={0.01} unit="m" onChange={(v) => setGeo({ ...geo, origin: [geo.origin[0], v, geo.origin[2]] })} />
+              <Num label="Altitude" value={geo.origin[2]} step={0.01} unit="m" onChange={(v) => setGeo({ ...geo, origin: [geo.origin[0], geo.origin[1], v] })} />
+              <Num label="Rotation" value={geo.rotation} step={0.01} unit="°" onChange={(v) => setGeo({ ...geo, rotation: v })} />
+              <Num label="Échelle" value={geo.scale} step={0.0001} onChange={(v) => v > 0 && setGeo({ ...geo, scale: v })} />
+            </div>
             <small className="bo-field__hint">
-              Tuiles : {stats.drawn} affichées, {stats.loaded} en mémoire{stats.loading ? `, ${stats.loading} en chargement` : ''}
-              {stats.failed ? `, ${stats.failed} en échec` : ''}
+              GPS {fr(fromLambert93(geo.origin[0], geo.origin[1])[1], 6)} ; {fr(fromLambert93(geo.origin[0], geo.origin[1])[0], 6)} · facteur
+              du Lambert 93 ici : {fr((k - 1) * 1000, 2)} mm/m (pris en compte)
             </small>
-          )}
-        </div>
-      ) : (
-        <p className="bo-field__hint">Cherchez un lieu pour afficher la carte autour de lui.</p>
-      )}
+            <div className="bo-row">
+              <Button on={gizmo === 'translate'} icon={<Icon.move size={15} />} disabled={!viewer?.editor} onClick={() => setGizmo(gizmo === 'translate' ? null : 'translate')}>
+                Déplacer
+              </Button>
+              <Button on={gizmo === 'rotate'} icon={<Icon.rotate size={15} />} disabled={!viewer?.editor} onClick={() => setGizmo(gizmo === 'rotate' ? null : 'rotate')}>
+                Tourner
+              </Button>
+              <Button on={gizmo === 'scale'} icon={<Icon.frame size={15} />} disabled={!viewer?.editor} onClick={() => setGizmo(gizmo === 'scale' ? null : 'scale')}>
+                Échelle
+              </Button>
+            </div>
+            <div className="bo-row">
+              <Button variant="ghost" icon={<Icon.target size={15} />} onClick={lookAtTrunk}>
+                Voir la scène
+              </Button>
+              <Button variant="ghost" icon={<Icon.map size={15} />} onClick={centerOnScene}>
+                Centrer la carte sur la scène
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<Icon.pin size={15} />}
+                disabled={!saved}
+                title="Garde la rotation et l’échelle"
+                onClick={() => saved && setGeo({ ...geo, origin: [...saved.origin] })}
+              >
+                Amener au centre de la carte
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<Icon.trash size={15} />}
+                onClick={() => {
+                  setGizmo(null);
+                  setGeo(undefined);
+                }}
+              >
+                Retirer le géoréférencement
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="bo-field">
+        <span className="bo-field__label">Objets affichés</span>
+        <small className="bo-field__hint">Dans cet onglet seulement (la visibilité enregistrée ne change pas).</small>
+        {objectsList.map((o) => (
+          <label key={o.id} className="bo-check">
+            <input
+              type="checkbox"
+              checked={isShown(o.id, o.visible)}
+              onChange={(e) => {
+                const v = e.currentTarget.checked;
+                setShown((s) => ({ ...s, [o.id]: v }));
+              }}
+            />{' '}
+            {o.name}
+          </label>
+        ))}
+      </div>
+
+      <div className="bo-field">
+        <Button icon={<Icon.check size={15} />} disabled={!dirty || status?.kind === 'busy'} onClick={() => saveStructure()}>
+          Enregistrer la structure
+        </Button>
+        {dirty && <small className="bo-field__hint">Géo-origine modifiée : enregistrer pour la garder dans scene.json.</small>}
+        {status && <small className={status.kind === 'error' ? 'bo-warn' : 'bo-field__hint'}>{status.text}</small>}
+      </div>
+
       <small className="bo-field__hint">
         Photographies aériennes et relief : © IGN – Géoplateforme (données ouvertes, Licence Ouverte Etalab 2.0). Carte affichée seulement dans cet onglet,
-        en local ; rien n’est enregistré dans la scène.
+        en local.
       </small>
     </section>
   );
