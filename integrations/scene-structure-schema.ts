@@ -32,11 +32,14 @@ function align(v: unknown, n: string) {
   const mm = (p: [number, number, number]) => p.map((x) => Math.round(x * 1000) / 1000) as [number, number, number];
   const pairs = v.pairs.map((p: unknown, i: number) => {
     if (!isObj(p)) throw new Error(`${n}.pairs[${i}] : objet attendu`);
-    const at = (k: 'source' | 'target') => (p[k] === undefined || p[k] === null ? undefined : mm(vec3(p[k], `${n}.pairs[${i}].${k}`)));
+    const at = (k: 'source' | 'target' | 'lambert') => (p[k] === undefined || p[k] === null ? undefined : mm(vec3(p[k], `${n}.pairs[${i}].${k}`)));
     const source = at('source');
     const target = at('target');
-    if (!source && !target) throw new Error(`${n}.pairs[${i}] : point ou cible attendu`);
-    return clean({ source, target });
+    const lambert = at('lambert');
+    if (target && lambert) throw new Error(`${n}.pairs[${i}] : cible sur un objet ou sur la carte, pas les deux`);
+    if (!source && !target && !lambert) throw new Error(`${n}.pairs[${i}] : point ou cible attendu`);
+    if (p.surface !== undefined && p.surface !== 'mns') throw new Error(`${n}.pairs[${i}].surface : « mns » ou absent`);
+    return clean({ source, target, lambert, surface: lambert && p.surface === 'mns' ? 'mns' : undefined });
   });
   return pairs.length ? { pairs } : undefined;
 }

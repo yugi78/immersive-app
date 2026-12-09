@@ -44,7 +44,7 @@ async function gridValue(layer: string, e: number, n: number): Promise<number | 
   return null;
 }
 /** Altitude NGF-IGN69 au point : LiDAR HD (sol ou sursol), sinon RGE ALTI (sol, plus grossier). */
-async function heightAt(e: number, n: number, surface: 'mnt' | 'mns'): Promise<{ h: number; from: string } | null> {
+export async function heightAt(e: number, n: number, surface: 'mnt' | 'mns'): Promise<{ h: number; from: string } | null> {
   const z = await gridValue(LAYER[surface], e, n);
   if (z !== null) return { h: z, from: surface === 'mns' ? 'LiDAR HD, sursol' : 'LiDAR HD, sol' };
   const g = await gridValue(RGE, e, n);

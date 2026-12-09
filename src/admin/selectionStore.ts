@@ -5,6 +5,12 @@ import { useSyncExternalStore } from 'react';
  * et l'onglet Éditeur (placement, calage, tri) : passer de l'un à l'autre garde la sélection.
  */
 let selected: string | null = null;
+/** Recalage d'un objet en cours de pose : il règle seul ce qui est affiché (objets, carte). */
+let aligning = false;
+export const setAligning = (on: boolean) => {
+  aligning = on;
+};
+export const isAligning = () => aligning;
 const listeners = new Set<() => void>();
 
 type Next = string | null | ((prev: string | null) => string | null);

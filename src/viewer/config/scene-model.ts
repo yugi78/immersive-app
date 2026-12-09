@@ -95,7 +95,16 @@ interface ObjectBase {
  * position, rotation, échelle uniforme.
  */
 export interface AlignDef {
-  pairs: { source?: [number, number, number]; target?: [number, number, number] }[];
+  pairs: {
+    /** Point sur l'objet (dans son repère). */
+    source?: [number, number, number];
+    /** Cible sur un autre objet (repère de la scène). */
+    target?: [number, number, number];
+    /** Ou cible sur la carte IGN : Lambert 93 [E, N, altitude NGF-IGN69], convertie par la géo-origine. */
+    lambert?: [number, number, number];
+    /** Altitude de la cible de carte : sursol (toits) au lieu du sol. */
+    surface?: 'mns';
+  }[];
 }
 
 /**

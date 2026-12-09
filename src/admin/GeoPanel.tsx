@@ -9,6 +9,7 @@ import { GeoVisitorMap } from './GeoVisitorMap';
 import { Icon } from './icons';
 import { activeProject } from './project';
 import { saveStructure, setStructure, useStructure } from './structureStore';
+import { isAligning } from './selectionStore';
 import { Button } from './tourFields';
 
 /**
@@ -50,7 +51,7 @@ const load = (): Saved | null => {
 };
 const fr = (n: number, d = 2) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 /** Facteur d'échelle du Lambert 93 au point (E, N). */
-const kAt = (e: number, n: number) => lambert93Scale(fromLambert93(e, n)[1]);
+export const kAt = (e: number, n: number) => lambert93Scale(fromLambert93(e, n)[1]);
 
 /** Coordonnées tapées : « 607622 6880166 » (Lambert 93) ou « 49.0147, 1.7371 » (latitude, longitude). */
 function parseCoords(q: string): Place | null {
@@ -227,6 +228,8 @@ export function GeoPanel() {
   useEffect(() => {
     if (!viewer) return;
     // Pose des points sur la carte : scène masquée ; sur la scène : carte masquée.
+    // Recalage d'un objet en cours (panneau de l'objet) : il règle lui-même l'affichage.
+    if (isAligning()) return;
     for (const o of state.objects) viewer.objects.setVisible(o.id, phase !== 'target' && isShown(o.id, o.visible));
     if (viewer.geo.map) viewer.geo.map.group.visible = phase !== 'source';
   });

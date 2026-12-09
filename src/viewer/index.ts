@@ -184,6 +184,8 @@ export interface Viewer {
      * false : chaque racine retrouve sa place. Les coordonnées propres des objets ne changent pas.
      */
     placeScene(on: boolean): Group | null;
+    /** Groupe de la scène posée sur la carte (onglet Éditeur), ou null : repère vue ↔ scène. */
+    readonly trunk: Group | null;
     /** Carte des visiteurs (geo.map), mise à jour à chaud ; undefined : retirée. */
     setVisitor(geo: GeoDef | undefined): void;
   };
@@ -1781,6 +1783,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setMap: setGeoMap,
       placeScene,
       setVisitor: setVisitorMap,
+      get trunk() {
+        return geoTrunk;
+      },
       get map() {
         return geoMap?.origin ? geoMap : null;
       },
