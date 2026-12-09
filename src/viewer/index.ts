@@ -1,4 +1,4 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
@@ -49,6 +49,7 @@ import { createMapView, enableLayer, LAYER_PLAN, LAYER_WALLS } from './map/mapVi
 import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
 import { newFrame } from './frameBudget';
+import { createIgnMap, type IgnMap } from './geo/ignMap';
 
 /** Fond de repérage des fuites (mode debug). */
 const LEAK_BACKGROUND = new Color('#ff00ff');
@@ -160,6 +161,13 @@ export interface Viewer {
     setLimits(patch: Partial<ScanLimits>): void;
     /** État : tuiles par niveau, mémoire, FPS mesurées, plafond effectif, tuiles en définition maximale. */
     stats(): { perLevel: Record<number, number>; textureMB: number; loading: number; fps: number; cap: number | null; top: { level: number; granted: number; wanted: number } } | null;
+  };
+  /** Carte IGN (photos aériennes sur relief) autour d'une géo-origine Lambert 93 (back-office local). */
+  geo: {
+    /** Affiche la carte autour de [E, N, altitude] (Lambert 93, NGF-IGN69) ; null : la retire. */
+    setMap(origin: [number, number, number] | null): void;
+    /** Carte en cours (conversions scène ↔ Lambert, état des tuiles), ou null. */
+    readonly map: IgnMap | null;
   };
   objects: {
     root(id: string): Object3D | null;
@@ -1072,6 +1080,26 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     return Math.min(MathUtils.smoothstep(p, 0, fade), 1 - MathUtils.smoothstep(p, 1 - fade, 1));
   }
 
+  // Carte IGN du géoréférencement (créée à la première demande, retirée hors de l'onglet).
+  let geoMap: IgnMap | null = null;
+  const GEO_FAR = 60_000;
+  let geoFar: { cam: PerspectiveCamera; far: number } | null = null;
+  function setGeoMap(origin: [number, number, number] | null) {
+    if (!origin) {
+      geoMap?.setOrigin(null);
+      geoMap?.group.removeFromParent();
+      if (geoFar) {
+        geoFar.cam.far = geoFar.far;
+        geoFar.cam.updateProjectionMatrix();
+        geoFar = null;
+      }
+      return;
+    }
+    geoMap ??= createIgnMap();
+    geoMap.setOrigin(origin);
+    if (!geoMap.group.parent) scene.add(geoMap.group);
+  }
+
   function frame(delta: number) {
     // Nouvelle image : la place du calcul lourd de l'image est libre (voir frameBudget).
     newFrame();
@@ -1230,6 +1258,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       editorTools!.setExperienceLook(lookPoint);
     } else cutaway.setObserver(null, null, null, null);
     viewCam.updateMatrixWorld();
+    // Carte IGN (géoréférencement) : tuiles choisies selon la caméra qui rend ; la caméra de
+    // contrôle voit loin tant que la carte est affichée.
+    if (geoMap?.origin) {
+      if (observing && viewCam !== camera && viewCam instanceof PerspectiveCamera && viewCam.far < GEO_FAR) {
+        geoFar ??= { cam: viewCam, far: viewCam.far };
+        viewCam.far = GEO_FAR;
+        viewCam.updateProjectionMatrix();
+      }
+      geoMap.update(viewCam);
+    }
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
     // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
@@ -1540,6 +1578,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setLimits: (patch) => scan?.setLimits(patch),
       stats: () => scan?.stats() ?? null,
     },
+    geo: {
+      setMap: setGeoMap,
+      get map() {
+        return geoMap?.origin ? geoMap : null;
+      },
+    },
     objects: {
       root: (id) => objectRoots.get(id) ?? null,
       setVisible(id, visible) {
@@ -1718,6 +1762,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     debug: debug ? debugHandle : undefined,
     dispose() {
       lighting.dispose();
+      geoMap?.dispose();
       shadows.dispose();
       pointLights.dispose();
       const w = window as unknown as { __viewer?: unknown };

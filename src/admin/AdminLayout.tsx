@@ -11,6 +11,7 @@ import { UiGizmo } from './UiGizmo';
 import { uiElements, type DesignConfig } from '../viewer/config/design';
 import { Icon } from './icons';
 import { StructurePanel } from './StructurePanel';
+import { GeoPanel } from './GeoPanel';
 import { AddressesDialog } from './Addresses';
 import { InspectorPanel } from './inspector';
 import { useViewport, ViewportBar } from './viewport';
@@ -43,16 +44,20 @@ const usePuck = createUsePuck();
  * outils d'édition (en bas).
  */
 export const TOOLS_TAB = 'Outils';
+/** Géoréférencement (administration complète, en local) : carte IGN, calage de la scène. */
+export const GEO_TAB = 'Géoréférencement';
 const TABS: { tab: string; label: string; icon: ReactNode; bottom?: boolean }[] = [
   { tab: 'Expérience', label: 'Expérience', icon: <Icon.play size={20} /> },
   { tab: INTERFACE_TAB, label: 'Interface', icon: <Icon.layout size={20} /> },
   { tab: 'Rendu', label: 'Rendu', icon: <Icon.scene size={20} /> },
+  ...(isFull ? [{ tab: GEO_TAB, label: 'Géoréf.', icon: <Icon.globe size={20} /> }] : []),
   { tab: TOOLS_TAB, label: 'Outils', icon: <Icon.box size={20} />, bottom: true },
 ];
 const SUBTITLES: Record<string, string> = {
   Expérience: 'Intro, boucle d’attente, modes, passages, vue de contrôle',
   [INTERFACE_TAB]: 'Chaque écran : ses contenus et ses éléments ; Styles : la bibliothèque commune',
   Rendu: 'Découpes, brume, couleurs, flou, exposition, bloom',
+  [GEO_TAB]: 'Carte IGN (photos aériennes sur relief), lieu de la scène',
   [TOOLS_TAB]: isFull ? 'Objets 3D et matériaux (en local), repères' : 'Repères (outils d’édition)',
 };
 
@@ -213,6 +218,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
           <div className="bo-panel__fields">
             <Puck.Fields />
             {/* Outils, en local : structure de la scène (scene.json) sous les réglages d'édition. */}
+            {tab === GEO_TAB && isFull && <GeoPanel />}
             {tab === TOOLS_TAB && isFull && (
               <section className="bo-tools__structure">
                 <h2>Objets 3D et matériaux</h2>

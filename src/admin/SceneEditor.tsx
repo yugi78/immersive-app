@@ -737,6 +737,8 @@ const config: Config<{}, Record<string, unknown>> = {
             </FieldGroup>
           )}
         </FieldTab>
+        {/* Géoréférencement : panneau propre (AdminLayout, GeoPanel), aucun réglage Puck. */}
+        {isFull && <FieldTab label="Géoréférencement">{null}</FieldTab>}
         <FieldTab label="Outils">
           <FieldGroup label="Repères" defaultExpanded>
             {fields.showTourHelpers}
