@@ -53,6 +53,9 @@ export default function sceneConfigApi(): AstroIntegration {
     name: 'scene-config-api',
     hooks: {
       'astro:server:setup': ({ server, logger }) => {
+        // Serveur de dev local : pas de délai maximal par requête (Node coupe à 5 min par défaut,
+        // ce qui interrompt l'envoi d'un nuage ou d'un modèle de plusieurs centaines de Mo).
+        if (server.httpServer && 'requestTimeout' in server.httpServer) server.httpServer.requestTimeout = 0;
         // Le back-office ne modifie que le CONTENU (content.json), jamais la structure (scene.json).
         // Chaque requête vise un projet (?project=<slug>) : projects/<slug>/ pour les
         // réglages, public/projects/<slug>/media/ pour les images.

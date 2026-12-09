@@ -112,7 +112,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
       try {
         out = JSON.parse(xhr.responseText);
       } catch {
-        out = { error: 'Réponse invalide (serveur de dev à relancer ?)' };
+        out = { error: xhr.status === 408 ? 'Envoi trop long : le serveur a coupé la requête (serveur de dev à relancer)' : `Réponse invalide du serveur (HTTP ${xhr.status})` };
       }
       if (xhr.status !== 200 || !out.file) return setError(out.error ?? `HTTP ${xhr.status}`);
       set({ source: out.file, name: '' });
