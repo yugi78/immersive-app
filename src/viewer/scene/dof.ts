@@ -100,8 +100,8 @@ export function createDof(renderer: WebGLRenderer, initial: DofConfig, samples: 
     target?.dispose();
     target = new WebGLRenderTarget(size.x, size.y, {
       type: HalfFloatType,
-      // MSAA conservé (le rendu direct est antialiasé) ; la profondeur est résolue avec.
-      samples: 4,
+      // MSAA comme le rendu direct (coupé dans les scènes à splats) ; la profondeur est résolue avec.
+      samples: renderer.getContextAttributes().antialias ? 4 : 0,
       depthTexture: new DepthTexture(size.x, size.y),
     });
     material.uniforms.uTexel.value.set(1 / size.x, 1 / size.y);

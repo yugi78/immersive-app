@@ -325,7 +325,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const cfg = opts.config;
   const debug = opts.debug ?? new URLSearchParams(location.search).has('debug');
 
-  const { renderer, scene } = createRenderer(container, cfg.renderer);
+  // Scène décrite par des OBJETS et des MATÉRIAUX (scene.json) ; l'ancien format à
+  // rôles est converti à la volée. Le code ne connaît aucun nom d'objet.
+  const model = normalizeScene(cfg as unknown as Parameters<typeof normalizeScene>[0]);
+  const matOf = (o: SceneObject): MaterialDef => model.materials[o.material] ?? {};
+  const glbObjects = model.objects.filter((o): o is GlbObject => isGlb(o));
+  const splatObjects = model.objects.filter(isSplat);
+  // Antialiasing matériel coupé dès que la scène a des splats : chaque splat transparent
+  // serait mélangé 4 fois par pixel (≈ 37 → 61 i/s au sol, 2,5 M splats, 1600 × 900).
+  const { renderer, scene } = createRenderer(container, cfg.renderer, { antialias: !splatObjects.length });
   renderer.domElement.style.visibility = 'hidden';
   // Fond affiché pendant le chargement = couleur du ciel (brume).
   container.style.background = cfg.mist.color;
@@ -346,12 +354,6 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   if (start) tagUi(container, designCfg);
   start?.entered.then(() => (gated = false));
 
-  // Scène décrite par des OBJETS et des MATÉRIAUX (scene.json) ; l'ancien format à
-  // rôles est converti à la volée. Le code ne connaît aucun nom d'objet.
-  const model = normalizeScene(cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  const matOf = (o: SceneObject): MaterialDef => model.materials[o.material] ?? {};
-  const glbObjects = model.objects.filter((o): o is GlbObject => isGlb(o));
-  const splatObjects = model.objects.filter(isSplat);
   // Un seul ensemble tuilé pour l'instant (le scan).
   const tiled = model.objects.find(isTiled) ?? null;
   const basisPath = withBase(model.decoders.basisTranscoderPath);

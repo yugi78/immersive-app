@@ -278,7 +278,8 @@ export function createPost(opts: { renderer: WebGLRenderer; dof: Dof; initial?: 
     if (k === key) return;
     release();
     key = k;
-    sceneRT = rt(w, h, { depthBuffer: true, samples: 4, depthTexture: new DepthTexture(w, h) });
+    // MSAA comme le rendu direct (coupé dans les scènes à splats).
+    sceneRT = rt(w, h, { depthBuffer: true, samples: renderer.getContextAttributes().antialias ? 4 : 0, depthTexture: new DepthTexture(w, h) });
     if (dof.enabled) dofRT = rt(w, h);
     if (aoOn()) aoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
     if (airOn()) atmoRT = rt(Math.max(1, w >> 1), Math.max(1, h >> 1));
