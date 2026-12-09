@@ -94,7 +94,15 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   }, [save]);
   const contentDirty = json !== savedJson.current;
   // Administration complète : la structure (Outils, Jour / nuit) est publiée avec le contenu.
-  const structureDirty = useStructure().dirty && isFull;
+  const structure = useStructure();
+  const structureDirty = structure.dirty && isFull;
+  // Carte des visiteurs : l'aperçu suit la géo-origine et ses réglages, même non enregistrés.
+  const viewerForGeo = useViewer();
+  const geoKey = JSON.stringify(structure.state.geo ?? null);
+  useEffect(() => {
+    viewerForGeo?.geo.setVisitor(structure.state.geo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewerForGeo, geoKey]);
   const dirty = contentDirty || structureDirty;
   useEffect(() => setContentDirty(contentDirty), [contentDirty]);
 

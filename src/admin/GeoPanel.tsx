@@ -5,6 +5,7 @@ import type { GeoDef } from '../viewer/config/scene-model';
 import { fromLambert93, lambert93Scale, toLambert93 } from '../viewer/geo/lambert93';
 import { bridge, useGizmoKey, useViewer } from './bridge';
 import { GeoPoints, type GeoPhase } from './GeoPoints';
+import { GeoVisitorMap } from './GeoVisitorMap';
 import { Icon } from './icons';
 import { activeProject } from './project';
 import { saveStructure, setStructure, useStructure } from './structureStore';
@@ -501,6 +502,8 @@ export function GeoPanel() {
           </label>
         ))}
       </div>
+
+      {geo && mapOrigin && <GeoVisitorMap geo={geo} setGeo={setGeo} mapOrigin={mapOrigin} k={k} />}
 
       {geo && <GeoExport objects={objectsList} savedGeo={savedGeo} dirty={dirty} />}
 

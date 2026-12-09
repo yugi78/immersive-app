@@ -2,16 +2,20 @@ import {
   BufferAttribute,
   BufferGeometry,
   Box3,
+  CanvasTexture,
   Color,
   Frustum,
   Matrix4,
   Group,
+  LinearFilter,
   Mesh,
   MeshBasicMaterial,
   SRGBColorSpace,
   Texture,
   Vector3,
+  Vector4,
   type Camera,
+  type WebGLProgramParametersWithUniforms,
 } from 'three';
 
 /**
@@ -27,7 +31,9 @@ import {
  * entre deux niveaux).
  *
  * Rendu sans effet sur la scène : matériau non éclairé (ni lumière, ni ombre portée ou reçue),
- * hors du tone mapping, ajouté seulement quand la carte est affichée.
+ * exclu de la capture des sondes (userData.noCapture). Le groupe peut être placé (carte sous une
+ * scène géoréférencée) : le choix des tuiles suit la caméra dans le repère de la carte. Découpe :
+ * un masque dans le plan horizontal du monde retire la carte dans des zones (sous la scène).
  */
 
 const WMTS = 'https://data.geopf.fr/wmts';
@@ -57,6 +63,18 @@ export interface IgnMapOptions {
   split?: number;
   /** Requêtes simultanées. */
   concurrency?: number;
+  /** Tone mapping de la photo (rendu direct) : non pour le géoréférencement, oui pour les visiteurs. */
+  toneMapped?: boolean;
+  /** Chaque tuile créée (ex. brume ajoutée à son matériau). */
+  onTile?: (mesh: Mesh) => void;
+}
+
+/**
+ * Masque de découpe : zones (contours et trous, coordonnées XZ du monde) où la carte est retirée,
+ * rendues dans une image en niveaux de gris couvrant leur boîte englobante.
+ */
+export interface MapCut {
+  rings: { outline: [number, number][]; holes?: [number, number][][] }[];
 }
 
 type State = 'idle' | 'loading' | 'ready' | 'failed';
@@ -78,6 +96,10 @@ export interface IgnMap {
   /** Géo-origine [E, N, altitude] en Lambert 93 / NGF-IGN69. */
   readonly origin: [number, number, number] | null;
   setOrigin(origin: [number, number, number] | null): void;
+  /** Zones où la carte est retirée (null : aucune). */
+  setCut(cut: MapCut | null): void;
+  /** Luminosité de la photo (1 : telle quelle). */
+  setBrightness(b: number): void;
   /** Chaque image : choix des tuiles selon la caméra. */
   update(camera: Camera): void;
   /** Coordonnées de la carte (repère de la scène) → Lambert 93 [E, N, altitude]. */
@@ -98,6 +120,77 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
   const group = new Group();
   group.name = 'carte-ign';
   group.matrixAutoUpdate = false;
+  // Ni sondes de lumière (capture), ni pointage des objets : seulement de l'arrière-plan.
+  group.userData.noCapture = true;
+  const toneMapped = opts.toneMapped ?? false;
+
+  // ---- Découpe et luminosité : uniformes partagés par toutes les tuiles ----------------------
+  const cutUniforms = {
+    uIgnCut: { value: null as Texture | null },
+    uIgnCutBox: { value: new Vector4(0, 0, 1, 1) },
+    uIgnCutOn: { value: 0 },
+  };
+  let brightness = 1;
+  const injectCut = (shader: WebGLProgramParametersWithUniforms) => {
+    Object.assign(shader.uniforms, cutUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIgnXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvIgnXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIgnXZ;\nuniform sampler2D uIgnCut;\nuniform vec4 uIgnCutBox;\nuniform float uIgnCutOn;')
+      .replace(
+        'void main() {',
+        `void main() {
+  if (uIgnCutOn > 0.5) {
+    vec2 cutUv = (vIgnXZ - uIgnCutBox.xy) / uIgnCutBox.zw;
+    if (all(greaterThanEqual(cutUv, vec2(0.0))) && all(lessThanEqual(cutUv, vec2(1.0))) && texture2D(uIgnCut, cutUv).r > 0.5) discard;
+  }`,
+      );
+  };
+  let cutTex: CanvasTexture | null = null;
+  function setCut(cut: MapCut | null) {
+    cutTex?.dispose();
+    cutTex = null;
+    cutUniforms.uIgnCutOn.value = 0;
+    const rings = cut?.rings.filter((r) => r.outline.length >= 3) ?? [];
+    if (!rings.length || typeof document === 'undefined') return;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const r of rings)
+      for (const [x, z] of r.outline) {
+        x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z);
+      }
+    // Marge d'un pixel autour des zones ; 2048 px au plus sur le grand côté.
+    const span = Math.max(x1 - x0, z1 - z0, 1);
+    const px = span / 2000;
+    x0 -= px * 4; z0 -= px * 4; x1 += px * 4; z1 += px * 4;
+    const w = Math.max(2, Math.ceil((x1 - x0) / px));
+    const h = Math.max(2, Math.ceil((z1 - z0) / px));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff';
+    for (const r of rings) {
+      g.beginPath();
+      for (const ring of [r.outline, ...(r.holes ?? [])]) {
+        ring.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, (x - x0) / px, (z - z0) / px));
+        g.closePath();
+      }
+      g.fill('evenodd');
+    }
+    cutTex = new CanvasTexture(canvas);
+    cutTex.flipY = false;
+    cutTex.minFilter = cutTex.magFilter = LinearFilter;
+    cutTex.generateMipmaps = false;
+    cutUniforms.uIgnCut.value = cutTex;
+    cutUniforms.uIgnCutBox.value.set(x0, z0, x1 - x0, z1 - z0);
+    cutUniforms.uIgnCutOn.value = 1;
+  }
+
+  // Repère de la carte : caméra ramenée dedans (groupe éventuellement placé sous une scène).
+  const inv = new Matrix4();
   let origin: [number, number, number] | null = null;
   const tiles = new Map<string, Tile>();
   const queue: Tile[] = [];
@@ -313,13 +406,17 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
       map.flipY = false; // déjà retournée par createImageBitmap
       map.needsUpdate = true;
     }
-    // Non éclairé, hors tone mapping : la photo telle quelle, sans toucher à la scène.
-    const mat = new MeshBasicMaterial({ map, color: map ? 0xffffff : grey, toneMapped: false });
+    // Non éclairé : la photo telle quelle (luminosité réglable), sans toucher à la scène.
+    const mat = new MeshBasicMaterial({ map, color: map ? new Color(brightness, brightness, brightness) : grey, toneMapped });
+    mat.onBeforeCompile = injectCut;
+    mat.customProgramCacheKey = () => 'ign-cut';
     const m = new Mesh(g, mat);
     m.name = `ign:${t.key}`;
     m.castShadow = false;
     m.receiveShadow = false;
     m.matrixAutoUpdate = false;
+    m.userData.noCapture = true;
+    opts.onTile?.(m);
     return m;
   }
 
@@ -403,9 +500,12 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     update(camera) {
       if (!origin) return;
       frame++;
-      camera.getWorldPosition(cam);
       camera.updateMatrixWorld();
-      frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      group.updateWorldMatrix(true, false);
+      // Caméra et champ de vision dans le repère de la carte.
+      inv.copy(group.matrixWorld).invert();
+      camera.getWorldPosition(cam).applyMatrix4(inv);
+      frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld));
       drawn.clear();
       const s = tileSize(rootLevel);
       const c0 = Math.floor((origin[0] - radius) / s), c1 = Math.floor((origin[0] + radius) / s);
@@ -425,6 +525,14 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
         }
       }
     },
+    setCut,
+    setBrightness(b) {
+      brightness = b;
+      for (const t of tiles.values()) {
+        const mat = t.mesh?.material as MeshBasicMaterial | undefined;
+        if (mat?.map) mat.color.setScalar(b);
+      }
+    },
     toLambert(p) {
       return origin ? [p.x + origin[0], -p.z + origin[1], p.y + origin[2]] : null;
     },
@@ -441,6 +549,7 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
       return { drawn: drawn.size, loaded, loading, failed };
     },
     dispose() {
+      cutTex?.dispose();
       for (const t of tiles.values()) disposeTile(t);
       tiles.clear();
       queue.length = 0;

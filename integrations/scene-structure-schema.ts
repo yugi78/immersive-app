@@ -92,6 +92,45 @@ function geo(v: unknown) {
     scale: Math.round(scale * 1e6) / 1e6,
     pairs: pairs.length ? pairs : undefined,
     lockScale: v.lockScale === true ? true : undefined,
+    map: geoMap(v.map),
+  });
+}
+/** Carte des visiteurs : rayon, détail, décalage, luminosité, brume, zones découpées. */
+function geoMap(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new Error('geo.map : objet attendu');
+  const num = (x: unknown, n: string, min: number, max: number, def: number) => {
+    if (x === undefined) return def;
+    const f = Number(x);
+    if (!Number.isFinite(f) || f < min || f > max) throw new Error(`geo.map.${n} : entre ${min} et ${max}`);
+    return f;
+  };
+  const cm = (p: [number, number, number]) => p.map((x) => Math.round(x * 100) / 100) as [number, number, number];
+  const ring = (r: unknown, n: string) => {
+    if (!Array.isArray(r) || r.length < 3) throw new Error(`${n} : au moins 3 points attendus`);
+    if (r.length > 2000) throw new Error(`${n} : 2000 points au plus`);
+    return r.map((p, i) => cm(vec3(p, `${n}[${i}]`)));
+  };
+  if (v.cut !== undefined && !Array.isArray(v.cut)) throw new Error('geo.map.cut : liste attendue');
+  const ids = new Set<string>();
+  const cut = ((v.cut ?? []) as unknown[]).map((z, i) => {
+    const n = `geo.map.cut[${i}]`;
+    if (!isObj(z)) throw new Error(`${n} : objet attendu`);
+    const id = str(z.id, `${n}.id`);
+    if (ids.has(id)) throw new Error(`${n}.id : « ${id} » en double`);
+    ids.add(id);
+    const holes = Array.isArray(z.holes) ? z.holes.map((h, k) => ring(h, `${n}.holes[${k}]`)) : [];
+    return clean({ id, outline: ring(z.outline, `${n}.outline`), holes: holes.length ? holes : undefined });
+  });
+  const offset = num(v.offset, 'offset', -50, 50, 0);
+  const brightness = num(v.brightness, 'brightness', 0.1, 3, 1);
+  return clean({
+    radius: Math.round(num(v.radius, 'radius', 100, 30_000, 2000)),
+    maxLevel: Math.round(num(v.maxLevel, 'maxLevel', 14, 20, 19)),
+    offset: offset ? Math.round(offset * 100) / 100 : undefined,
+    brightness: brightness !== 1 ? Math.round(brightness * 100) / 100 : undefined,
+    mist: v.mist === false ? false : undefined,
+    cut: cut.length ? cut : undefined,
   });
 }
 /** Copie sans les clés indéfinies (JSON propre). */

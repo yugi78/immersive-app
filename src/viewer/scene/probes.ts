@@ -541,7 +541,8 @@ export function createProbes(o: {
     const hidden: Object3D[] = [];
     scene.traverse((x) => {
       if (!x.visible) return;
-      const helper = x instanceof Line || x instanceof Points || x instanceof Sprite || x === probeDots || ((x as Mesh).material && ((x as Mesh).material as Material).depthTest === false);
+      // Repères d'édition, et décor exclu de la lumière captée (carte IGN : userData.noCapture).
+      const helper = x instanceof Line || x instanceof Points || x instanceof Sprite || x === probeDots || !!x.userData.noCapture || ((x as Mesh).material && ((x as Mesh).material as Material).depthTest === false);
       if (helper) hidden.push(x);
     });
     for (const x of hide) if (x.visible) hidden.push(x);

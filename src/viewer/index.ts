@@ -1,8 +1,8 @@
-import { Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
+import { Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
-import type { NavigationDef } from './config/scene-model';
+import type { GeoDef, NavigationDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
@@ -50,6 +50,7 @@ import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
 import { newFrame } from './frameBudget';
 import { createIgnMap, type IgnMap } from './geo/ignMap';
+import { fromLambert93, lambert93Scale } from './geo/lambert93';
 
 /** Fond de repérage des fuites (mode debug). */
 const LEAK_BACKGROUND = new Color('#ff00ff');
@@ -174,6 +175,8 @@ export interface Viewer {
      * false : chaque racine retrouve sa place. Les coordonnées propres des objets ne changent pas.
      */
     placeScene(on: boolean): Group | null;
+    /** Carte des visiteurs (geo.map), mise à jour à chaud ; undefined : retirée. */
+    setVisitor(geo: GeoDef | undefined): void;
   };
   objects: {
     root(id: string): Object3D | null;
@@ -1111,7 +1114,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     return geoTrunk;
   }
   function setGeoMap(origin: [number, number, number] | null) {
+    geoPickable(false);
     if (!origin) {
+      if (visitorMap && !visitorMap.group.parent) scene.add(visitorMap.group);
       geoMap?.setOrigin(null);
       geoMap?.group.removeFromParent();
       if (geoFar) {
@@ -1124,7 +1129,69 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     geoMap ??= createIgnMap();
     geoMap.setOrigin(origin);
     if (!geoMap.group.parent) scene.add(geoMap.group);
+    visitorMap?.group.removeFromParent();
+    geoPickable(true);
   }
+  // Pointage (dessin des zones de découpe) possible sur la carte du géoréférencement.
+  function geoPickable(on: boolean) {
+    const g = geoMap?.group;
+    if (!g) return;
+    const k = pickTargets.indexOf(g);
+    if (on && k < 0) pickTargets.push(g);
+    if (!on && k >= 0) pickTargets.splice(k, 1);
+  }
+
+  // ---- Carte IGN pour les visiteurs (scene.json « geo.map ») : posée SOUS la scène ------------
+  // La scène garde ses coordonnées ; la carte reçoit l'inverse de la géo-origine. Elle se fond
+  // dans la brume, n'a ni ombre ni lumière, et n'entre pas dans les sondes. Masquée pendant
+  // l'onglet de géoréférencement (qui a sa propre carte).
+  let visitorMap: IgnMap | null = null;
+  let visitorKey = '';
+  const attribution = document.createElement('div');
+  attribution.textContent = 'Carte © IGN';
+  attribution.title = 'Photographies aériennes et relief : IGN – Géoplateforme, Licence Ouverte Etalab 2.0';
+  Object.assign(attribution.style, {
+    position: 'absolute',
+    right: '6px',
+    bottom: '4px',
+    font: '10px/1.2 system-ui, sans-serif',
+    color: 'rgba(255,255,255,0.8)',
+    textShadow: '0 0 3px rgba(0,0,0,0.7)',
+    pointerEvents: 'none',
+    zIndex: '2',
+    display: 'none',
+  });
+  container.appendChild(attribution);
+  function setVisitorMap(g: GeoDef | undefined) {
+    const m = g?.map;
+    const key = m ? `${m.maxLevel}|${m.radius}|${m.mist !== false}` : '';
+    if (key !== visitorKey) {
+      visitorMap?.dispose();
+      visitorMap = null;
+      visitorKey = key;
+    }
+    if (!g || !m) {
+      attribution.style.display = 'none';
+      return;
+    }
+    const withMist = m.mist !== false;
+    visitorMap ??= createIgnMap({ maxLevel: m.maxLevel, radius: m.radius, toneMapped: true, onTile: (t) => withMist && mist.apply(t) });
+    visitorMap.setOrigin(g.origin);
+    // Carte → scène : inverse de « scène → Lambert » (rotation, k × échelle), puis décalage.
+    const k = lambert93Scale(fromLambert93(g.origin[0], g.origin[1])[1]);
+    const c = k * g.scale;
+    visitorMap.group.matrix.compose(
+      new Vector3(0, m.offset ?? 0, 0),
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -MathUtils.degToRad(g.rotation)),
+      new Vector3(1 / c, 1 / c, 1 / c),
+    );
+    visitorMap.group.matrixWorldNeedsUpdate = true;
+    visitorMap.setCut(m.cut?.length ? { rings: m.cut.map((z) => ({ outline: z.outline.map((p) => [p[0], p[2]] as [number, number]), holes: z.holes?.map((h) => h.map((p) => [p[0], p[2]] as [number, number])) })) } : null);
+    visitorMap.setBrightness(m.brightness ?? 1);
+    if (!geoMap?.origin && !visitorMap.group.parent) scene.add(visitorMap.group);
+    attribution.style.display = '';
+  }
+  setVisitorMap(model.geo);
 
   function frame(delta: number) {
     // Nouvelle image : la place du calcul lourd de l'image est libre (voir frameBudget).
@@ -1294,6 +1361,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       }
       geoMap.update(viewCam);
     }
+    if (visitorMap?.group.parent) visitorMap.update(viewCam);
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
     // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
@@ -1341,7 +1409,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   progress.hide();
 
   const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, splats, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
-  if (debug) Object.assign(window, { __viewer: debugHandle });
+  if (debug) Object.assign(window, { __viewer: debugHandle, __visitorMap: () => visitorMap });
 
   // Diagnostic des performances (`?perf`, en ligne aussi ; rien n'est enregistré).
   if (!opts.editor && new URLSearchParams(location.search).has('perf')) {
@@ -1607,6 +1675,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     geo: {
       setMap: setGeoMap,
       placeScene,
+      setVisitor: setVisitorMap,
       get map() {
         return geoMap?.origin ? geoMap : null;
       },
@@ -1790,6 +1859,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     dispose() {
       lighting.dispose();
       geoMap?.dispose();
+      visitorMap?.dispose();
+      attribution.remove();
       shadows.dispose();
       pointLights.dispose();
       const w = window as unknown as { __viewer?: unknown };

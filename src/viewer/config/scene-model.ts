@@ -700,6 +700,27 @@ export interface GeoDef {
   pairs?: { source?: [number, number, number]; target?: [number, number, number]; surface?: 'mns' }[];
   /** Échelle gardée au calage (seules position et rotation sont calculées). */
   lockScale?: boolean;
+  /** Carte IGN autour de la scène pour les visiteurs (absente : pas de carte). */
+  map?: GeoMapDef;
+}
+
+/**
+ * Carte IGN (photographies aériennes sur relief) posée sous la scène pour les visiteurs. Elle
+ * suit la géo-origine, se fond dans la brume et n'entre ni dans les ombres ni dans les sondes.
+ */
+export interface GeoMapDef {
+  /** Rayon couvert autour de la scène (m). */
+  radius: number;
+  /** Détail le plus fin : 20 (photos à 20 cm), 19 (40 cm), 18 (80 cm)… */
+  maxLevel: number;
+  /** Décalage vertical de la carte (m) : négatif pour la faire passer sous le sol de la scène. */
+  offset?: number;
+  /** Luminosité de la photo (1 : telle quelle). */
+  brightness?: number;
+  /** Fondu dans la brume de la scène (par défaut oui). */
+  mist?: boolean;
+  /** Zones où la carte est retirée (sous la scène), en coordonnées de la scène. */
+  cut?: { id: string; outline: [number, number, number][]; holes?: [number, number, number][][] }[];
 }
 
 export interface SceneModel {
