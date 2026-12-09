@@ -13,7 +13,7 @@ import { Button } from './tourFields';
 const KEY = 'pv-splat-import';
 const API = '/__admin/splat-import';
 type Form = Omit<SplatImportOptions, 'source'> & { source: string };
-const DEFAULT: Form = { source: '', name: '', objectName: '', replace: '', preset: 'mobile', method: 'quality', skipValidate: false };
+const DEFAULT: Form = { source: '', name: '', objectName: '', replace: '', preset: 'mobile', method: 'quality', skipValidate: false, bake: false };
 const load = (): Form => {
   try {
     return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -30,7 +30,7 @@ interface Status {
   events: Ev[];
   sources: { file: string; mb: number }[];
   outputs: { name: string; rad: string; chunks: number; mb: number; splats: number | null; date: number }[];
-  splats: { id: string; name: string; file?: string }[];
+  splats: { id: string; name: string; file?: string; transform?: { position?: number[]; rotation?: number[]; scale?: number[] } }[];
 }
 
 export function SplatImport({ dirty }: { dirty: boolean }) {
@@ -87,10 +87,25 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
   }
   async function start() {
     setError('');
+    setAdded('');
     try {
-      await post('start', { ...o, replace: o.replace || undefined });
+      await post('start', { ...o, name: outName, replace: o.replace || undefined, bake: !!o.replace && !!o.bake });
       count.current = 0;
       setEvents([]);
+      await poll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Nuage ajouté tel quel à la scène (sans conversion), pour le placer ou le géoréférencer.
+  const [added, setAdded] = useState('');
+  async function addRaw() {
+    setError('');
+    setAdded('');
+    try {
+      const out = (await post('add', { ...o, replace: o.replace || undefined })) as { id: string };
+      setAdded(out.id);
       await poll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -132,7 +147,8 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
   const sources = status?.sources ?? [];
   const splats = status?.splats ?? [];
   const autoName = o.source.replace(/^src\//, '').replace(/\.(compressed\.)?(ply|spz|splat|ksplat|sog)$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-  const outName = o.name || autoName;
+  // Placement intégré : nuage placé écrit dans src/<nom>.ply, donc un nom distinct de la source.
+  const outName = o.name || (o.replace && o.bake ? `${autoName}-place` : autoName);
   const usedBy = (name: string) => splats.filter((s) => s.file?.includes(`/models/${name}/`));
   const elapsed = status?.job ? Math.round((Date.now() - status.job.started) / 1000) : 0;
 
@@ -222,7 +238,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
           </div>
           <label className="bo-cut__row">
             <span>Dossier (models/…, vidé puis rempli)</span>
-            <input className="bo-input" placeholder={autoName} value={o.name} onChange={(e) => set({ name: e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} />
+            <input className="bo-input" placeholder={o.replace && o.bake ? `${autoName}-place` : autoName} value={o.name} onChange={(e) => set({ name: e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} />
           </label>
           {usedBy(outName).length > 0 && <p className="bo-warn">Ce dossier est utilisé par la scène : la conversion le remplace.</p>}
           <label className="bo-cut__row">
@@ -236,6 +252,24 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
               ))}
             </select>
           </label>
+          {o.replace && (() => {
+            const t = splats.find((x) => x.id === o.replace)?.transform;
+            const r = (v?: number[]) => (v ?? []).map((x) => num(x, 3)).join(' ; ');
+            return (
+              <>
+                <label className="bo-cut__row">
+                  <span>Intégrer le placement de l’objet aux splats</span>
+                  <input type="checkbox" checked={!!o.bake} onChange={(e) => set({ bake: e.currentTarget.checked })} />
+                </label>
+                <small className="bo-scn__hint">
+                  {t ? `Position ${r(t.position)} · rotation ${r(t.rotation)}° · échelle ${r(t.scale)}. ` : 'Objet sans placement. '}
+                  {o.bake
+                    ? `Les splats sont écrits dans le repère de la scène (en mètres) puis convertis ; l’objet revient à zéro, au même endroit, et ses points de recalage suivent. Le nuage placé est gardé dans models/src/${outName}.ply (taille proche de la source).`
+                    : 'Sans cette option, le nouveau fichier garde le placement actuel de l’objet : la source doit être dans le même repère que l’ancien fichier.'}
+                </small>
+              </>
+            );
+          })()}
           {!o.replace && (
             <label className="bo-cut__row">
               <span>Nom de l’objet</span>
@@ -287,6 +321,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
             </div>
           )}
           {error && <p className="bo-warn">{error}</p>}
+          {added && <small className="bo-scn__hint">Nuage ajouté tel quel : objet « {added} ». Rechargez l’aperçu pour le voir et le placer.</small>}
           <div className="bo-scn__bar">
             {running ? (
               <Button variant="ghost" icon={<Icon.close size={15} />} onClick={() => post('cancel').then(poll)}>
@@ -297,7 +332,12 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
                 Convertir et ajouter à la scène
               </Button>
             )}
-            {done && !running && (
+            {!running && (
+              <Button variant="ghost" disabled={!o.source || dirty} onClick={addRaw} title="Le nuage source est ajouté tel quel (fichier lourd, entièrement chargé) : pour le placer ou le géoréférencer avant la conversion.">
+                {o.replace ? 'Remplacer sans conversion' : 'Ajouter sans conversion'}
+              </Button>
+            )}
+            {(done || added) && !running && (
               <Button variant="ghost" onClick={() => location.reload()}>
                 Recharger l’aperçu
               </Button>

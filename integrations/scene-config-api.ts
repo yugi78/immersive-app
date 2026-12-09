@@ -1,5 +1,5 @@
 import type { AstroIntegration } from 'astro';
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -477,8 +477,8 @@ export default function sceneConfigApi(): AstroIntegration {
             if (req.method === 'GET') {
               const since = Number(url.searchParams.get('since') ?? 0) || 0;
               const { sources, outputs } = await S.listSplats(models);
-              const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; name?: string; type?: string; file?: string }[] };
-              const splats = (scene.objects ?? []).filter((o) => o.type === 'splat').map((o) => ({ id: o.id, name: o.name ?? o.id, file: o.file }));
+              const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; name?: string; type?: string; file?: string; transform?: unknown }[] };
+              const splats = (scene.objects ?? []).filter((o) => o.type === 'splat').map((o) => ({ id: o.id, name: o.name ?? o.id, file: o.file, transform: o.transform }));
               const job = cur && cur.slug === slug ? { running: cur.running, started: cur.started, count: cur.events.length } : null;
               const tool = !!(await S.findBuildLod(repoRoot));
               return send(200, { tool, job, events: job ? cur!.events.slice(since) : [], sources, outputs, splats });
@@ -522,65 +522,111 @@ export default function sceneConfigApi(): AstroIntegration {
               if (cur?.running) cur.kill();
               return send(200, { ok: true });
             }
-            if (action !== 'start') throw new Error('Action inconnue');
-            if (cur?.running) throw new Error('Une conversion est déjà en cours');
-            const tool = await S.findBuildLod(repoRoot);
-            if (!tool) throw new Error('Outil build-lod introuvable (tools/build-lod.exe ou variable PV_BUILD_LOD)');
             const source = String(body.source ?? '');
             if (!/^src\/[\w-]+\.(ply|spz|splat|ksplat|sog)$/i.test(source)) throw new Error('Source invalide');
             await access(join(models, source)).catch(() => {
               throw new Error(`Source introuvable : ${source}`);
             });
+            if (action === 'add') {
+              // Nuage ajouté tel quel (sans conversion), pour être placé ou géoréférencé dans la vue.
+              const added = await S.addToScene(sceneFile, `/projects/${slug}/models/${source}`, S.slugify(source.slice(4)), body);
+              logger.info(`splats ${slug} : ${source} ajouté sans conversion → objet ${added.id}`);
+              return send(200, { ok: true, ...added });
+            }
+            if (action !== 'start') throw new Error('Action inconnue');
+            if (cur?.running) throw new Error('Une conversion est déjà en cours');
+            const tool = await S.findBuildLod(repoRoot);
+            if (!tool) throw new Error('Outil build-lod introuvable (tools/build-lod.exe ou variable PV_BUILD_LOD)');
             const name = S.slugify(body.name || source.slice(4));
             if (!name) throw new Error('Nom invalide');
-            const { spawn } = await import('node:child_process');
-            const child = spawn(tool, S.buildLodArgs(join(models, source), body), { stdio: ['ignore', 'pipe', 'pipe'], cwd: join(models, 'src') });
-            try {
-              const { setPriority, constants } = await import('node:os');
-              if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-            } catch {
-              // priorité inchangée
-            }
-            const job: SplatJob = { slug, events: [], running: true, started: Date.now(), kill: () => child.kill() };
-            splatStore.__pvSplatJob = job;
-            // build-lod écrit du texte : chaque ligne devient un évènement « log ».
-            const lines = (stream: NodeJS.ReadableStream) => {
-              let buf = '';
-              stream.on('data', (d: Buffer) => {
-                buf += d.toString('utf8');
-                let i: number;
-                while ((i = buf.search(/[\r\n]/)) >= 0) {
-                  const line = buf.slice(0, i).trim();
-                  buf = buf.slice(i + 1);
-                  if (line) job.events.push({ type: 'log', message: line.slice(0, 300) });
-                }
-              });
-            };
-            lines(child.stdout);
-            lines(child.stderr);
-            child.on('exit', async (code, signal) => {
-              try {
-                if (signal || code) throw new Error(signal ? 'Conversion arrêtée' : `build-lod s'est arrêté (code ${code})`);
-                const out = await S.moveOutputs(models, source, name);
-                const added = await S.addToScene(sceneFile, slug, name, out.rad, body);
-                const { outputs } = await S.listSplats(models);
-                const o = outputs.find((x) => x.name === name);
-                const big = await (async () => {
-                  const { readdir, stat } = await import('node:fs/promises');
-                  const dir = join(models, name);
-                  const list: string[] = [];
-                  for (const f of await readdir(dir)) if ((await stat(join(dir, f))).size > HOST_FILE_MAX) list.push(f);
-                  return list;
-                })();
-                job.events.push({ type: 'done', id: added.id, file: added.file, chunks: out.chunks, mb: o?.mb ?? null, splats: o?.splats ?? null, seconds: Math.round((Date.now() - job.started) / 1000), warnings: big.length ? [`Fichiers de plus de 25 Mo (refusés par l’espace client) : ${big.join(', ')}`] : [] });
-                logger.info(`splats ${slug} : ${name}/${out.rad} (${out.chunks} morceaux) → objet ${added.id}`);
-              } catch (err) {
-                job.events.push({ type: 'error', message: err instanceof Error ? err.message : String(err) });
-              } finally {
-                job.running = false;
+            // Placement de l'objet remplacé, intégré aux splats avant la conversion.
+            let placement: import('./splat-import').Placement | undefined;
+            let input = source;
+            if (body.bake) {
+              if (!body.replace) throw new Error('Choisissez l’objet dont le placement est intégré');
+              const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; type?: string; transform?: import('./splat-import').Placement }[] };
+              const target = scene.objects?.find((x) => x.id === body.replace && x.type === 'splat');
+              if (!target) throw new Error(`Objet introuvable : ${body.replace}`);
+              S.uniformScale(target.transform);
+              if (!S.isIdentity(target.transform)) {
+                placement = target.transform;
+                input = `src/${name}.ply`;
+                if (input.toLowerCase() === source.toLowerCase()) throw new Error(`Le nuage placé est écrit dans ${input}, qui est la source : choisissez un autre nom de dossier`);
               }
-            });
-            logger.info(`splats ${slug} : conversion de ${source} lancée`);
+            }
+            const job: SplatJob = { slug, events: [], running: true, started: Date.now(), kill: () => {} };
+            splatStore.__pvSplatJob = job;
+            const log = (message: string) => job.events.push({ type: 'log', message });
+            let cancelled = false;
+            job.kill = () => {
+              cancelled = true;
+            };
+            const convert = async () => {
+              if (placement) {
+                const IO = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-io.ts', import.meta.url)))) as typeof import('./splat-io');
+                log(`Lecture de ${source}…`);
+                const cloud = await IO.readSplats(join(models, source));
+                if (cancelled) throw new Error('Conversion arrêtée');
+                log(`Placement intégré à ${cloud.count.toLocaleString('fr-FR')} splats (échelle ${S.uniformScale(placement)})…`);
+                S.bakePlacement(cloud, placement);
+                const tmp = join(models, `${input}.part`);
+                await IO.writePly(tmp, cloud);
+                await rename(tmp, join(models, input));
+                log(`Nuage placé écrit dans ${input}`);
+                if (cancelled) throw new Error('Conversion arrêtée');
+              }
+              const { spawn } = await import('node:child_process');
+              const child = spawn(tool, S.buildLodArgs(join(models, input), body), { stdio: ['ignore', 'pipe', 'pipe'], cwd: join(models, 'src') });
+              job.kill = () => {
+                cancelled = true;
+                child.kill();
+              };
+              try {
+                const { setPriority, constants } = await import('node:os');
+                if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+              } catch {
+                // priorité inchangée
+              }
+              // build-lod écrit du texte : chaque ligne devient un évènement « log ».
+              const lines = (stream: NodeJS.ReadableStream) => {
+                let buf = '';
+                stream.on('data', (d: Buffer) => {
+                  buf += d.toString('utf8');
+                  let i: number;
+                  while ((i = buf.search(/[\r\n]/)) >= 0) {
+                    const line = buf.slice(0, i).trim();
+                    buf = buf.slice(i + 1);
+                    if (line) log(line.slice(0, 300));
+                  }
+                });
+              };
+              lines(child.stdout);
+              lines(child.stderr);
+              const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((ok, ko) => {
+                child.on('error', ko);
+                child.on('exit', (c, s) => ok([c, s]));
+              });
+              if (signal || code) throw new Error(signal || cancelled ? 'Conversion arrêtée' : `build-lod s'est arrêté (code ${code})`);
+              const out = await S.moveOutputs(models, input, name);
+              const added = await S.addToScene(sceneFile, `/projects/${slug}/models/${name}/${out.rad}`, name, body, placement);
+              const { outputs } = await S.listSplats(models);
+              const o = outputs.find((x) => x.name === name);
+              const big: string[] = [];
+              for (const f of await readdir(join(models, name))) if ((await stat(join(models, name, f))).size > HOST_FILE_MAX) big.push(f);
+              const warnings = big.length ? [`Fichiers de plus de 25 Mo (refusés par l’espace client) : ${big.join(', ')}`] : [];
+              if (placement) warnings.push(`Placement intégré : l’objet « ${added.id} » revient à zéro ; nuage placé gardé dans ${input} (source du tri et des tuiles).`);
+              job.events.push({ type: 'done', id: added.id, file: added.file, chunks: out.chunks, mb: o?.mb ?? null, splats: o?.splats ?? null, seconds: Math.round((Date.now() - job.started) / 1000), warnings });
+              logger.info(`splats ${slug} : ${name}/${out.rad} (${out.chunks} morceaux) → objet ${added.id}`);
+            };
+            convert()
+              .catch(async (err) => {
+                await rm(join(models, `${input}.part`), { force: true }).catch(() => {});
+                job.events.push({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+              })
+              .finally(() => {
+                job.running = false;
+              });
+            logger.info(`splats ${slug} : conversion de ${source} lancée${placement ? ' (placement intégré)' : ''}`);
             send(200, { ok: true });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });

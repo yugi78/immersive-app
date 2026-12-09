@@ -14,6 +14,11 @@ export interface SplatImportOptions {
   method: 'quality' | 'quick';
   /** Continue malgré des splats invalides (retirés). */
   skipValidate?: boolean;
+  /**
+   * Avec `replace` : placement de l'objet (position, rotation, échelle) intégré aux splats avant
+   * la conversion ; le nuage placé est gardé dans models/src/<nom>.ply et l'objet revient à zéro.
+   */
+  bake?: boolean;
 }
 
 /**
