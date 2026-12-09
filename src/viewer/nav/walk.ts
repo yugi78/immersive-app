@@ -1,5 +1,6 @@
 import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, RingGeometry, Vector2, Vector3, type PerspectiveCamera, type Scene } from 'three';
-import type { WalkMode } from '../config/types';
+import { DEFAULT_WALK_EASE, type WalkMode } from '../config/types';
+import { cubicBezier, type Ease } from '../config/motion';
 import type { NavMesh, P3 } from './navmesh';
 
 /**
@@ -21,8 +22,7 @@ export interface WalkOptions {
 
 const TAP_PX = 8;
 const TAP_MS = 450;
-/** Accélération et freinage (m/s²) ; virage du regard (1/s). */
-const ACCEL = 2.2;
+/** Virage du regard (1/s). */
 const TURN = 2.6;
 const PITCH_MAX = MathUtils.degToRad(70);
 
@@ -37,7 +37,20 @@ export function createWalk(o: WalkOptions) {
   let groundY = 0;
   let path: Vector3[] | null = null;
   let seg = 0;
-  let speed = 0;
+  /** Trajet en cours : longueur, temps écoulé, distance déjà parcourue (courbe de vitesse). */
+  let pathLen = 0;
+  let pathT = 0;
+  let travelled = 0;
+  let easeKey = '';
+  let easeFn = (t: number) => t;
+  const easeOf = (e: Ease) => {
+    const k = e.join(',');
+    if (k !== easeKey) {
+      easeKey = k;
+      easeFn = cubicBezier(e);
+    }
+    return easeFn;
+  };
   /** Dernier geste de regard : le regard ne suit pas la marche juste après. */
   let lookedAt = 0;
 
@@ -118,6 +131,10 @@ export function createWalk(o: WalkOptions) {
     if (!pts || pts.length < 2) return false;
     path = pts.map((p) => new Vector3(...p));
     seg = 0;
+    pathLen = 0;
+    for (let i = 0; i < path.length - 1; i++) pathLen += path[i].distanceTo(path[i + 1]);
+    pathT = 0;
+    travelled = 0;
     const end = path.at(-1)!;
     ring.position.set(end.x, end.y + 0.04, end.z);
     ring.visible = true;
@@ -133,13 +150,15 @@ export function createWalk(o: WalkOptions) {
   function update(dt: number) {
     if (!active) return;
     if (path) {
-      // Distance restante le long du chemin : freinage avant l'arrivée.
-      let left = ground.distanceTo(path[seg + 1]);
-      for (let i = seg + 1; i < path.length - 1; i++) left += path[i].distanceTo(path[i + 1]);
-      const vmax = o.settings().speed;
-      const brake = Math.sqrt(2 * ACCEL * left);
-      speed = Math.min(vmax, speed + ACCEL * dt, brake + 0.05);
-      let step = speed * dt;
+      // Courbe de vitesse (comme les plans du parcours) : durée = longueur / vitesse moyenne,
+      // avancement le long du chemin selon la courbe.
+      const s = o.settings();
+      const duration = pathLen / Math.max(0.05, s.speed);
+      pathT += dt;
+      const k = duration > 0 ? Math.min(1, pathT / duration) : 1;
+      const target = k >= 1 ? pathLen + 1 : pathLen * easeOf(s.ease ?? DEFAULT_WALK_EASE)(k);
+      let step = Math.max(0, target - travelled);
+      travelled += step;
       while (path && step > 0) {
         const next = path[seg + 1];
         const d = ground.distanceTo(next);
@@ -147,10 +166,7 @@ export function createWalk(o: WalkOptions) {
           ground.copy(next);
           step -= d;
           seg++;
-          if (seg >= path.length - 1) {
-            path = null;
-            speed = 0;
-          }
+          if (seg >= path.length - 1) path = null;
         } else {
           ground.addScaledVector(tmp.subVectors(next, ground).normalize(), step);
           step = 0;
@@ -199,7 +215,6 @@ export function createWalk(o: WalkOptions) {
       yaw = Math.atan2(-dir.x, -dir.z);
       pitch = Math.asin(MathUtils.clamp(dir.y, -1, 1));
       path = null;
-      speed = 0;
       active = true;
       applyCamera();
     },
@@ -207,7 +222,6 @@ export function createWalk(o: WalkOptions) {
     stop() {
       active = false;
       path = null;
-      speed = 0;
       down = null;
       ring.visible = false;
     },

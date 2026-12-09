@@ -735,7 +735,50 @@ export interface SceneModel {
   navigation?: NavigationDef;
   /** Géoréférencement (absent : scène non placée sur la carte). */
   geo?: GeoDef;
+  /** Niveaux de détail des nuages de splats, par appareil (absent : valeurs par défaut). */
+  splatLod?: SplatLodDef;
 }
+
+/** LOD des splats pour un type d'appareil (Spark). */
+export interface SplatDeviceLod {
+  /** Splats affichés par image, en millions (Spark remplit ce budget, de près comme de loin). */
+  budget: number;
+  /** Taille minimale d'un splat à l'écran (px) : au-dessus de 1, moins de détail fin et moins de téléchargement. */
+  minPixels: number;
+  /** Splats gardés en mémoire pour les nuages chargés par morceaux (.rad), en millions ; appliqué au chargement de la page. */
+  memory: number;
+}
+/**
+ * LOD des splats : budget et taille minimale par appareil, puis détail selon la direction
+ * du regard (plein au centre, réduit vers les bords, presque rien derrière la caméra).
+ */
+export interface SplatLodDef {
+  desktop: SplatDeviceLod;
+  mobile: SplatDeviceLod;
+  /** Cône de détail plein (°, largeur totale). */
+  coneFull: number;
+  /** Cône au bord duquel le détail vaut `edgeDetail` (°, largeur totale). */
+  coneEdge: number;
+  /** Détail au bord du cône (1 : plein). */
+  edgeDetail: number;
+  /** Détail derrière la caméra (1 : plein). */
+  behindDetail: number;
+}
+export const DEFAULT_SPLAT_LOD: SplatLodDef = {
+  desktop: { budget: 2.5, minPixels: 1, memory: 16.8 },
+  mobile: { budget: 1.2, minPixels: 2, memory: 6.3 },
+  coneFull: 30,
+  coneEdge: 75,
+  edgeDetail: 0.4,
+  behindDetail: 0.03,
+};
+/** Réglages complets (valeurs par défaut pour ce qui manque). */
+export const splatLodOf = (d: Partial<SplatLodDef> | undefined): SplatLodDef => ({
+  ...DEFAULT_SPLAT_LOD,
+  ...d,
+  desktop: { ...DEFAULT_SPLAT_LOD.desktop, ...d?.desktop },
+  mobile: { ...DEFAULT_SPLAT_LOD.mobile, ...d?.mobile },
+});
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
 export const isSplat = (o: SceneObject): o is SplatObject => o.type === 'splat';
@@ -809,7 +852,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation, geo: raw.geo };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation, geo: raw.geo, splatLod: raw.splatLod };
   }
   return fromLegacy(raw);
 }

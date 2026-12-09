@@ -61,7 +61,7 @@ function describe([x1, y1, x2, y2]: Ease) {
  * en fonction du temps (horizontal). Deux poignées : départ (bas gauche) et arrivée
  * (haut droit). Pente douce au départ : démarrage lissé ; pente raide : d'un coup.
  */
-function EaseEditor({ value, onChange, readOnly }: { value: Ease; onChange: (e: Ease) => void; readOnly?: boolean }) {
+export function EaseEditor({ value, onChange, readOnly }: { value: Ease; onChange: (e: Ease) => void; readOnly?: boolean }) {
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<0 | 1 | null>(null);
   const [x1, y1, x2, y2] = value;

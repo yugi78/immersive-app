@@ -2,15 +2,16 @@ import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
 import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3, WalkMode } from '../viewer/config/types';
-import { DEFAULT_WALK } from '../viewer/config/types';
+import { DEFAULT_WALK, DEFAULT_WALK_EASE } from '../viewer/config/types';
 import { playableShots, playableZones } from '../viewer/config/motion';
 import { useEditedZone, withZone, ZoneList, ZonePicker } from './zoneFields';
-import { ShotList } from './shotFields';
+import { EaseEditor, ShotList } from './shotFields';
 import { bridge, useViewer } from './bridge';
 import { Slider, Switch } from './fields';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, GizmoButton, XYZ } from './tourFields';
+import { useStructure } from './structureStore';
 
 /**
  * Onglet Expérience → « Scénario » :
@@ -402,6 +403,7 @@ function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; on
   const w = { ...DEFAULT_WALK, ...walk };
   const set = (v: Partial<WalkMode>) => onChange({ ...w, ...v });
   const [picking, setPicking] = useState<'position' | 'look' | null>(null);
+  const objects = useStructure().state.objects;
   // Les zones de marche se dessinent ailleurs (onglet Structure) : relu chaque seconde.
   const [available, setAvailable] = useState(false);
   useEffect(() => {
@@ -433,7 +435,50 @@ function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; on
         Le visiteur marche dans les zones dessinées (onglet Structure › Zones de marche) : il glisse pour regarder autour et touche le sol pour s’y rendre. Le bouton « Au sol » n’apparaît que s’il existe au moins une zone.
       </p>
       <Slider label="Hauteur des yeux" min={0.3} max={5} step={0.05} unit="m" value={w.eyeHeight} readOnly={readOnly} onChange={(eyeHeight) => set({ eyeHeight })} />
-      <Slider label="Vitesse de marche" min={0.2} max={10} step={0.1} unit="m/s" value={w.speed} readOnly={readOnly} onChange={(speed) => set({ speed })} />
+      <Slider label="Vitesse moyenne" min={0.2} max={10} step={0.1} unit="m/s" value={w.speed} readOnly={readOnly} onChange={(speed) => set({ speed })} />
+      <div className="bo-scn__sub">
+        <b>Courbe de vitesse</b>
+        <small>Pour chaque déplacement : avancement le long du chemin en fonction du temps ; la durée vient de la longueur du trajet et de la vitesse moyenne.</small>
+      </div>
+      <EaseEditor value={w.ease ?? DEFAULT_WALK_EASE} readOnly={readOnly} onChange={(ease) => set({ ease })} />
+      <div className="bo-scn__sub">
+        <b>Affichés au sol</b>
+        <small>Objets de l’outliner visibles pendant la marche ; les autres sont masqués (et la carte IGN retirée).</small>
+      </div>
+      {objects.map((o) => (
+        <label key={o.id} className="bo-check">
+          <input
+            type="checkbox"
+            disabled={readOnly}
+            checked={!w.groundShow || w.groundShow.includes(o.id)}
+            onChange={(e) => {
+              const cur = w.groundShow ?? objects.map((x) => x.id);
+              const next = e.currentTarget.checked ? [...cur, o.id] : cur.filter((id) => id !== o.id);
+              set({ groundShow: objects.every((x) => next.includes(x.id)) ? undefined : next });
+            }}
+          />{' '}
+          {o.name ?? o.id}
+        </label>
+      ))}
+      <div className="bo-scn__sub">
+        <b>Masqués en vue aérienne</b>
+        <small>Objets de l’outliner cachés hors de la marche (dans le back-office, ils réapparaissent pendant le dessin des zones de marche).</small>
+      </div>
+      {objects.map((o) => (
+        <label key={o.id} className="bo-check">
+          <input
+            type="checkbox"
+            disabled={readOnly}
+            checked={!!w.aerialHide?.includes(o.id)}
+            onChange={(e) => {
+              const cur = w.aerialHide ?? [];
+              const next = e.currentTarget.checked ? [...cur, o.id] : cur.filter((id) => id !== o.id);
+              set({ aerialHide: next.length ? next : undefined });
+            }}
+          />{' '}
+          {o.name ?? o.id}
+        </label>
+      ))}
       <div className="bo-scn__sub">
         <b>Point de départ</b>
         <small>{w.start ? 'Point choisi (ramené dans la zone la plus proche)' : 'Sinon : le point des zones le plus proche de ce que regarde la caméra'}</small>

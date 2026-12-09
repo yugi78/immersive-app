@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { normalizeScene, type LightingDef, type MaterialDef, type GeoDef, type NavigationDef, type RenderMode, type SceneObject } from '../viewer/config/scene-model';
+import { contentDirty } from './draftState';
+import { normalizeScene, type LightingDef, type MaterialDef, type GeoDef, type NavigationDef, type RenderMode, type SceneObject, type SplatLodDef } from '../viewer/config/scene-model';
 import { activeProject } from './project';
 
 /**
@@ -17,12 +18,14 @@ export interface Structure {
   navigation?: NavigationDef;
   /** Géoréférencement de la scène. */
   geo?: GeoDef;
+  /** LOD des nuages de splats par appareil. */
+  splatLod?: SplatLodDef;
 }
 export type SaveStatus = { kind: 'ok' | 'error' | 'busy'; text: string } | null;
 
 const initial = (): Structure => {
   const m = normalizeScene(activeProject().cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode, navigation: structuredClone(m.navigation), geo: structuredClone(m.geo) };
+  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode, navigation: structuredClone(m.navigation), geo: structuredClone(m.geo), splatLod: structuredClone(m.splatLod) };
 };
 
 let state: Structure | null = null;
@@ -75,10 +78,22 @@ export async function saveStructure(): Promise<boolean> {
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
     saved = JSON.stringify(body);
-    // Si le rechargement ne vient pas, les modifications suivantes redeviennent protégées.
-    setTimeout(() => (sent = false), 4000);
+    // Contenu modifié non publié : pas de rechargement automatique (il serait perdu).
+    if (contentDirty()) {
+      status = { kind: 'ok', text: 'Structure enregistrée · publiez le contenu en cours, puis rechargez la page avant toute autre modification de structure' };
+      emit();
+      setTimeout(() => (sent = false), 4000);
+      return true;
+    }
     status = { kind: 'ok', text: 'Structure enregistrée · rechargement de l’aperçu…' };
     emit();
+    // Rechargement complet : la mise à jour à chaud du serveur de dev ne relit qu'une partie des
+    // modules, et la structure serait reconstruite depuis l'ancienne scène (zones de marche
+    // perdues, puis effacées à l'enregistrement suivant ; réglages branchés sur des modules
+    // périmés).
+    setTimeout(() => location.reload(), 200);
+    // Si le rechargement est refusé (alerte annulée), les modifications suivantes redeviennent protégées.
+    setTimeout(() => (sent = false), 4000);
     return true;
   } catch (err) {
     status = { kind: 'error', text: err instanceof Error ? err.message : String(err) };

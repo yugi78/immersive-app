@@ -14,6 +14,9 @@ export function setContentDirty(v: boolean) {
   listeners.forEach((l) => l());
 }
 
+/** Valeur actuelle (hors React). */
+export const contentDirty = () => dirty;
+
 export function useContentDirty() {
   return useSyncExternalStore(
     (l) => {

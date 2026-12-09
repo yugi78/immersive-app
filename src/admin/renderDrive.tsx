@@ -2,6 +2,7 @@ import { useReducer } from 'react';
 import { useViewer } from './bridge';
 import { Slider } from './fields';
 import { TimelineDrive, useHour } from './timelineDrive';
+import { useStructure } from './structureStore';
 
 /**
  * RENDU PILOTÉ PAR LE JOUR / NUIT (onglet Rendu, en local) : exposition, bloom et brume
@@ -52,5 +53,20 @@ export function RenderDrive() {
       )}
       <TimelineDrive target="render" label="Exposition, bloom et brume" />
     </div>
+  );
+}
+
+/**
+ * Avertissement dans les groupes Brume, Exposition et Bloom : quand une timeline jour / nuit
+ * pilote le rendu, elle remplace ces réglages fixes (ils ne servent qu'hors timeline).
+ */
+export function RenderDrivenNotice() {
+  const { state } = useStructure();
+  const t = state.lighting?.timelines?.find((x) => x.targets.includes('render'));
+  if (!t) return null;
+  return (
+    <span className="bo-field__hint">
+      Piloté par la timeline « {t.name} » : ces réglages fixes ne s’appliquent pas. Réglez-les à l’heure voulue dans « Jour / nuit (en local) », en bas de cet onglet, ou retirez le rendu de cette timeline.
+    </span>
   );
 }

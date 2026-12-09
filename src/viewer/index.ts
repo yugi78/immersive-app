@@ -2,7 +2,7 @@ import { Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtil
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
-import type { GeoDef, NavigationDef } from './config/scene-model';
+import type { GeoDef, NavigationDef, SplatLodDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
@@ -155,6 +155,15 @@ export interface Viewer {
   /** Découpe de la vue de contrôle du back-office (formes de la bibliothèque), en orbite et en vol libre. */
   setObserverCut(cut: { orbit: string[]; fly: string[] }): void;
   /** Objets de la scène (outliner) : racines 3D, visibilité, placement. */
+  /** Nuages de splats : LOD par appareil (back-office local) et état du chargement. */
+  splats: {
+    /** Applique des réglages de LOD ; `as` : appareil imité (aperçu mobile sur ordinateur). */
+    setLod(def: Partial<SplatLodDef> | undefined, as?: 'desktop' | 'mobile'): void;
+    /** État (null : aucun nuage). */
+    stats(): { active: number; budget: number; pages: number; maxPages: number; pageSplats: number; chunks: number; downloadedMB: number } | null;
+    /** Appareil de la page (mobile : écran tactile). */
+    readonly mobile: boolean;
+  };
   /** Ensemble tuilé (scan) : debug des niveaux et limites de la définition maximale (back-office). */
   tiles: {
     /** Debug : chaque tuile en noir (plus petit niveau) → blanc (niveau maximal), avec son niveau écrit ; effets du rendu suspendus. */
@@ -357,6 +366,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     objects: splatObjects,
     mobile: isMobile(),
     url: withBase,
+    lod: model.splatLod,
     onProgress: (r) => {
       splatRatio = r;
       report();
@@ -1116,7 +1126,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   function setGeoMap(origin: [number, number, number] | null) {
     geoPickable(false);
     if (!origin) {
-      if (visitorMap && !visitorMap.group.parent) scene.add(visitorMap.group);
+      if (visitorMap && visitorShown() && !visitorMap.group.parent) scene.add(visitorMap.group);
       geoMap?.setOrigin(null);
       geoMap?.group.removeFromParent();
       if (geoFar) {
@@ -1147,6 +1157,41 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // l'onglet de géoréférencement (qui a sa propre carte).
   let visitorMap: IgnMap | null = null;
   let visitorKey = '';
+
+  // ---- Vue aérienne / au sol (content.json scenario.walk) ---------------------------------------
+  // Au sol (marche active) : seuls les objets « affichés au sol » restent, la carte IGN est
+  // retirée (tuiles libérées). En vue aérienne : les objets « masqués en vue aérienne » sont
+  // retirés, sauf dans le back-office pendant le dessin des zones de marche (outil ouvert).
+  const baseVisible = new Map(model.objects.map((o) => [o.id, o.visible !== false]));
+  let groundView = false;
+  let navDrawing = false;
+  function applyObjectView(id: string) {
+    const r = objectRoots.get(id);
+    if (!r) return;
+    const w = walkCfg();
+    const shown = groundView ? !w.groundShow || w.groundShow.includes(id) : !w.aerialHide?.includes(id) || navDrawing;
+    r.visible = (baseVisible.get(id) ?? true) && shown;
+  }
+  const applyObjectViews = () => {
+    for (const id of objectRoots.keys()) applyObjectView(id);
+    shadows.invalidate();
+  };
+  applyObjectViews();
+  const visitorShown = () => !geoMap?.origin && !groundView;
+  function setGroundView(on: boolean) {
+    if (on === groundView) return;
+    groundView = on;
+    applyObjectViews();
+    if (!visitorMap) return;
+    if (on) {
+      visitorMap.group.removeFromParent();
+      visitorMap.release();
+      attribution.style.display = 'none';
+    } else {
+      if (visitorShown() && !visitorMap.group.parent) scene.add(visitorMap.group);
+      attribution.style.display = '';
+    }
+  }
   const attribution = document.createElement('div');
   attribution.textContent = 'Carte © IGN';
   attribution.title = 'Photographies aériennes et relief : IGN – Géoplateforme, Licence Ouverte Etalab 2.0';
@@ -1188,8 +1233,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     visitorMap.group.matrixWorldNeedsUpdate = true;
     visitorMap.setCut(m.cut?.length ? { rings: m.cut.map((z) => ({ outline: z.outline.map((p) => [p[0], p[2]] as [number, number]), holes: z.holes?.map((h) => h.map((p) => [p[0], p[2]] as [number, number])) })) } : null);
     visitorMap.setBrightness(m.brightness ?? 1);
-    if (!geoMap?.origin && !visitorMap.group.parent) scene.add(visitorMap.group);
-    attribution.style.display = '';
+    if (visitorShown() && !visitorMap.group.parent) scene.add(visitorMap.group);
+    attribution.style.display = groundView ? 'none' : '';
   }
   setVisitorMap(model.geo);
 
@@ -1360,6 +1405,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         viewCam.updateProjectionMatrix();
       }
       geoMap.update(viewCam);
+    }
+    // Au sol dès l'arrivée de la descente, aérien dès la sortie de la marche.
+    setGroundView(walk.active);
+    if (!!editorTools?.nav.active !== navDrawing) {
+      navDrawing = !navDrawing;
+      applyObjectViews();
     }
     if (visitorMap?.group.parent) visitorMap.update(viewCam);
     // En transition, la destination est préchargée en haute définition.
@@ -1570,7 +1621,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     },
     setScenario(next) {
       if (JSON.stringify(next) === JSON.stringify(scenarioCfg)) return;
+      const views = (c: ScenarioConfig) => JSON.stringify([c.walk?.groundShow, c.walk?.aerialHide]);
+      const before = views(scenarioCfg);
       scenarioCfg = structuredClone(next);
+      if (views(scenarioCfg) !== before) applyObjectViews();
       if (scenario.part === 'orbit') orbit.set(scenarioCfg.orbit);
       scenarioHelpers();
     },
@@ -1664,6 +1718,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     setObserverCut(cut) {
       observerCut = { orbit: [...cut.orbit], fly: [...cut.fly] };
     },
+    splats: {
+      setLod(def, as) {
+        splats.setLod(def, as);
+      },
+      stats: () => (splatObjects.length ? splats.stats() : null),
+      mobile: isMobile(),
+    },
     tiles: {
       setDebug(on) {
         scan?.setDebug(on);
@@ -1683,8 +1744,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     objects: {
       root: (id) => objectRoots.get(id) ?? null,
       setVisible(id, visible) {
-        const r = objectRoots.get(id);
-        if (r) r.visible = visible;
+        baseVisible.set(id, visible);
+        applyObjectView(id);
         shadows.invalidate();
       },
       setTransform(id, t) {

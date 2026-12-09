@@ -41,6 +41,29 @@ function align(v: unknown, n: string) {
   return pairs.length ? { pairs } : undefined;
 }
 /** Zones de marche : contours fermés (3 points ou plus) et trous, au centimètre. */
+/** LOD des splats par appareil (scene.json → splatLod). */
+function splatLod(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new Error('splatLod : objet attendu');
+  const r = (x: unknown, n: string, min: number, max: number) => {
+    const f = num(x, `splatLod.${n}`);
+    if (f < min || f > max) throw new Error(`splatLod.${n} : entre ${min} et ${max}`);
+    return Math.round(f * 1000) / 1000;
+  };
+  const device = (d: unknown, n: string) => {
+    if (!isObj(d)) throw new Error(`splatLod.${n} : objet attendu`);
+    return { budget: r(d.budget, `${n}.budget`, 0.1, 20), minPixels: r(d.minPixels, `${n}.minPixels`, 0.5, 8), memory: r(d.memory, `${n}.memory`, 1, 64) };
+  };
+  return {
+    desktop: device(v.desktop, 'desktop'),
+    mobile: device(v.mobile, 'mobile'),
+    coneFull: r(v.coneFull, 'coneFull', 0, 180),
+    coneEdge: r(v.coneEdge, 'coneEdge', 0, 180),
+    edgeDetail: r(v.edgeDetail, 'edgeDetail', 0, 1),
+    behindDetail: r(v.behindDetail, 'behindDetail', 0, 1),
+  };
+}
+
 function navigation(v: unknown) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v) || !Array.isArray(v.zones)) throw new Error('navigation : { zones: [...] } attendu');
@@ -678,5 +701,5 @@ export function sanitizeStructure(body: unknown) {
   // Mode de rendu (maillages seuls / splats + maillages).
   if (body.renderMode !== undefined && body.renderMode !== 'mesh' && body.renderMode !== 'splat') throw new Error('renderMode : « mesh » ou « splat » attendu');
   const renderMode = body.renderMode as 'mesh' | 'splat' | undefined;
-  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation), geo: geo(body.geo) };
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation), geo: geo(body.geo), splatLod: splatLod(body.splatLod) };
 }

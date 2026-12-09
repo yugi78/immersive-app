@@ -345,6 +345,24 @@ OBJECT_KEYS.scenario = {
       eyeHeight: Math.min(Math.max(num(q.eyeHeight ?? 1.6, `${n}.eyeHeight`), 0.3), 5),
       speed: Math.min(Math.max(num(q.speed ?? 1.4, `${n}.speed`), 0.2), 10),
       start: s ? { position: vec3(s.position, `${n}.start.position`), ...(s.look ? { look: vec3(s.look, `${n}.start.look`) } : {}) } : null,
+      ...(() => {
+        const ids = (v: unknown, at: string) => {
+          if (v == null) return undefined;
+          if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new Error(`${at} : liste d'identifiants attendue`);
+          return [...new Set(v as string[])];
+        };
+        const out: Record<string, unknown> = {};
+        const g = ids(q.groundShow, `${n}.groundShow`);
+        const a = ids(q.aerialHide, `${n}.aerialHide`);
+        if (g) out.groundShow = g;
+        if (a?.length) out.aerialHide = a;
+        if (q.ease != null) {
+          const e = q.ease;
+          if (!Array.isArray(e) || e.length !== 4 || e.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error(`${n}.ease : 4 nombres attendus`);
+          out.ease = e.map((x, i) => (i % 2 === 0 ? Math.min(Math.max(x, 0), 1) : Math.min(Math.max(x, -1), 2)));
+        }
+        return out;
+      })(),
     };
   },
   orbit: (v, n) => {

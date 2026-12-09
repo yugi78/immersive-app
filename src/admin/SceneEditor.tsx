@@ -8,7 +8,8 @@ import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
 import { checkbox, colorField, selectField, slider, Slider } from './fields';
 import { normalizePost, QUALITIES, TONE_MAPPINGS, type PostConfig, type QualityId, type ToneMappingId } from '../viewer/config/post';
-import { RenderDrive } from './renderDrive';
+import { RenderDrive, RenderDrivenNotice } from './renderDrive';
+import { SplatLodPanel } from './SplatLodPanel';
 import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
 import { imageField, WorkSummary } from './workFields';
@@ -667,6 +668,7 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.cutaway}
           </FieldGroup>
           <FieldGroup label="Brume">
+            {isFull && <RenderDrivenNotice />}
             {fields.mistStart}
             {fields.mistEnd}
             {fields.mistColor}
@@ -697,10 +699,12 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.dofMaxBlur}
           </FieldGroup>
           <FieldGroup label="Exposition et tone mapping">
+            {isFull && <RenderDrivenNotice />}
             {fields.postExposure}
             {fields.postToneMapping}
           </FieldGroup>
           <FieldGroup label="Bloom">
+            {isFull && <RenderDrivenNotice />}
             {fields.bloomEnabled}
             {fields.bloomThreshold}
             {fields.bloomStrength}
@@ -731,6 +735,11 @@ const config: Config<{}, Record<string, unknown>> = {
           <FieldGroup label="Qualité">
             {fields.quality}
           </FieldGroup>
+          {isFull && (
+            <FieldGroup label="Splats : niveaux de détail (en local)">
+              <SplatLodPanel />
+            </FieldGroup>
+          )}
           {isFull && (
             <FieldGroup label="Jour / nuit (en local)">
               <RenderDrive />

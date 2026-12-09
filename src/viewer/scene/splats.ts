@@ -1,16 +1,16 @@
 import { Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
-import type { SplatObject } from '../config/scene-model';
+import { splatLodOf, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
 /**
  * NUAGES DE SPLATS GAUSSIENS (Spark 2). Un seul rendu Spark pour toute la scène ; chaque
  * objet « splat » de scene.json devient un SplatMesh sous une racine (outliner, visibilité).
  * - .rad : arbre de niveaux de détail chargé par morceaux selon la vue (seuls les morceaux
  *   utiles sont téléchargés) ; .spz / .ply : fichier entier.
- * - Budget par image : nombre de splats affichés choisi par Spark selon l'appareil
- *   (≈ 1 à 1,5 million sur mobile, 2,5 millions sur ordinateur), multiplié par `detail`.
- * - Mobile : pas de splats plus petits que 2 px (invisibles, mais coûteux), détail réduit
- *   sur les bords de l'écran et derrière la caméra (réglages de l'ancienne carte).
+ * - LOD par appareil (scene.json → splatLod) : budget de splats par image (Spark le remplit,
+ *   de près comme de loin), taille minimale d'un splat à l'écran, mémoire des nuages .rad
+ *   (lue au chargement) ; détail plein au centre du regard, réduit vers les bords et derrière.
+ * - `detail` (panneau de performances) multiplie le budget.
  * La lumière des splats est celle de la capture : ombre, sondes et heure ne s'y appliquent pas.
  *
  * POINTAGE : le rayon de Spark (test d'ellipsoïdes sur le processeur) traverse souvent le
@@ -23,6 +23,8 @@ import type { SplatObject } from '../config/scene-model';
 const PICK_LAYER = 30;
 /** Couverture minimale au pixel visé (en dessous : le pointage traverse, rien de visible). */
 const MIN_COVERAGE = 0.2;
+/** Page de Spark (splats). */
+const PAGE = 65536;
 export type SplatsOptions = {
   renderer: WebGLRenderer;
   scene: Scene;
@@ -30,24 +32,39 @@ export type SplatsOptions = {
   mobile: boolean;
   /** URL depuis la racine du site (préfixée par la base). */
   url: (file: string) => string;
+  /** LOD par appareil (absent : valeurs par défaut). */
+  lod?: Partial<SplatLodDef>;
   onProgress?: (ratio: number) => void;
 };
 
 export function createSplats(o: SplatsOptions) {
   const roots = new Map<string, Group>();
   const meshes = new Map<string, SplatMesh>();
-  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setEnabled() {}, dispose() {} };
+  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setLod() {}, setEnabled() {}, dispose() {} };
 
+  const startLod = splatLodOf(o.lod);
+  const startDevice = o.mobile ? startLod.mobile : startLod.desktop;
   const spark = new SparkRenderer({
     renderer: o.renderer,
-    // Pas de splats sous 2 px sur mobile (1 px sur ordinateur) : gain net, différence invisible.
-    lodRenderScale: o.mobile ? 2 : 1,
-    // Détail plein au centre (30°), réduit jusqu'aux bords (75°) puis derrière la caméra.
-    coneFov0: 30,
-    coneFov: 75,
-    coneFoveate: 0.4,
-    behindFoveate: 0.03,
+    // Mémoire des nuages .rad : un multiple de la page de Spark (65 536 splats), fixée ici.
+    maxPagedSplats: Math.max(16, Math.round((startDevice.memory * 1e6) / PAGE)) * PAGE,
   });
+  /** Budget de l'appareil (millions), avant le multiplicateur `detail`. */
+  let device = startDevice;
+  let detail = 1;
+  /** Applique un réglage de LOD (en direct, sauf la mémoire). */
+  function applyLod(def: SplatLodDef, d = def[o.mobile ? 'mobile' : 'desktop']) {
+    device = d;
+    spark.lodSplatCount = Math.round(d.budget * 1e6 * detail);
+    spark.lodSplatScale = 1;
+    spark.lodRenderScale = d.minPixels;
+    spark.coneFov0 = def.coneFull;
+    spark.coneFov = Math.max(def.coneFull, def.coneEdge);
+    spark.coneFoveate = def.edgeDetail;
+    spark.behindFoveate = def.behindDetail;
+    spark.lodDirty = true;
+  }
+  applyLod(startLod);
   spark.name = 'spark';
   o.scene.add(spark);
   installPickDepth(spark);
@@ -113,11 +130,36 @@ export function createSplats(o: SplatsOptions) {
      * pendant les trajets, qui ne doivent pas bloquer l'image.
      */
     pickDistanceAsync: async (camera: Camera, ndc: Vector2) => (spark.visible ? pickDepthAsync(o.renderer, spark, camera, ndc) : null),
-    /** Splats affichés à la dernière image. */
-    stats: () => ({ active: spark.activeSplats }),
-    /** Détail (1 : réglage de l'appareil ; 0,5 : moitié moins de splats par image). */
+    /**
+     * État : splats affichés, budget, pages en mémoire (nuages .rad) et plafond, morceaux
+     * de nuage téléchargés depuis l'ouverture de la page et leur poids.
+     */
+    stats: () => {
+      const p = spark.pager;
+      const files = performance.getEntriesByType('resource').filter((e) => /\.(radc|rad|spz|ply|splat)(\?|$)/i.test(e.name)) as PerformanceResourceTiming[];
+      return {
+        active: spark.activeSplats,
+        budget: spark.lodSplatCount ?? 0,
+        pages: p ? p.pageToSplatsChunk.filter(Boolean).length : 0,
+        maxPages: p ? p.maxPages : 0,
+        pageSplats: PAGE,
+        chunks: files.filter((e) => /\.radc/i.test(e.name)).length,
+        downloadedMB: files.reduce((a, e) => a + (e.encodedBodySize || e.transferSize || 0), 0) / 1e6,
+      };
+    },
+    /** Détail (1 : budget de l'appareil ; 0,5 : moitié moins de splats par image). */
     setDetail(scale: number) {
-      spark.lodSplatScale = scale;
+      detail = scale;
+      spark.lodSplatCount = Math.round(device.budget * 1e6 * detail);
+      spark.lodDirty = true;
+    },
+    /**
+     * Réglages de LOD (back-office) ; `as` : appareil à imiter (aperçu du réglage mobile sur
+     * ordinateur). La mémoire ne change qu'au rechargement de la page.
+     */
+    setLod(def: Partial<SplatLodDef> | undefined, as?: 'desktop' | 'mobile') {
+      const full = splatLodOf(def);
+      applyLod(full, as ? full[as] : undefined);
     },
     /** Nuages affichés (mode « splat ») ou masqués (mode « mesh ») ; visibilité par objet gardée. */
     setEnabled(on: boolean) {

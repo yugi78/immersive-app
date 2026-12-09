@@ -371,6 +371,10 @@ export function createNavEditor(ctx: NavEditorContext) {
   }
 
   return {
+    /** Outil des zones de marche ouvert. */
+    get active() {
+      return active;
+    },
     /** Affiche les zones et active les gestes de dessin ; `edit` reçoit chaque retouche. */
     setActive(on: boolean, edit?: (def: NavigationDef | undefined) => void) {
       active = on;

@@ -245,10 +245,18 @@ export interface WalkMode {
   enabled: boolean;
   /** Hauteur des yeux au-dessus du sol (m). */
   eyeHeight: number;
-  /** Vitesse de marche (m/s). */
+  /** Vitesse moyenne de chaque déplacement (m/s) : durée = longueur du trajet / vitesse. */
   speed: number;
+  /** Courbe de vitesse de chaque déplacement (cubic-bezier, comme les plans du parcours). */
+  ease?: [number, number, number, number];
   start?: { position: Vec3; look?: Vec3 } | null;
+  /** Objets de l'outliner affichés au sol (les autres y sont masqués). Absent : tous. */
+  groundShow?: string[];
+  /** Objets de l'outliner masqués en vue aérienne. */
+  aerialHide?: string[];
 }
+/** Départ et arrivée lissés. */
+export const DEFAULT_WALK_EASE: [number, number, number, number] = [0.42, 0, 0.58, 1];
 export const DEFAULT_WALK: WalkMode = { enabled: true, eyeHeight: 1.6, speed: 1.4, start: null };
 export type PassageId = 'orbit>tour' | 'tour>orbit';
 

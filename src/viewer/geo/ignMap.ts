@@ -107,6 +107,8 @@ export interface IgnMap {
   /** Lambert 93 → coordonnées de la carte. */
   fromLambert(e: number, n: number, h: number, out?: Vector3): Vector3 | null;
   stats(): { drawn: number; loaded: number; loading: number; failed: number };
+  /** Libère toutes les tuiles (mémoire), en gardant les réglages : rechargées au prochain update. */
+  release(): void;
   dispose(): void;
 }
 
@@ -547,6 +549,12 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
         else if (t.state === 'failed') failed++;
       }
       return { drawn: drawn.size, loaded, loading, failed };
+    },
+    release() {
+      for (const t of tiles.values()) disposeTile(t);
+      tiles.clear();
+      queue.length = 0;
+      drawn.clear();
     },
     dispose() {
       cutTex?.dispose();
