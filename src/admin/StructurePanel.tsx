@@ -7,12 +7,9 @@ import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
 import { Slider } from './fields';
-import { ModelImport } from './ModelImport';
-import { ScanTiler } from './ScanTiler';
-import { SplatImport } from './SplatImport';
 import { NavZones } from './NavZones';
-import { AlignTargets } from './AlignTargets';
-import { SplatClassify } from './SplatClassify';
+import { useSelectedObject } from './selectionStore';
+import { EDITOR_TAB } from './tabs';
 import { ObjectRange } from './ObjectRange';
 import { WorksSync } from './WorksSync';
 import { ColorField, LightingSection } from './LightingPanel';
@@ -75,7 +72,7 @@ function CutSubscription({ value, onChange }: { value: string[] | undefined; onC
   );
 }
 
-function Section({ title, icon, children, actions }: { title: string; icon: ReactNode; children: ReactNode; actions?: ReactNode }) {
+export function Section({ title, icon, children, actions }: { title: string; icon: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
     <section className="bo-section">
       <header className="bo-section__head">
@@ -242,17 +239,18 @@ function ShadowSection({ object, onChange }: { object: SceneObject; onChange: (s
 }
 
 /** Icône et libellé d'un objet selon son type. */
-const kindIcon = (o: SceneObject) => (isTiled(o) ? <Icon.layout size={15} /> : isSplat(o) ? <Icon.splat size={15} /> : <Icon.box size={15} />);
-const kindName = (o: SceneObject) => (isTiled(o) ? 'Ensemble tuilé' : isSplat(o) ? 'Nuage de splats' : 'Objet 3D');
+const fr = (v: number, d: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: d });
+export const kindIcon = (o: SceneObject) => (isTiled(o) ? <Icon.layout size={15} /> : isSplat(o) ? <Icon.splat size={15} /> : <Icon.box size={15} />);
+export const kindName = (o: SceneObject) => (isTiled(o) ? 'Ensemble tuilé' : isSplat(o) ? 'Nuage de splats' : 'Objet 3D');
 
 export function StructurePanel() {
   const viewer = useViewer();
   const { state, dirty, status } = useStructure();
   const setState = setStructure;
   useHour();
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useSelectedObject();
+  const dispatch = usePuck((s) => s.dispatch);
   const [mat, setMat] = useState<string | null>(null);
-  const [gizmo, setGizmo] = useState<'translate' | 'rotate' | 'scale' | null>(null);
   const { objects, materials } = state;
   // Mode de rendu : absent = « splat » s'il y a des nuages, sinon « mesh ».
   const hasSplats = objects.some(isSplat);
@@ -273,7 +271,6 @@ export function StructurePanel() {
     const ed = viewer?.editor;
     if (!ed) return;
     ed.detachGizmo();
-    setGizmo(null);
     ed.highlight(sel ? viewer.objects.root(sel) : null);
   }, [viewer, sel]);
   useEffect(
@@ -288,24 +285,6 @@ export function StructurePanel() {
   const setVisible = (o: SceneObject, v: boolean) => {
     patchObject(o.id, { visible: v ? undefined : false });
     viewer?.objects.setVisible(o.id, v);
-  };
-  const setTransform = (o: SceneObject, t: ObjectTransform) => {
-    patchObject(o.id, { transform: t } as Partial<SceneObject>);
-    viewer?.objects.setTransform(o.id, t);
-    if (viewer?.editor) viewer.editor.highlight(viewer.objects.root(o.id));
-  };
-  const toggleGizmo = (o: SceneObject, mode: 'translate' | 'rotate' | 'scale') => {
-    const ed = viewer?.editor;
-    const root = viewer?.objects.root(o.id);
-    if (!ed || !root) return;
-    if (gizmo === mode) {
-      ed.detachGizmo();
-      setGizmo(null);
-      ed.highlight(root);
-      return;
-    }
-    ed.attachObject(`object:${o.id}`, root, mode, (t) => patchObject(o.id, { transform: t } as Partial<SceneObject>));
-    setGizmo(mode);
   };
   const usage = useMemo(() => {
     const u: Record<string, number> = {};
@@ -399,9 +378,6 @@ export function StructurePanel() {
             </li>
           ))}
         </ul>
-        <ModelImport objects={objects.map((o) => ({ id: o.id, name: o.name }))} materials={Object.keys(materials)} dirty={dirty} />
-        <ScanTiler dirty={dirty} />
-        <SplatImport dirty={dirty} />
         <WorksSync />
       </Section>
 
@@ -439,46 +415,17 @@ export function StructurePanel() {
 
             {!isTiled(selected) && (
               <div className="bo-field">
-                <span className="bo-field__label">Placement (en plus de celui du fichier)</span>
-                {selected.reference && (
-                  <p className="bo-warn">
-                    Objet de référence : le déplacer décale aussi le centre, le sol et le focus, mais pas les points déjà placés (visite,
-                    carte).
-                  </p>
-                )}
-                <span className="bo-field__hint">Position (m)</span>
-                <XYZ value={t.position as Vec3} onChange={(p) => setTransform(selected, { ...t, position: p })} />
-                <span className="bo-field__hint">Rotation (°)</span>
-                <XYZ value={t.rotation as Vec3} onChange={(r) => setTransform(selected, { ...t, rotation: r })} />
-                <span className="bo-field__hint">Échelle</span>
-                <XYZ value={t.scale as Vec3} onChange={(sc) => setTransform(selected, { ...t, scale: sc })} />
-                <div className="bo-row">
-                  <Button on={gizmo === 'translate'} icon={<Icon.move size={15} />} disabled={!viewer?.editor} onClick={() => toggleGizmo(selected, 'translate')}>
-                    Déplacer
-                  </Button>
-                  <Button on={gizmo === 'rotate'} icon={<Icon.rotate size={15} />} disabled={!viewer?.editor} onClick={() => toggleGizmo(selected, 'rotate')}>
-                    Tourner
-                  </Button>
-                  <Button on={gizmo === 'scale'} icon={<Icon.frame size={15} />} disabled={!viewer?.editor} onClick={() => toggleGizmo(selected, 'scale')}>
-                    Échelle
-                  </Button>
-                  <Button variant="ghost" icon={<Icon.undo size={15} />} title="Réinitialiser le placement" onClick={() => setTransform(selected, IDENTITY)} />
-                </div>
+                <span className="bo-field__label">Placement et calage</span>
+                <small className="bo-field__hint">
+                  {t.position.some((v) => v) || t.rotation.some((v) => v) || t.scale.some((v) => v !== 1)
+                    ? `Position ${t.position.map((v) => fr(v, 2)).join(' ; ')} · rotation ${t.rotation.map((v) => fr(v, 2)).join(' ; ')}° · échelle ${t.scale.map((v) => fr(v, 3)).join(' ; ')}`
+                    : 'À sa place d’origine.'}
+                </small>
+                <Button icon={<Icon.move size={15} />} onClick={() => dispatch({ type: 'setUi', ui: { fieldTab: EDITOR_TAB } })}>
+                  Placer, caler ou trier dans l’Éditeur
+                </Button>
               </div>
             )}
-            {!isTiled(selected) && (
-              <AlignTargets
-                object={selected}
-                objects={objects}
-                transform={t}
-                onApply={(align, tr) => {
-                  patchObject(selected.id, { align, transform: tr } as Partial<SceneObject>);
-                  viewer?.objects.setTransform(selected.id, tr);
-                  if (viewer?.editor && !bridge.gizmoKey) viewer.editor.highlight(viewer.objects.root(selected.id));
-                }}
-              />
-            )}
-            {isSplat(selected) && <SplatClassify object={selected} transform={t} />}
             <ObjectRange object={selected} onChange={(patch) => patchObject(selected.id, patch)} />
 
             <div className="bo-field">

@@ -82,7 +82,7 @@ function TimelineCard({ tl, hour, names }: { tl: TimelineDef; hour: number; name
             </p>
           ) : null;
         })}
-      {!keys.length && <span className="bo-field__hint">Aucun état. Ajoutez-en (ex. Aube 6 h, Midi 12 h, Crépuscule 19 h, Nuit 23 h), puis enregistrez-y les éléments depuis l’onglet Outils.</span>}
+      {!keys.length && <span className="bo-field__hint">Aucun état. Ajoutez-en (ex. Aube 6 h, Midi 12 h, Crépuscule 19 h, Nuit 23 h), puis enregistrez-y les éléments depuis l’onglet Scène.</span>}
       {keys.map((k) => (
         <div key={k.id} className="bo-row" style={{ alignItems: 'center' }}>
           <input
@@ -137,7 +137,7 @@ function TimelineCard({ tl, hour, names }: { tl: TimelineDef; hour: number; name
           ))}
         </div>
       ) : (
-        <span className="bo-field__hint">Aucun : dans Outils → Lumières (ou un matériau), choisissez « piloté par la timeline ».</span>
+        <span className="bo-field__hint">Aucun : dans Scène → Lumières (ou un matériau), choisissez « piloté par la timeline ».</span>
       )}
     </div>
   );
@@ -181,7 +181,7 @@ export function TimelinePanel() {
     <div className="bo-inspector">
       <p className="bo-field__hint">
         Réglages locaux (scene.json), invisibles dans l’espace client. Une timeline décrit la journée par des états nommés ; les
-        éléments qu’elle pilote (Outils → Lumières, matériaux) passent d’un état à l’autre selon l’heure.
+        éléments qu’elle pilote (Scène → Lumières, matériaux) passent d’un état à l’autre selon l’heure.
       </p>
 
       <div className="bo-field">
@@ -232,7 +232,7 @@ export function TimelinePanel() {
         <span className="bo-field__label">Heure qui avance</span>
         <span className="bo-field__hint">
           En arrivant sur un moment (mode, œuvre, zone), l’heure et la trajectoire du soleil passent en douceur aux siennes, restent figées un instant, puis
-          l’heure défile. Trajectoire du soleil et heure de chaque moment : Outils → Soleil.
+          l’heure défile. Trajectoire du soleil et heure de chaque moment : Scène → Soleil.
         </span>
         <Slider label="Vitesse" min={0} max={12} step={0.1} unit={null} value={flow.speed} onChange={(speed) => setTime({ flow: { ...flow, speed } })} />
         <span className="bo-field__hint">{flow.speed > 0 ? `${flow.speed} h par minute : une journée en ${formatDuration(24 / flow.speed)}.` : 'Heure figée.'}</span>

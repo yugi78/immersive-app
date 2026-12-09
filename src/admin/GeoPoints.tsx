@@ -219,7 +219,7 @@ export function GeoPoints({
 
   return (
     <div className="bo-field">
-      <span className="bo-field__label">Calage par points</span>
+      <span className="bo-field__label">Caler toute la scène sur la carte (par points)</span>
       <small className="bo-field__hint">
         1. Posez des points sur la scène (objets cochés affichés, carte masquée). 2. Posez les mêmes détails, dans le même ordre, sur la carte (scène masquée) : l’altitude est
         lue dans le LiDAR HD de l’IGN. 3. « Caler la scène ». Ensuite, déplacez un point au gizmo : le calage suit. Un clic pose un point, glisser tourne la vue, Échap arrête.

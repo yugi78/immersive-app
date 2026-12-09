@@ -20,6 +20,7 @@ import { cutawayField, tourCutsField, type TourCuts } from './cutawayFields';
 import { designField } from './designFields';
 import type { DesignConfig } from '../viewer/config/design';
 import { AdminLayout, type SaveState } from './AdminLayout';
+import { EDITOR_TAB, TOOLS_TAB } from './tabs';
 import { isFull, publishContent } from './backend';
 import { TimelinePanel } from './TimelinePanel';
 import { saveStructure, structureDirty } from './structureStore';
@@ -746,9 +747,9 @@ const config: Config<{}, Record<string, unknown>> = {
             </FieldGroup>
           )}
         </FieldTab>
-        {/* Géoréférencement : panneau propre (AdminLayout, GeoPanel), aucun réglage Puck. */}
-        {isFull && <FieldTab label="Géoréférencement">{null}</FieldTab>}
-        <FieldTab label="Outils">
+        {/* Éditeur : panneaux propres (AdminLayout : ObjectEditor, GeoPanel), aucun réglage Puck. */}
+        {isFull && <FieldTab label={EDITOR_TAB}>{null}</FieldTab>}
+        <FieldTab label={TOOLS_TAB}>
           <FieldGroup label="Repères" defaultExpanded>
             {fields.showTourHelpers}
           </FieldGroup>

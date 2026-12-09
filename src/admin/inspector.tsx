@@ -83,6 +83,8 @@ const EMPTY: Record<string, string> = {
   Interface: 'Cliquez sur une œuvre, un élément de l’écran ou un bouton créé pour le modifier ici. Astuce : la cible de la barre de l’aperçu sélectionne un élément directement dans la vue.',
   Rendu: 'Les réglages du rendu sont dans le volet de gauche.',
   Outils: 'Cliquez sur un objet ou un matériau dans la liste pour voir ses réglages ici.',
+  Scène: 'Cliquez sur un objet ou un matériau dans la liste pour voir ses réglages ici.',
+  Éditeur: 'Choisissez un objet dans la liste pour le placer, le caler ou trier ses splats ici.',
 };
 
 /** Le panneau lui-même (à droite de l'aperçu). */

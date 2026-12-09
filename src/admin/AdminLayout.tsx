@@ -12,6 +12,8 @@ import { uiElements, type DesignConfig } from '../viewer/config/design';
 import { Icon } from './icons';
 import { StructurePanel } from './StructurePanel';
 import { GeoPanel } from './GeoPanel';
+import { ImportTools, ObjectEditor } from './ObjectEditor';
+import { EDITOR_TAB, TOOLS_TAB } from './tabs';
 import { AddressesDialog } from './Addresses';
 import { InspectorPanel } from './inspector';
 import { useViewport, ViewportBar } from './viewport';
@@ -43,22 +45,22 @@ const usePuck = createUsePuck();
  * l'expérience, dans l'ordre où le visiteur la découvre, puis l'apparence, puis les
  * outils d'édition (en bas).
  */
-export const TOOLS_TAB = 'Outils';
-/** Géoréférencement (administration complète, en local) : carte IGN, calage de la scène. */
-export const GEO_TAB = 'Géoréférencement';
+export { TOOLS_TAB };
+/** Éditeur (administration complète, en local) : placer et caler les objets, géoréférencer, importer. */
+const GEO_TAB = EDITOR_TAB;
 const TABS: { tab: string; label: string; icon: ReactNode; bottom?: boolean }[] = [
   { tab: 'Expérience', label: 'Expérience', icon: <Icon.play size={20} /> },
   { tab: INTERFACE_TAB, label: 'Interface', icon: <Icon.layout size={20} /> },
   { tab: 'Rendu', label: 'Rendu', icon: <Icon.scene size={20} /> },
-  ...(isFull ? [{ tab: GEO_TAB, label: 'Géoréf.', icon: <Icon.globe size={20} /> }] : []),
-  { tab: TOOLS_TAB, label: 'Outils', icon: <Icon.box size={20} />, bottom: true },
+  ...(isFull ? [{ tab: GEO_TAB, label: 'Éditeur', icon: <Icon.move size={20} /> }] : []),
+  { tab: TOOLS_TAB, label: TOOLS_TAB, icon: <Icon.box size={20} />, bottom: true },
 ];
 const SUBTITLES: Record<string, string> = {
   Expérience: 'Intro, boucle d’attente, modes, passages, vue de contrôle',
   [INTERFACE_TAB]: 'Chaque écran : ses contenus et ses éléments ; Styles : la bibliothèque commune',
   Rendu: 'Découpes, brume, couleurs, flou, exposition, bloom',
-  [GEO_TAB]: 'Carte IGN (photos aériennes sur relief), lieu de la scène',
-  [TOOLS_TAB]: isFull ? 'Objets 3D et matériaux (en local), repères' : 'Repères (outils d’édition)',
+  [GEO_TAB]: 'Préparer les données 3D : placer et caler les objets, géoréférencer la scène, importer',
+  [TOOLS_TAB]: isFull ? 'Affichage des objets, matériaux, lumières, repères' : 'Repères (outils d’édition)',
 };
 
 export type SaveState = { kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string };
@@ -226,7 +228,17 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
           <div className="bo-panel__fields">
             <Puck.Fields />
             {/* Outils, en local : structure de la scène (scene.json) sous les réglages d'édition. */}
-            {tab === GEO_TAB && isFull && <GeoPanel />}
+            {tab === GEO_TAB && isFull && (
+              <>
+                <ObjectEditor />
+                <section className="bo-tools__structure">
+                  <h2>Géoréférencement de la scène</h2>
+                  <small className="bo-field__hint">Cale toute la scène sur la carte : tous les objets bougent ensemble. Pour un seul objet, utilisez « Objets » ci-dessus.</small>
+                </section>
+                <GeoPanel />
+                <ImportTools />
+              </>
+            )}
             {tab === TOOLS_TAB && isFull && (
               <section className="bo-tools__structure">
                 <h2>Objets 3D et matériaux</h2>

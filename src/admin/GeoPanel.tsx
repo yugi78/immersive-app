@@ -511,7 +511,7 @@ export function GeoPanel() {
         <Button icon={<Icon.check size={15} />} disabled={!dirty || status?.kind === 'busy'} onClick={() => saveStructure()}>
           Enregistrer la structure
         </Button>
-        {dirty && <small className="bo-field__hint">Géo-origine modifiée : enregistrer pour la garder dans scene.json.</small>}
+        {dirty && <small className="bo-field__hint">Structure modifiée (placement, géo-origine…) : enregistrer pour la garder dans scene.json.</small>}
         {status && <small className={status.kind === 'error' ? 'bo-warn' : 'bo-field__hint'}>{status.text}</small>}
       </div>
 
