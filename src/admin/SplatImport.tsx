@@ -41,6 +41,10 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
   const [events, setEvents] = useState<Ev[]>([]);
   const [error, setError] = useState('');
   const count = useRef(0);
+  /** Début de la conversion suivie (pour reconnaître un serveur redémarré), sinon null. */
+  const watching = useRef<number | null>(null);
+  /** Conversion perdue : serveur injoignable, ou redémarré pendant le calcul. */
+  const [lost, setLost] = useState<null | 'unreachable' | 'restarted'>(null);
   const set = (patch: Partial<Form>) =>
     setO((v) => {
       const next = { ...v, ...patch };
@@ -56,6 +60,9 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
     const res = await fetch(`${API}?project=${encodeURIComponent(slug)}&since=${count.current}`);
     const s = (await res.json()) as Status & { error?: string };
     if (!res.ok) throw new Error(s.error ?? `HTTP ${res.status}`);
+    // Conversion suivie ici mais inconnue du serveur : il a redémarré entre-temps (calcul perdu).
+    if (watching.current && !s.job?.running && !s.events.some((e) => e.type === 'done' || e.type === 'error') && (!s.job || s.job.started !== watching.current)) setLost('restarted');
+    watching.current = s.job?.running ? s.job.started : null;
     if (s.job && s.job.count < count.current) {
       count.current = 0;
       setEvents([]);
@@ -73,11 +80,30 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
     setEvents([]);
     poll().catch((err) => setError(String(err)));
   }, [open, poll]);
+  // Suivi pendant la conversion ; serveur muet trois fois de suite : signalé (le calcul s'arrête avec lui).
+  const failures = useRef(0);
   useEffect(() => {
-    if (!status?.job?.running) return;
-    const t = setInterval(() => poll().catch(() => {}), 700);
+    if (!status?.job?.running || lost) return;
+    const t = setInterval(
+      () =>
+        poll().then(
+          () => {
+            failures.current = 0;
+          },
+          () => {
+            if (++failures.current >= 3) setLost('unreachable');
+          },
+        ),
+      700,
+    );
     return () => clearInterval(t);
-  }, [status?.job?.running, poll]);
+  }, [status?.job?.running, poll, lost]);
+  // Serveur injoignable : nouvelle tentative toutes les 3 s, pour constater son retour.
+  useEffect(() => {
+    if (lost !== 'unreachable') return;
+    const t = setInterval(() => poll().catch(() => {}), 3000);
+    return () => clearInterval(t);
+  }, [lost, poll]);
 
   async function post(action: string, body: unknown = {}) {
     const res = await fetch(`${API}?project=${encodeURIComponent(slug)}&action=${action}`, { method: 'POST', body: JSON.stringify(body) });
@@ -88,6 +114,8 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
   async function start() {
     setError('');
     setAdded('');
+    setLost(null);
+    failures.current = 0;
     try {
       await post('start', { ...o, name: outName, replace: o.replace || undefined, bake: !!o.replace && !!o.bake });
       count.current = 0;
@@ -140,7 +168,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
     xhr.send(file);
   }
 
-  const running = !!status?.job?.running;
+  const running = !!status?.job?.running && !lost;
   const done = events.find((e): e is Extract<Ev, { type: 'done' }> => e.type === 'done');
   const failed = events.find((e): e is Extract<Ev, { type: 'error' }> => e.type === 'error');
   const logs = events.filter((e) => e.type === 'log');
@@ -302,7 +330,26 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
 
           {(running || events.length > 0) && (
             <div className="bo-tiler__run">
-              <b>{running ? `Conversion en cours… ${Math.floor(elapsed / 60)} min ${elapsed % 60} s` : done ? `Terminé en ${num(done.seconds / 60)} min` : failed ? 'Échec' : 'Arrêté'}</b>
+              <b>
+                {lost === 'unreachable'
+                  ? 'Serveur de dev injoignable : la conversion s’est arrêtée avec lui'
+                  : lost === 'restarted'
+                    ? 'Conversion interrompue : le serveur de dev a redémarré pendant le calcul'
+                    : running
+                      ? `Conversion en cours… ${Math.floor(elapsed / 60)} min ${elapsed % 60} s`
+                      : done
+                        ? `Terminé en ${num(done.seconds / 60)} min`
+                        : failed
+                          ? 'Échec'
+                          : 'Arrêté'}
+              </b>
+              {lost && (
+                <p className="bo-warn">
+                  {lost === 'unreachable'
+                    ? 'Relancez le serveur de dev (npx astro dev), puis la conversion. Un calcul très lourd peut saturer la mémoire : fermez les applications gourmandes, ou faites un essai avec l’arbre de détail « Rapide ».'
+                    : 'Aucun fichier n’a été produit. Relancez la conversion.'}
+                </p>
+              )}
               {logs.slice(-4).map((l, i) => (
                 <small key={i}>{l.message}</small>
               ))}
