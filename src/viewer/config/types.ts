@@ -249,6 +249,10 @@ export interface WalkMode {
   speed: number;
   /** Courbe de vitesse de chaque déplacement (cubic-bezier, comme les plans du parcours). */
   ease?: [number, number, number, number];
+  /** Vitesse du regard au glisser (1 : le paysage suit le doigt ; 2 : deux fois plus vite). Absente : 1. */
+  lookSpeed?: number;
+  /** Vitesse du virage automatique vers la direction de marche (1/s). Absente : 2,6. */
+  turnSpeed?: number;
   start?: { position: Vec3; look?: Vec3 } | null;
   /** Objets de l'outliner affichés au sol (les autres y sont masqués). Absent : tous. */
   groundShow?: string[];

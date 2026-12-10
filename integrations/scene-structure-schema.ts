@@ -208,6 +208,42 @@ function geoMap(v: unknown) {
   });
   const offset = num(v.offset, 'offset', -50, 50, 0);
   const brightness = num(v.brightness, 'brightness', 0.1, 3, 1);
+  let blend: Json | undefined;
+  if (v.blend !== undefined) {
+    const b = v.blend;
+    if (!isObj(b)) throw new Error('geo.map.blend : objet attendu');
+    if (typeof b.object !== 'string' || !/^[\w-]{1,60}$/.test(b.object)) throw new Error('geo.map.blend.object : identifiant d\'objet attendu');
+    const bn = (x: unknown, n: string, min: number, max: number, def: number) => Math.round(num(x, `blend.${n}`, min, max, def) * 1000) / 1000;
+    const curve = b.curve ?? 'smooth';
+    if (!['linear', 'smooth', 'smoother'].includes(curve as string)) throw new Error('geo.map.blend.curve : linear, smooth ou smoother');
+    const fade = bn(b.fade, 'fade', 0, 60, 0);
+    let tint: Json | undefined;
+    if (b.tint !== undefined) {
+      if (!isObj(b.tint)) throw new Error('geo.map.blend.tint : objet attendu');
+      const t = b.tint;
+      if (t.colors !== undefined && (!Array.isArray(t.colors) || t.colors.length > 1000)) throw new Error('geo.map.blend.tint.colors : liste de 1000 teintes au plus');
+      const colors = ((t.colors ?? []) as unknown[]).map((c, i) => {
+        const n = `geo.map.blend.tint.colors[${i}]`;
+        if (!isObj(c) || !Array.isArray(c.p) || c.p.length !== 2 || !c.p.every((x) => Number.isFinite(Number(x)) && Math.abs(Number(x)) < 1e6)) throw new Error(`${n}.p : position [x, z] attendue`);
+        if (typeof c.c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c.c)) throw new Error(`${n}.c : couleur #rrggbb attendue`);
+        return { p: c.p.map((x) => Math.round(Number(x) * 100) / 100), c: c.c.toLowerCase() };
+      });
+      const spacing = bn(t.spacing, 'tint.spacing', 2, 50, 10);
+      tint = clean({ radius: bn(t.radius, 'tint.radius', 1, 150, 25), strength: bn(t.strength, 'tint.strength', 0, 1, 0.8), band: bn(t.band, 'tint.band', 0.5, 20, 4), spacing: spacing === 10 ? undefined : spacing, colors: colors.length ? colors : undefined });
+    }
+    blend = clean({ object: b.object, width: bn(b.width, 'width', 1, 60, 15), offset: bn(b.offset, 'offset', 0, 2, 0.05), curve: curve === 'smooth' ? undefined : (curve as string), fade: fade || undefined, tint });
+  }
+  let grade: Json | undefined;
+  if (v.grade !== undefined) {
+    const g = v.grade;
+    if (!isObj(g)) throw new Error('geo.map.grade : objet attendu');
+    const gn = (k: string, min: number, max: number, neutral: number) => {
+      const f = Math.round(num(g[k], `grade.${k}`, min, max, neutral) * 100) / 100;
+      return f === neutral ? undefined : f;
+    };
+    grade = clean({ hue: gn('hue', -180, 180, 0), saturation: gn('saturation', 0, 2, 1), contrast: gn('contrast', 0.5, 1.5, 1), gamma: gn('gamma', 0.5, 2, 1), temperature: gn('temperature', -1, 1, 0) });
+    if (!Object.keys(grade).length) grade = undefined;
+  }
   return clean({
     radius: Math.round(num(v.radius, 'radius', 100, 30_000, 2000)),
     maxLevel: Math.round(num(v.maxLevel, 'maxLevel', 14, 20, 19)),
@@ -215,6 +251,8 @@ function geoMap(v: unknown) {
     brightness: brightness !== 1 ? Math.round(brightness * 100) / 100 : undefined,
     mist: v.mist === false ? false : undefined,
     cut: cut.length ? cut : undefined,
+    blend,
+    grade,
   });
 }
 /** Copie sans les clés indéfinies (JSON propre). */

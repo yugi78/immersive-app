@@ -2,6 +2,10 @@
 const svg = (body: string, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${body}</svg>`;
 
 export const ICONS = {
+  /** Vue au sol : toucher un point du sol (repère au sol, doigt). */
+  tapGround: svg('<ellipse cx="12" cy="18.5" rx="6" ry="2"/><path d="M12 15.5V4.5"/><path d="M9 7.5l3-3 3 3"/>'),
+  /** Vue au sol : glisser pour tourner le regard. */
+  dragLook: svg('<path d="M4 12h16"/><path d="M7 9l-3 3 3 3"/><path d="M17 9l3 3-3 3"/><circle cx="12" cy="12" r="2.2"/>'),
   prev: svg('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
   next: svg('<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
   pause: svg('<path d="M9 5.5v13M15 5.5v13" stroke-width="2.6"/>'),

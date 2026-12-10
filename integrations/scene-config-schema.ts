@@ -356,6 +356,8 @@ OBJECT_KEYS.scenario = {
         const a = ids(q.aerialHide, `${n}.aerialHide`);
         if (g) out.groundShow = g;
         if (a?.length) out.aerialHide = a;
+        if (q.lookSpeed != null) out.lookSpeed = Math.min(Math.max(num(q.lookSpeed, `${n}.lookSpeed`), 0.25), 5);
+        if (q.turnSpeed != null) out.turnSpeed = Math.min(Math.max(num(q.turnSpeed, `${n}.turnSpeed`), 0), 10);
         if (q.ease != null) {
           const e = q.ease;
           if (!Array.isArray(e) || e.length !== 4 || e.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error(`${n}.ease : 4 nombres attendus`);

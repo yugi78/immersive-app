@@ -437,6 +437,12 @@ function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; on
       <Slider label="Hauteur des yeux" min={0.3} max={5} step={0.05} unit="m" value={w.eyeHeight} readOnly={readOnly} onChange={(eyeHeight) => set({ eyeHeight })} />
       <Slider label="Vitesse moyenne" min={0.2} max={10} step={0.1} unit="m/s" value={w.speed} readOnly={readOnly} onChange={(speed) => set({ speed })} />
       <div className="bo-scn__sub">
+        <b>Rotation de la caméra</b>
+        <small>Regard : 1 = le paysage suit le doigt ou la souris ; 2 = deux fois plus vite. Virage : la caméra se tourne vers la direction de marche (0 : jamais ; plus haut : plus vite).</small>
+      </div>
+      <Slider label="Vitesse du regard" min={0.25} max={5} step={0.05} unit="×" value={w.lookSpeed ?? 1} readOnly={readOnly} onChange={(v) => set({ lookSpeed: Math.abs(v - 1) < 0.01 ? undefined : v })} />
+      <Slider label="Vitesse du virage en marchant" min={0} max={10} step={0.1} unit={null} value={w.turnSpeed ?? 2.6} readOnly={readOnly} onChange={(v) => set({ turnSpeed: Math.abs(v - 2.6) < 0.01 ? undefined : v })} />
+      <div className="bo-scn__sub">
         <b>Courbe de vitesse</b>
         <small>Pour chaque déplacement : avancement le long du chemin en fonction du temps ; la durée vient de la longueur du trajet et de la vitesse moyenne.</small>
       </div>

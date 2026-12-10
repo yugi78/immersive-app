@@ -17,6 +17,7 @@ import {
   type Camera,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import type { BlendField } from './mapBlend';
 
 /**
  * CARTE IGN EN 3D (Géoplateforme, sans clé) : photographies aériennes en tuiles Lambert 93
@@ -77,6 +78,46 @@ export interface MapCut {
   rings: { outline: [number, number][]; holes?: [number, number][][] }[];
 }
 
+/** Réglages du raccord : largeur de la bande (m), décalage sous le scan (m), courbe du fondu. */
+export interface BlendParams {
+  width: number;
+  offset: number;
+  curve: 'linear' | 'smooth' | 'smoother';
+}
+const CURVES = { linear: 0, smooth: 1, smoother: 2 } as const;
+/**
+ * Couleur de la photo, réglée dans l'espace d'affichage (sRGB approché) : température, gamma,
+ * contraste autour du gris moyen, saturation, puis rotation de teinte (YIQ). Linéaire → affichage.
+ */
+const GRADE_GLSL = `
+vec3 ignGrade(vec3 lin) {
+  vec3 c = pow(max(lin, 0.0), vec3(1.0 / 2.2));
+  if (uIgnGradeOn < 0.5) return c;
+  c *= vec3(1.0 + 0.12 * uIgnTemp, 1.0 + 0.02 * uIgnTemp, 1.0 - 0.12 * uIgnTemp);
+  c = pow(max(c, 0.0), vec3(1.0 / uIgnGrade.w));
+  c = (c - 0.5) * uIgnGrade.z + 0.5;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, uIgnGrade.y);
+  if (uIgnGrade.x != 0.0) {
+    vec3 yiq = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312) * c;
+    float cs = cos(uIgnGrade.x), sn = sin(uIgnGrade.x);
+    yiq.yz = vec2(yiq.y * cs - yiq.z * sn, yiq.y * sn + yiq.z * cs);
+    c = mat3(1.0, 1.0, 1.0, 0.956, -0.272, -1.106, 0.621, -0.647, 1.703) * yiq;
+  }
+  return c;
+}`;
+/** Couleur de la photo : teinte (°), saturation, contraste, gamma (1 : neutres), température (−1 froid … 1 chaud). */
+export interface MapGrade {
+  hue?: number;
+  saturation?: number;
+  contrast?: number;
+  gamma?: number;
+  temperature?: number;
+}
+/** Espacement visé des sommets des tuiles qui touchent la bande de raccord (m). */
+const BLEND_STEP = 1.5;
+const GRID_MAX = 257;
+
 type State = 'idle' | 'loading' | 'ready' | 'failed';
 interface Tile {
   key: string;
@@ -100,6 +141,15 @@ export interface IgnMap {
   setCut(cut: MapCut | null): void;
   /** Luminosité de la photo (1 : telle quelle). */
   setBrightness(b: number): void;
+  /**
+   * Raccord avec le scan (null : aucun) : dans la bande autour du tracé de découpe, la carte
+   * prend l'altitude du scan (moins `offset`) au ras du tracé, puis la sienne à `width` m.
+   */
+  setBlend(field: BlendField | null, params?: BlendParams): void;
+  /** Couleur de la photo (null : telle quelle). */
+  setGrade(g: MapGrade | null): void;
+  /** Teinture autour du tracé (texture de buildTint, sur la boîte du raccord ; null : aucune). */
+  setTint(tex: Texture | null, params?: { radius: number; strength: number }): void;
   /** Chaque image : choix des tuiles selon la caméra. */
   update(camera: Camera): void;
   /** Coordonnées de la carte (repère de la scène) → Lambert 93 [E, N, altitude]. */
@@ -131,15 +181,94 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     uIgnCut: { value: null as Texture | null },
     uIgnCutBox: { value: new Vector4(0, 0, 1, 1) },
     uIgnCutOn: { value: 0 },
+    // Raccord avec le scan (voir setBlend).
+    uIgnBlend: { value: null as Texture | null },
+    uIgnBlendBox: { value: new Vector4(0, 0, 1, 1) },
+    uIgnBlendN: { value: 1 },
+    uIgnBlendOn: { value: 0 },
+    uIgnBlendWidth: { value: 10 },
+    uIgnBlendOffset: { value: 0.05 },
+    uIgnBlendCurve: { value: 1 },
+    // Couleur (voir setGrade) : teinte (rad), saturation, contraste, gamma ; température.
+    uIgnGrade: { value: new Vector4(0, 1, 1, 1) },
+    uIgnTemp: { value: 0 },
+    uIgnGradeOn: { value: 0 },
+    // Teinture autour du tracé (voir setTint) : couleurs du scan étalées, rayon, force.
+    uIgnTint: { value: null as Texture | null },
+    uIgnTintOn: { value: 0 },
+    uIgnTintRadius: { value: 25 },
+    uIgnTintStrength: { value: 0.8 },
   };
   let brightness = 1;
   const injectCut = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, cutUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vIgnXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvIgnXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vIgnXZ;
+varying float vIgnDist;
+attribute float aIgnSkirt;
+uniform sampler2D uIgnBlend;
+uniform vec4 uIgnBlendBox;
+uniform float uIgnBlendN;
+uniform float uIgnBlendOn;
+uniform float uIgnBlendWidth;
+uniform float uIgnBlendOffset;
+uniform float uIgnBlendCurve;`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        // Raccord : altitude du monde déplacée avant la projection (la brume et la découpe
+        // lisent la position déplacée). Jupe : descendue d'autant sous la surface raccordée.
+        `vIgnDist = 1e5;
+if (uIgnBlendOn > 0.5) {
+  vec4 bw = modelMatrix * vec4(transformed, 1.0);
+  vec2 bp = (bw.xz - uIgnBlendBox.xy) / uIgnBlendBox.zw * uIgnBlendN - 0.5;
+  if (all(greaterThanEqual(bp, vec2(0.0))) && all(lessThan(bp, vec2(uIgnBlendN - 1.0)))) {
+    ivec2 i0 = ivec2(floor(bp));
+    vec2 f = bp - floor(bp);
+    vec2 a = mix(texelFetch(uIgnBlend, i0, 0).rg, texelFetch(uIgnBlend, i0 + ivec2(1, 0), 0).rg, f.x);
+    vec2 b = mix(texelFetch(uIgnBlend, i0 + ivec2(0, 1), 0).rg, texelFetch(uIgnBlend, i0 + ivec2(1, 1), 0).rg, f.x);
+    vec2 s = mix(a, b, f.y);
+    vIgnDist = s.r;
+    float t = clamp(s.r / max(uIgnBlendWidth, 1e-3), 0.0, 1.0);
+    if (uIgnBlendCurve > 1.5) t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    else if (uIgnBlendCurve > 0.5) t = t * t * (3.0 - 2.0 * t);
+    float sy = length(modelMatrix[1].xyz);
+    float surface = bw.y + aIgnSkirt * sy;
+    float y = mix(s.g - uIgnBlendOffset, surface, t) - aIgnSkirt * sy;
+    transformed.y += (y - bw.y) / sy;
+  }
+}
+#include <project_vertex>
+vIgnXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`,
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vIgnXZ;\nuniform sampler2D uIgnCut;\nuniform vec4 uIgnCutBox;\nuniform float uIgnCutOn;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIgnXZ;\nuniform sampler2D uIgnCut;\nuniform vec4 uIgnCutBox;\nuniform float uIgnCutOn;\nuniform vec4 uIgnGrade;\nuniform float uIgnTemp;\nuniform float uIgnGradeOn;\nvarying float vIgnDist;\nuniform sampler2D uIgnTint;\nuniform float uIgnTintOn;\nuniform float uIgnTintRadius;\nuniform float uIgnTintStrength;\nuniform vec4 uIgnBlendBox;\n' + GRADE_GLSL)
+      .replace(
+        '#include <map_fragment>',
+        // Couleur de la photo, réglée dans l'espace d'affichage (sRGB approché) : température,
+        // gamma, contraste autour du gris moyen, saturation, puis rotation de teinte (YIQ).
+        // Puis teinture autour du tracé, PAR-DESSUS ce réglage : la couleur moyenne de la carte
+        // alentour (mipmap de la photo, réglée de même) est décalée vers celle du scan.
+        `#include <map_fragment>
+bool ignTint = uIgnTintOn > 0.5 && vIgnDist < uIgnTintRadius;
+if (uIgnGradeOn > 0.5 || ignTint) {
+  vec3 c = ignGrade(diffuseColor.rgb);
+#ifdef USE_MAP
+  if (ignTint) {
+    // Moyenne locale : niveau de mipmap couvrant ≈ 12 m.
+    float tpm = float(textureSize(map, 0).x) * length(fwidth(vMapUv)) / max(length(fwidth(vIgnXZ)), 1e-4);
+    vec3 mean = ignGrade(diffuse * textureLod(map, vMapUv, max(log2(tpm * 12.0), 0.0)).rgb);
+    vec3 scan = texture2D(uIgnTint, (vIgnXZ - uIgnBlendBox.xy) / uIgnBlendBox.zw).rgb;
+    float w = uIgnTintStrength * (1.0 - smoothstep(0.0, uIgnTintRadius, max(vIgnDist, 0.0)));
+    c += w * (scan - mean);
+  }
+#endif
+  diffuseColor.rgb = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+}`,
+      )
       .replace(
         'void main() {',
         `void main() {
@@ -189,6 +318,56 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     cutUniforms.uIgnCut.value = cutTex;
     cutUniforms.uIgnCutBox.value.set(x0, z0, x1 - x0, z1 - z0);
     cutUniforms.uIgnCutOn.value = 1;
+  }
+
+  let blend: BlendField | null = null;
+  /** Boîte du raccord dans le repère de la carte (tuiles plus fines dedans) : x0, z0, x1, z1. */
+  let blendLocal: [number, number, number, number] | null = null;
+  function setBlend(field: BlendField | null, params?: BlendParams) {
+    if (params) {
+      cutUniforms.uIgnBlendWidth.value = params.width;
+      cutUniforms.uIgnBlendOffset.value = params.offset;
+      cutUniforms.uIgnBlendCurve.value = CURVES[params.curve] ?? 1;
+    }
+    blend = field;
+    cutUniforms.uIgnBlendOn.value = field ? 1 : 0;
+    cutUniforms.uIgnBlend.value = field?.texture ?? null;
+    if (field) {
+      cutUniforms.uIgnBlendBox.value.copy(field.box);
+      cutUniforms.uIgnBlendN.value = field.size;
+    }
+    // Boîte ramenée dans le repère de la carte (il suit la géo-origine) ; tuiles qui la touchent
+    // refaites plus fines (et celles qui ne la touchent plus, refaites normales).
+    const prev = blendLocal;
+    let next: [number, number, number, number] | null = null;
+    if (field) {
+      group.updateWorldMatrix(true, false);
+      const m = new Matrix4().copy(group.matrixWorld).invert();
+      // Tuiles affinées : seulement autour du tracé, sur la bande de raccord la plus large.
+      const sh = Math.max(0, field.margin - 62);
+      const b = new Vector4(field.box.x + sh, field.box.y + sh, field.box.z - 2 * sh, field.box.w - 2 * sh);
+      let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity;
+      for (const [x, z] of [[b.x, b.y], [b.x + b.z, b.y], [b.x, b.y + b.w], [b.x + b.z, b.y + b.w]]) {
+        const v = new Vector3(x, 0, z).applyMatrix4(m);
+        a0 = Math.min(a0, v.x); c0 = Math.min(c0, v.z); a1 = Math.max(a1, v.x); c1 = Math.max(c1, v.z);
+      }
+      next = [a0, c0, a1, c1];
+    }
+    if (prev && next && prev.every((x, i) => Math.abs(x - next![i]) < 0.01)) return;
+    blendLocal = next;
+    for (const t of tiles.values()) if (t.mesh && (touches(t, prev) || touches(t, next)) && gridOf(t) !== (t.mesh.userData.grid as number)) disposeTile(t);
+  }
+  /** La tuile (repère de la carte) touche-t-elle la boîte ? */
+  function touches(t: { level: number; col: number; row: number }, b: [number, number, number, number] | null) {
+    if (!b || !origin) return false;
+    const [x0, y0, x1, y1] = bounds(t);
+    const lx0 = x0 - origin[0], lx1 = x1 - origin[0], lz0 = -(y1 - origin[1]), lz1 = -(y0 - origin[1]);
+    return lx1 >= b[0] && lx0 <= b[2] && lz1 >= b[1] && lz0 <= b[3];
+  }
+  /** Points par côté d'une tuile : plus fine si elle touche la bande de raccord. */
+  function gridOf(t: { level: number; col: number; row: number }) {
+    if (!touches(t, blendLocal)) return GRID;
+    return Math.max(GRID, Math.min(GRID_MAX, Math.ceil(tileSize(t.level) / BLEND_STEP) + 1));
   }
 
   // Repère de la carte : caméra ramenée dedans (groupe éventuellement placé sous une scène).
@@ -311,6 +490,21 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     return out;
   }
 
+  /** Grille GRID × GRID rééchantillonnée en G × G (tuiles de la bande de raccord). */
+  function resampleTo(g: Float32Array, G: number) {
+    const out = new Float32Array(G * G);
+    const n = GRID - 1;
+    for (let j = 0; j < G; j++)
+      for (let i = 0; i < G; i++) {
+        const fx = (i / (G - 1)) * n, fy = (j / (G - 1)) * n;
+        const i0 = Math.min(Math.floor(fx), n - 1), j0 = Math.min(Math.floor(fy), n - 1);
+        const a = fx - i0, b = fy - j0;
+        const h = (x: number, y: number) => g[y * GRID + x];
+        out[j * G + i] = (h(i0, j0) * (1 - a) + h(i0 + 1, j0) * a) * (1 - b) + (h(i0, j0 + 1) * (1 - a) + h(i0 + 1, j0 + 1) * a) * b;
+      }
+    return out;
+  }
+
   async function load(t: Tile) {
     const o = origin;
     if (!o) return;
@@ -348,56 +542,63 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     const o = origin!;
     const [x0, , , y1] = bounds(t);
     const s = tileSize(t.level);
-    const step = s / (GRID - 1);
+    // Points par côté : GRID, plus dans la bande de raccord (le scan y impose son relief).
+    const G = gridOf(t);
+    const step = s / (G - 1);
     // Altitudes : valeurs absentes (mer, hors couverture : très négatives) remplacées par la moyenne.
-    const h = new Float32Array(GRID * GRID);
+    const h0 = new Float32Array(GRID * GRID);
     let sum = 0, cnt = 0;
     if (raw) for (const v of raw) if (v > -1000) (sum += v), cnt++;
     const mean = cnt ? sum / cnt : o[2];
-    for (let i = 0; i < GRID * GRID; i++) h[i] = raw && raw[i] > -1000 ? raw[i] : mean;
+    for (let i = 0; i < GRID * GRID; i++) h0[i] = raw && raw[i] > -1000 ? raw[i] : mean;
+    const h = G === GRID ? h0 : resampleTo(h0, G);
     // Sommets : grille (ligne 0 au nord) puis jupe (bord dupliqué, descendu).
-    const ring = 4 * (GRID - 1);
-    const count = GRID * GRID + ring;
+    const ring = 4 * (G - 1);
+    const count = G * G + ring;
     const pos = new Float32Array(count * 3);
     const uv = new Float32Array(count * 2);
-    for (let j = 0; j < GRID; j++)
-      for (let i = 0; i < GRID; i++) {
-        const k = j * GRID + i;
+    // Descente de la jupe (le raccord la garde sous la surface déplacée).
+    const skirtA = new Float32Array(count);
+    for (let j = 0; j < G; j++)
+      for (let i = 0; i < G; i++) {
+        const k = j * G + i;
         pos[k * 3] = x0 + i * step - o[0];
         pos[k * 3 + 1] = h[k] - o[2];
         pos[k * 3 + 2] = -(y1 - j * step - o[1]);
-        uv[k * 2] = i / (GRID - 1);
-        uv[k * 2 + 1] = 1 - j / (GRID - 1);
+        uv[k * 2] = i / (G - 1);
+        uv[k * 2 + 1] = 1 - j / (G - 1);
       }
     // Bord dans l'ordre (haut, droite, bas, gauche), sans répéter les coins.
     const edge: number[] = [];
-    for (let i = 0; i < GRID - 1; i++) edge.push(i);
-    for (let j = 0; j < GRID - 1; j++) edge.push(j * GRID + GRID - 1);
-    for (let i = GRID - 1; i > 0; i--) edge.push((GRID - 1) * GRID + i);
-    for (let j = GRID - 1; j > 0; j--) edge.push(j * GRID);
+    for (let i = 0; i < G - 1; i++) edge.push(i);
+    for (let j = 0; j < G - 1; j++) edge.push(j * G + G - 1);
+    for (let i = G - 1; i > 0; i--) edge.push((G - 1) * G + i);
+    for (let j = G - 1; j > 0; j--) edge.push(j * G);
     const skirt = Math.max(2, s * 0.02);
     edge.forEach((k, e) => {
-      const d = GRID * GRID + e;
+      const d = G * G + e;
       pos[d * 3] = pos[k * 3];
       pos[d * 3 + 1] = pos[k * 3 + 1] - skirt;
+      skirtA[d] = skirt;
       pos[d * 3 + 2] = pos[k * 3 + 2];
       uv[d * 2] = uv[k * 2];
       uv[d * 2 + 1] = uv[k * 2 + 1];
     });
     const idx: number[] = [];
-    for (let j = 0; j < GRID - 1; j++)
-      for (let i = 0; i < GRID - 1; i++) {
-        const a = j * GRID + i;
-        idx.push(a, a + GRID, a + 1, a + 1, a + GRID, a + GRID + 1);
+    for (let j = 0; j < G - 1; j++)
+      for (let i = 0; i < G - 1; i++) {
+        const a = j * G + i;
+        idx.push(a, a + G, a + 1, a + 1, a + G, a + G + 1);
       }
     for (let e = 0; e < ring; e++) {
       const a = edge[e], b = edge[(e + 1) % ring];
-      const c = GRID * GRID + e, d = GRID * GRID + ((e + 1) % ring);
+      const c = G * G + e, d = G * G + ((e + 1) % ring);
       idx.push(a, c, b, b, c, d, a, b, c, b, d, c); // deux faces : visible des deux côtés
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('uv', new BufferAttribute(uv, 2));
+    g.setAttribute('aIgnSkirt', new BufferAttribute(skirtA, 1));
     g.setIndex(idx);
     g.computeBoundingSphere();
     let map: Texture | null = null;
@@ -418,6 +619,7 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     m.receiveShadow = false;
     m.matrixAutoUpdate = false;
     m.userData.noCapture = true;
+    m.userData.grid = G;
     opts.onTile?.(m);
     return m;
   }
@@ -528,6 +730,22 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
       }
     },
     setCut,
+    setBlend,
+    setTint(tex, params) {
+      cutUniforms.uIgnTint.value = tex;
+      cutUniforms.uIgnTintOn.value = tex && params && params.strength > 0 ? 1 : 0;
+      if (params) {
+        cutUniforms.uIgnTintRadius.value = params.radius;
+        cutUniforms.uIgnTintStrength.value = params.strength;
+      }
+    },
+    setGrade(g) {
+      const u = cutUniforms;
+      u.uIgnGrade.value.set(((g?.hue ?? 0) * Math.PI) / 180, g?.saturation ?? 1, g?.contrast ?? 1, g?.gamma ?? 1);
+      u.uIgnTemp.value = g?.temperature ?? 0;
+      const v = u.uIgnGrade.value;
+      u.uIgnGradeOn.value = v.x !== 0 || v.y !== 1 || v.z !== 1 || v.w !== 1 || u.uIgnTemp.value !== 0 ? 1 : 0;
+    },
     setBrightness(b) {
       brightness = b;
       for (const t of tiles.values()) {
@@ -558,6 +776,7 @@ export function createIgnMap(opts: IgnMapOptions = {}): IgnMap {
     },
     dispose() {
       cutTex?.dispose();
+      blend = null;
       for (const t of tiles.values()) disposeTile(t);
       tiles.clear();
       queue.length = 0;

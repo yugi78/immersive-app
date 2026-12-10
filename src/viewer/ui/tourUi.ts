@@ -220,7 +220,11 @@ export function createTourUi(o: TourUiOptions) {
       <div class="pv-about__text"></div>
       <button type="button" class="pv-round pv-overlay__close" data-act="about-close" aria-label="Fermer">${ICONS.close}</button>
     </div>
-    <div class="pv-toast" role="status" aria-live="polite"></div>`;
+    <div class="pv-toast" role="status" aria-live="polite"></div>
+    <div class="pv-walkhint" role="status" aria-live="polite">
+      <p class="pv-walkhint__row"><span class="pv-walkhint__icon">${ICONS.tapGround}</span><span class="pv-walkhint__tap"></span></p>
+      <p class="pv-walkhint__row"><span class="pv-walkhint__icon">${ICONS.dragLook}</span><span class="pv-walkhint__look"></span></p>
+    </div>`;
   o.container.appendChild(root);
 
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -282,6 +286,7 @@ export function createTourUi(o: TourUiOptions) {
     extDots: $('.pv-ext-dots'),
     aboutText: $('.pv-about__text'),
     toast: $('.pv-toast'),
+    walkHint: $('.pv-walkhint'),
   };
 
   let screen: Screen = 'exterior';
@@ -1415,6 +1420,34 @@ export function createTourUi(o: TourUiOptions) {
 
   // ---- Barres de boutons (composées dans le back-office, par écran) --------------------
   let barsKey = '';
+  // AIDE DE LA VUE AU SOL : à l'arrivée au sol, deux gestes expliqués (toucher le sol pour y
+  // aller, glisser pour regarder) ; s'efface au premier geste dans la vue ou après 7 s.
+  // Bulle non cliquable : les gestes passent au travers.
+  const COARSE = window.matchMedia('(pointer: coarse)');
+  let walkHintTween: gsap.core.Tween | null = null;
+  let walkHintTimer = 0;
+  function walkHint(on: boolean) {
+    window.clearTimeout(walkHintTimer);
+    walkHintTween?.kill();
+    if (on) {
+      const touch = COARSE.matches;
+      el.walkHint.querySelector('.pv-walkhint__tap')!.textContent = touch ? 'Touchez le sol pour y aller' : 'Cliquez sur le sol pour y aller';
+      el.walkHint.querySelector('.pv-walkhint__look')!.textContent = 'Glissez pour regarder autour de vous';
+      walkHintTween = gsap.fromTo(el.walkHint, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: D(0.45), ease: 'power2.out' });
+      walkHintTimer = window.setTimeout(() => walkHint(false), 7000);
+    } else if (el.walkHint.style.visibility !== 'hidden') {
+      walkHintTween = gsap.to(el.walkHint, { autoAlpha: 0, y: -8, duration: D(0.35), ease: 'power2.in' });
+    }
+  }
+  // Premier geste dans la vue : l'aide a servi (petit délai, le temps de la voir réagir).
+  o.container.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (walkShown === 2 && !(e.target as Element).closest?.('button, a, .pv-overlay')) window.setTimeout(() => walkHint(false), 600);
+    },
+    { capture: true, passive: true },
+  );
+
   /** État du déplacement au sol (bouton « Au sol » / « Vue aérienne »). */
   const walkState = () => (o.walk?.available() ? (o.walk.active() ? 2 : 1) : 0);
   let walkShown = walkState();
@@ -2088,8 +2121,12 @@ export function createTourUi(o: TourUiOptions) {
     update(dt: number) {
       // Marche commencée ou finie, zones ajoutées : le bouton « Au sol » change.
       if (walkState() !== walkShown) {
+        const was = walkShown;
         walkShown = walkState();
         applyDesign();
+        // Arrivée au sol : aide aux gestes ; départ : effacée.
+        if (walkShown === 2 && was !== 2) walkHint(true);
+        else if (walkShown !== 2) walkHint(false);
       }
       const inMotion = !!o.motion?.active();
       if (inMotion !== motionShown || (inMotion && !!o.motion?.looking() !== lookShown)) applyScreen();

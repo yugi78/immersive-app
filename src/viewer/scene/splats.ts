@@ -1,4 +1,4 @@
-import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { splatLodOf, startTierIndex, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
@@ -145,6 +145,8 @@ export function createSplats(o: SplatsOptions) {
   // pas : on les lit dans chaque morceau reçu, au passage vers la carte graphique (le premier
   // morceau, la racine du LOD, couvre déjà tout le nuage en basse définition).
   const bounds = new Map<SplatMesh, Box3>();
+  /** Nuages entiers chargés dont les bornes n'ont pas encore été calculées. */
+  const wholeReady = new Set<SplatMesh>();
   const byPaged = new Map<unknown, SplatMesh>();
   type Pager = { uploadPage: (page: number, packed: Uint32Array, ...rest: unknown[]) => void; pageToSplatsChunk: ({ splats: unknown } | undefined)[] };
   let pagerRef: Pager | undefined;
@@ -219,15 +221,10 @@ export function createSplats(o: SplatsOptions) {
         () => {
           progress.set(obj.id, 1);
           report();
-          // Nuage entier en mémoire : bornes lues tout de suite (les .rad : au fil des morceaux).
-          if (!mesh.paged) {
-            try {
-              const b = mesh.getBoundingBox(true);
-              if (!b.isEmpty()) bounds.set(mesh, b);
-            } catch {
-              /* bornes indisponibles : pas de distance d'affichage */
-            }
-          }
+          // Nuage entier en mémoire : bornes calculées à la première demande seulement (voir
+          // worldBounds) : Spark relit et décode alors TOUS les splats sur le fil principal
+          // (≈ 6 s pour 1 Go en .ply : l'intro figée). Les .rad : au fil des morceaux.
+          if (!mesh.paged) wholeReady.add(mesh);
         },
         (err: unknown) => {
           progress.set(obj.id, 1);
@@ -316,6 +313,17 @@ export function createSplats(o: SplatsOptions) {
     /** Boîte englobante du nuage dans la scène (null : pas encore connue). */
     worldBounds(id: string, target: Box3): Box3 | null {
       const m = meshes.get(id);
+      if (m && wholeReady.has(m)) {
+        // Calcul unique et coûteux (relecture de tous les splats) : seulement pour un nuage
+        // qui a une distance d'affichage.
+        wholeReady.delete(m);
+        try {
+          const b = m.getBoundingBox(true);
+          if (!b.isEmpty()) bounds.set(m, b);
+        } catch {
+          /* bornes indisponibles : pas de distance d'affichage */
+        }
+      }
       const b = m && bounds.get(m);
       if (!m || !b) return null;
       m.updateWorldMatrix(true, false);
@@ -386,6 +394,8 @@ function half(h: number) {
 }
 
 let pickTarget: WebGLRenderTarget | null = null;
+/** Essai : ?pick16 force la voie en demi-flottants (celle des iPhone) sur un ordinateur. */
+const FORCE_HALF_PICK = typeof location !== 'undefined' && new URLSearchParams(location.search).has('pick16');
 const pickPixel = new Float32Array(4);
 const savedClear = new Color();
 const pickRay = new Vector3();
@@ -399,7 +409,7 @@ function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camer
   if (!pickTarget || pickTarget.width !== size.x || pickTarget.height !== size.y) {
     pickTarget?.dispose();
     // Mélange en flottants 32 bits si possible (précision), sinon 16 bits (≈ 0,05 % de la distance).
-    const full = renderer.extensions.has('EXT_float_blend') && renderer.extensions.has('EXT_color_buffer_float');
+    const full = renderer.extensions.has('EXT_float_blend') && renderer.extensions.has('EXT_color_buffer_float') && !FORCE_HALF_PICK;
     pickTarget = new WebGLRenderTarget(size.x, size.y, { type: full ? FloatType : HalfFloatType, depthBuffer: false });
   }
   // Seul le pixel visé est dessiné (ciseaux).
@@ -417,12 +427,18 @@ function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camer
   // sur la couche de pointage (aucun) et viderait l'affichage jusqu'à la mise à jour suivante.
   const autoUpdate = spark.autoUpdate;
   spark.autoUpdate = false;
+  // Fond de la scène (ciel en cube) retiré : il remplirait chaque pixel, pris pour un splat
+  // à ≈ 1 m (points posés en l'air devant la caméra).
+  const holder = spark.parent as (Object3D & { background?: unknown }) | null;
+  const background = holder?.background;
+  if (holder && background) holder.background = null;
   try {
     renderer.setRenderTarget(pickTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(spark.parent!, camera);
   } finally {
+    if (holder && background) holder.background = background;
     spark.autoUpdate = autoUpdate;
     mat.uniforms.pickDepth.value = false;
     camera.layers.mask = layers;
@@ -441,10 +457,38 @@ function distanceOf(px: Float32Array, cos: number): number | null {
   return cos > 1e-3 ? depth / weight / cos : null;
 }
 
+const pickHalf = new Uint16Array(4);
+/**
+ * Relit le pixel visé d'une cible en demi-flottants (appareils sans mélange 32 bits : iPhone,
+ * iPad). three.js le lirait en HALF_FLOAT dans un tableau 32 bits, ce que WebGL refuse
+ * (pixel vide : le sol ne répondait plus au toucher). Lecture en RGBA / FLOAT, toujours
+ * permise sur un tampon flottant, sinon en HALF_FLOAT dans un tableau 16 bits décodé.
+ */
+function readHalfPixel(renderer: WebGLRenderer, target: WebGLRenderTarget, x: number, y: number, out: Float32Array) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const prev = renderer.getRenderTarget();
+  out.fill(0);
+  try {
+    renderer.setRenderTarget(target);
+    while (gl.getError() !== gl.NO_ERROR) {
+      /* erreurs antérieures écartées */
+    }
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.FLOAT, out);
+    if (gl.getError() !== gl.NO_ERROR) {
+      out.fill(0);
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.HALF_FLOAT, pickHalf);
+      if (gl.getError() === gl.NO_ERROR) for (let i = 0; i < 4; i++) out[i] = half(pickHalf[i]);
+    }
+  } finally {
+    renderer.setRenderTarget(prev);
+  }
+}
+
 function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): number | null {
   const r = renderPick(renderer, spark, camera, ndc);
   if (!r) return null;
-  renderer.readRenderTargetPixels(r.target, r.x, r.y, 1, 1, pickPixel);
+  if (r.target.texture.type === FloatType) renderer.readRenderTargetPixels(r.target, r.x, r.y, 1, 1, pickPixel);
+  else readHalfPixel(renderer, r.target, r.x, r.y, pickPixel);
   return distanceOf(pickPixel, r.cos);
 }
 
@@ -452,6 +496,8 @@ async function pickDepthAsync(renderer: WebGLRenderer, spark: SparkRenderer, cam
   const r = renderPick(renderer, spark, camera, ndc);
   if (!r) return null;
   const px = new Float32Array(4);
-  await renderer.readRenderTargetPixelsAsync(r.target, r.x, r.y, 1, 1, px);
+  // Demi-flottants : lecture immédiate (un seul pixel), la lecture différée de three.js ayant le même défaut.
+  if (r.target.texture.type === FloatType) await renderer.readRenderTargetPixelsAsync(r.target, r.x, r.y, 1, 1, px);
+  else readHalfPixel(renderer, r.target, r.x, r.y, px);
   return distanceOf(px, r.cos);
 }

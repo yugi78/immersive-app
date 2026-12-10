@@ -737,6 +737,38 @@ export interface GeoMapDef {
   mist?: boolean;
   /** Zones où la carte est retirée (sous la scène), en coordonnées de la scène. */
   cut?: { id: string; outline: [number, number, number][]; holes?: [number, number, number][][] }[];
+  /**
+   * Raccord avec le scan : autour des zones de découpe, la carte épouse le relief d'un maillage
+   * de la scène (au ras du tracé) puis retrouve le sien à `width` m (absent : pas de raccord).
+   */
+  blend?: MapBlendDef;
+  /** Couleur de la photo : teinte (°), saturation, contraste, gamma, température (absents : neutres). */
+  grade?: { hue?: number; saturation?: number; contrast?: number; gamma?: number; temperature?: number };
+}
+export interface MapBlendDef {
+  /** Objet maillage (GLB ou scan tuilé) dont le relief sert de référence. */
+  object: string;
+  /** Largeur de la bande (m) : la carte retrouve son propre relief au-delà. */
+  width: number;
+  /** Décalage sous le maillage (m) : évite le scintillement (z-fighting) carte / scan. */
+  offset: number;
+  /** Courbe du fondu dans la bande : linéaire, lissée (smoothstep) ou très lissée. */
+  curve?: 'linear' | 'smooth' | 'smoother';
+  /** Fondu du bord du maillage au-delà du tracé (m, 0 ou absent : aucun). */
+  fade?: number;
+  /**
+   * Teinture de la carte autour du tracé : couleurs du maillage prélevées sur `band` m au bord
+   * intérieur du tracé, étalées sur `radius` m vers l'extérieur ; `strength` 0–1.
+   */
+  tint?: {
+    radius: number;
+    strength: number;
+    band: number;
+    /** Espacement des points de teinte le long du tracé (m, 10 par défaut). */
+    spacing?: number;
+    /** Teintes retouchées : position (x, z de la scène) et couleur (#rrggbb). */
+    colors?: { p: [number, number]; c: string }[];
+  };
 }
 
 export interface SceneModel {

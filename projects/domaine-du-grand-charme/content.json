@@ -401,12 +401,12 @@
   "clay": {
     "hue": 0,
     "saturation": 1,
-    "contrast": 1.29,
-    "brightness": 0,
-    "gamma": 1.67
+    "contrast": 1.06,
+    "brightness": -0.04,
+    "gamma": 1.06
   },
   "scanGrade": {
-    "saturation": 1.42,
+    "saturation": 1.4,
     "contrast": 0.96,
     "shadows": -0.13,
     "highlights": -0.22
@@ -796,6 +796,6 @@
     "atmoColor": "#d6dce6"
   },
   "lens": {
-    "fov": 53.13
+    "fov": 67.38
   }
 }

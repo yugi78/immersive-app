@@ -3107,3 +3107,96 @@
     width: 38vw;
   }
 }
+
+/* Vue au sol : aide aux gestes à l'arrivée, en haut (non cliquable, les gestes passent au travers). */
+.pv-walkhint {
+  position: absolute;
+  left: 50%;
+  /* En haut : le bas de l'écran montre l'anneau d'invitation posé au sol devant soi. */
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  translate: -50% 0;
+  z-index: 7;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(380px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: rgb(20 20 20 / 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.3;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.pv-walkhint__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.pv-walkhint__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+}
+.pv-walkhint__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Points de teinte de la carte (back-office) : pastilles par-dessus la vue, à leur place. */
+.pv-tintdots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  overflow: hidden;
+}
+.pv-tintdot {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.pv-tintdot.is-manual {
+  border-color: #ffd23f;
+  width: 20px;
+  height: 20px;
+  left: -10px;
+  top: -10px;
+}
+.pv-tintdot:hover {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.pv-tintdot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}

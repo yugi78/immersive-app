@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GeoDef, GeoMapDef } from '../viewer/config/scene-model';
+import { isGlb, isTiled, type GeoDef, type GeoMapDef, type MapBlendDef } from '../viewer/config/scene-model';
 import { lambertToScene, sceneToLambert, type V3 } from '../viewer/geo/geoAlign';
 import { useViewer } from './bridge';
 import { Icon } from './icons';
 import { Button } from './tourFields';
+import { Slider } from './fields';
+import { useStructure } from './structureStore';
 
 /**
  * CARTE POUR LES VISITEURS (scene.json « geo.map ») : la carte IGN posée sous la scène dans le
@@ -45,6 +47,9 @@ function Num({ label, value, unit, onChange }: { label: string; value: number; u
 export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setGeo: (g: GeoDef) => void; mapOrigin: [number, number, number]; k: number }) {
   const viewer = useViewer();
   const nav = viewer?.editor?.nav ?? null;
+  const { state } = useStructure();
+  /** Maillages pouvant servir de relief au raccord (pas les nuages de splats). */
+  const meshes = state.objects.filter((o) => isGlb(o) || isTiled(o));
   const map = geo.map;
   const zones = useMemo(() => map?.cut ?? [], [map?.cut]);
   const [drawing, setDrawing] = useState<'zone' | { hole: string } | null>(null);
@@ -53,7 +58,10 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
   latest.current = { geo, mapOrigin, k };
 
   const setMap = (m: GeoMapDef | undefined) => setGeo({ ...latest.current.geo, map: m });
-  const patch = (p: Partial<GeoMapDef>) => map && setMap({ ...map, ...p });
+  const patch = (p: Partial<GeoMapDef>) => {
+    const m = latest.current.geo.map;
+    if (m) setMap({ ...m, ...p });
+  };
   const setZones = (list: Zone[]) => map && setMap({ ...map, cut: list.length ? list : undefined });
 
   // Scène ↔ vue de l'onglet (scène posée sur la carte selon la géo-origine).
@@ -142,6 +150,7 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
           <label className="bo-check">
             <input type="checkbox" checked={map.mist !== false} onChange={(e) => patch({ mist: e.currentTarget.checked ? undefined : false })} /> Fondre la carte dans la brume
           </label>
+          <GradeFields grade={map.grade} onChange={(grade) => patch({ grade })} />
 
           <span className="bo-field__label">Découpe sous la scène</span>
           <small className="bo-field__hint">
@@ -183,8 +192,153 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
               </div>
             </>
           )}
+
+          <span className="bo-field__label">Raccord avec le scan</span>
+          <small className="bo-field__hint">
+            Autour des zones de découpe, la carte épouse le relief du maillage choisi au ras du tracé, puis retrouve progressivement le sien sur la largeur de la bande
+            (comme un Map Range de Blender). Tracez la zone un peu à l’intérieur du scan. Les réglages s’appliquent en direct, ici sur la carte de calage comme
+            dans les autres onglets.
+          </small>
+          <label className="bo-check">
+            <input
+              type="checkbox"
+              checked={!!map.blend}
+              disabled={!meshes.length}
+              onChange={(e) => {
+                const ref = meshes.find((o) => o.id === 'terrain') ?? meshes[0];
+                patch({ blend: e.currentTarget.checked && ref ? { object: ref.id, width: 15, offset: 0.05 } : undefined });
+              }}
+            />{' '}
+            Raccorder la carte au relief du scan
+          </label>
+          {!zones.length && map.blend && <p className="bo-warn">Dessinez d’abord une zone de découpe : le raccord part de son tracé.</p>}
+          {map.blend && <BlendFields blend={map.blend} meshes={meshes.map((o) => ({ id: o.id, name: o.name || o.id }))} onChange={(blend) => patch({ blend })} />}
         </>
       )}
     </div>
+  );
+}
+
+/** Réglages du raccord : maillage de référence, largeur de la bande, décalage, courbe. */
+function BlendFields({ blend, meshes, onChange }: { blend: MapBlendDef; meshes: { id: string; name: string }[]; onChange: (b: MapBlendDef) => void }) {
+  const set = (p: Partial<MapBlendDef>) => onChange({ ...blend, ...p });
+  return (
+    <>
+      <label className="bo-geonum">
+        <span className="bo-field__hint">Maillage de référence (relief)</span>
+        <select className="bo-input" value={blend.object} onChange={(e) => set({ object: e.currentTarget.value })}>
+          {!meshes.some((m) => m.id === blend.object) && <option value={blend.object}>{blend.object} (introuvable)</option>}
+          {meshes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Slider label="Largeur de la bande" min={1} max={60} step={0.5} unit="m" value={blend.width} onChange={(width) => set({ width })} />
+      <Slider label="Décalage sous le scan" min={0} max={100} step={1} unit="cm" value={Math.round(blend.offset * 100)} onChange={(v) => set({ offset: v / 100 })} />
+      <small className="bo-field__hint">Quelques centimètres suffisent en général : augmentez si la carte et le scan scintillent l’un dans l’autre.</small>
+      <Slider label="Fondu du bord du scan" min={0} max={60} step={0.5} unit="m" value={blend.fade ?? 0} onChange={(v) => set({ fade: v || undefined })} />
+      <small className="bo-field__hint">Le maillage s’efface en trame au-delà du tracé, sur cette largeur, pour se fondre dans la carte (0 : bord net).</small>
+      <label className="bo-geonum">
+        <span className="bo-field__hint">Courbe du fondu</span>
+        <select className="bo-input" value={blend.curve ?? 'smooth'} onChange={(e) => set({ curve: e.currentTarget.value === 'smooth' ? undefined : (e.currentTarget.value as MapBlendDef['curve']) })}>
+          <option value="linear">Linéaire</option>
+          <option value="smooth">Lissée (départ et arrivée en douceur)</option>
+          <option value="smoother">Très lissée</option>
+        </select>
+      </label>
+      <span className="bo-field__label">Teinte du scan autour du tracé</span>
+      <label className="bo-check">
+        <input type="checkbox" checked={!!blend.tint} onChange={(e) => set({ tint: e.currentTarget.checked ? { radius: 25, strength: 0.8, band: 4 } : undefined })} /> Teinter la carte avec les
+        couleurs du scan
+      </label>
+      <small className="bo-field__hint">
+        Couleurs prélevées sur le scan au bord intérieur du tracé, étalées tout autour : la carte y prend la couleur moyenne du scan en gardant son détail. Appliquée après
+        la couleur de la carte : régler celle-ci ne crée pas d’écart au bord.
+      </small>
+      {blend.tint && (
+        <>
+          <Slider label="Rayon de la teinte" min={1} max={150} step={1} unit="m" value={blend.tint.radius} onChange={(radius) => set({ tint: { ...blend.tint!, radius } })} />
+          <Slider label="Force" min={0} max={100} step={1} unit="%" value={Math.round(blend.tint.strength * 100)} onChange={(v) => set({ tint: { ...blend.tint!, strength: v / 100 } })} />
+          <Slider label="Bande de prélèvement" min={0.5} max={20} step={0.5} unit="m" value={blend.tint.band} onChange={(band) => set({ tint: { ...blend.tint!, band } })} />
+          <Slider label="Espacement des points" min={2} max={50} step={1} unit="m" value={blend.tint.spacing ?? 10} onChange={(v) => set({ tint: { ...blend.tint!, spacing: v === 10 ? undefined : v } })} />
+          <TintPoints blend={blend} onChange={onChange} />
+        </>
+      )}
+    </>
+  );
+}
+
+type Grade = NonNullable<GeoMapDef['grade']>;
+/** Couleur de la photo IGN (en direct sur la carte de calage) ; valeurs neutres non gardées. */
+function GradeFields({ grade, onChange }: { grade: Grade | undefined; onChange: (g: Grade | undefined) => void }) {
+  const NEUTRAL: Required<Grade> = { hue: 0, saturation: 1, contrast: 1, gamma: 1, temperature: 0 };
+  const g = { ...NEUTRAL, ...grade };
+  const set = (k: keyof Grade, v: number) => {
+    const next: Grade = { ...grade, [k]: v === NEUTRAL[k] ? undefined : v };
+    const kept = Object.fromEntries(Object.entries(next).filter(([, x]) => x !== undefined)) as Grade;
+    onChange(Object.keys(kept).length ? kept : undefined);
+  };
+  return (
+    <>
+      <span className="bo-field__label">Couleur de la carte</span>
+      <small className="bo-field__hint">Pour rapprocher la photo IGN des couleurs du scan. Réglée en direct, ici sur la carte de calage comme dans les autres onglets.</small>
+      <Slider label="Température" min={-1} max={1} step={0.01} value={g.temperature} onChange={(v) => set('temperature', v)} />
+      <Slider label="Teinte" min={-180} max={180} step={1} unit="°" value={g.hue} onChange={(v) => set('hue', v)} />
+      <Slider label="Saturation" min={0} max={2} step={0.01} value={g.saturation} onChange={(v) => set('saturation', v)} />
+      <Slider label="Contraste" min={0.5} max={1.5} step={0.01} value={g.contrast} onChange={(v) => set('contrast', v)} />
+      <Slider label="Gamma" min={0.5} max={2} step={0.01} value={g.gamma} onChange={(v) => set('gamma', v)} />
+      <small className="bo-field__hint">Température : négatif plus froid, positif plus chaud. Gamma : au-dessus de 1, les tons moyens s’éclaircissent.</small>
+      {grade && (
+        <Button variant="ghost" onClick={() => onChange(undefined)}>
+          Couleur d’origine
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * Pastilles des points de teinte dans la vue : clic pour choisir une couleur (gardée par sa
+ * position dans la scène), clic droit pour revenir à la couleur prélevée sur le scan.
+ */
+function TintPoints({ blend, onChange }: { blend: MapBlendDef; onChange: (b: MapBlendDef) => void }) {
+  const viewer = useViewer();
+  const [shown, setShown] = useState(false);
+  const latest = useRef(blend);
+  latest.current = blend;
+  useEffect(() => {
+    if (!viewer || !shown) return;
+    viewer.geo.showTintPoints(true, (p, hex) => {
+      const b = latest.current;
+      const t = b.tint;
+      if (!t) return;
+      const r = (t.spacing ?? 10) / 2;
+      const others = (t.colors ?? []).filter((c) => Math.hypot(c.p[0] - p[0], c.p[1] - p[1]) >= r);
+      const colors = hex ? [...others, { p: [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100] as [number, number], c: hex }] : others;
+      onChange({ ...b, tint: { ...t, colors: colors.length ? colors : undefined } });
+    });
+    return () => viewer.geo.showTintPoints(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, shown]);
+  const n = blend.tint?.colors?.length ?? 0;
+  return (
+    <>
+      <label className="bo-check">
+        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.currentTarget.checked)} /> Afficher les points de teinte dans la vue
+      </label>
+      {shown && <small className="bo-field__hint">Clic sur une pastille : choisir sa couleur. Clic droit : revenir à la couleur du scan. Les pastilles modifiées sont cerclées de jaune.</small>}
+      {n > 0 && (
+        <div className="bo-row" style={{ alignItems: 'center' }}>
+          <small className="bo-field__hint">
+            {n} teinte{n > 1 ? 's' : ''} modifiée{n > 1 ? 's' : ''}
+          </small>
+          <Button variant="ghost" onClick={() => onChange({ ...blend, tint: { ...blend.tint!, colors: undefined } })}>
+            Tout remettre aux couleurs du scan
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

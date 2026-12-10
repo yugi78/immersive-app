@@ -22,7 +22,7 @@ export interface WalkOptions {
 
 const TAP_PX = 8;
 const TAP_MS = 450;
-/** Virage du regard (1/s). */
+/** Virage du regard vers la marche (1/s), par défaut. */
 const TURN = 2.6;
 const PITCH_MAX = MathUtils.degToRad(70);
 
@@ -63,6 +63,43 @@ export function createWalk(o: WalkOptions) {
   o.scene.add(ring);
   let ringFade = 0;
 
+  // INVITATION : à l'arrivée au sol, un anneau clignote sur le sol quelques mètres devant
+  // (la bulle d'aide est alors en haut de l'écran, elle ne le cache pas) : il montre où toucher.
+  // Effacé au premier geste. Même anneau que le repère d'arrivée.
+  const invite = new Mesh(ring.geometry, new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: DoubleSide }));
+  invite.rotation.x = -Math.PI / 2;
+  invite.renderOrder = 1000;
+  invite.visible = false;
+  invite.name = 'walk-invite';
+  o.scene.add(invite);
+  let inviteT = 0;
+  /** Bas de l'écran réservé aux boutons (coordonnées normalisées) : l'anneau reste au-dessus. */
+  const INVITE_MIN_NDC_Y = -0.72;
+  function placeInvite() {
+    const nav = o.nav();
+    if (!nav) return;
+    // Point du sol dans l'axe du regard, vers 4 m (assez près pour que l'anneau se lise bien),
+    // éloigné au besoin pour rester au-dessus des boutons du bas ; dans les zones de marche.
+    const fwd = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const ndc = new Vector3();
+    let best: [number, number, number] | null = null;
+    for (let d = 4; d <= 12; d += 1) {
+      const c = nav.closest(ground.x + fwd.x * d, ground.z + fwd.z * d);
+      if (!c || Math.hypot(c.p[0] - ground.x, c.p[2] - ground.z) < 2.5) continue;
+      ndc.set(c.p[0], c.p[1], c.p[2]).project(camera);
+      if (ndc.z > 1 || Math.abs(ndc.x) > 0.7) continue;
+      best ??= c.p as [number, number, number];
+      if (ndc.y >= INVITE_MIN_NDC_Y) {
+        best = c.p as [number, number, number];
+        break;
+      }
+    }
+    if (!best) return;
+    invite.position.set(best[0], best[1] + 0.04, best[2]);
+    invite.visible = true;
+    inviteT = 0;
+  }
+
   const eye = () => o.settings().eyeHeight;
   const ndcOf = (e: PointerEvent) => {
     const r = dom.getBoundingClientRect();
@@ -92,6 +129,7 @@ export function createWalk(o: WalkOptions) {
   let down: { id: number; x: number; y: number; t: number; lx: number; ly: number; moved: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
     if (!active || down || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    invite.visible = false;
     down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), lx: e.clientX, ly: e.clientY, moved: false };
     dom.setPointerCapture?.(e.pointerId);
   };
@@ -103,8 +141,8 @@ export function createWalk(o: WalkOptions) {
     down.ly = e.clientY;
     if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_PX) return;
     down.moved = true;
-    // Le paysage suit le doigt : un degré de vue par pixel × champ / hauteur.
-    const k = MathUtils.degToRad(camera.fov) / Math.max(dom.clientHeight, 1);
+    // Le paysage suit le doigt (× vitesse du regard) : champ de vue / hauteur de l'écran par pixel.
+    const k = (MathUtils.degToRad(camera.fov) / Math.max(dom.clientHeight, 1)) * (o.settings().lookSpeed ?? 1);
     yaw += dx * k;
     pitch = MathUtils.clamp(pitch + dy * k, -PITCH_MAX, PITCH_MAX);
     lookedAt = performance.now();
@@ -143,6 +181,7 @@ export function createWalk(o: WalkOptions) {
     (ring.material as MeshBasicMaterial).opacity = 0.9;
     // Le regard part vers la destination (sauf geste récent).
     lookedAt = 0;
+    invite.visible = false;
     return true;
   }
 
@@ -173,18 +212,28 @@ export function createWalk(o: WalkOptions) {
         }
       }
       // Regard vers la marche : cap du segment en cours, tourné en douceur.
+      const turn = s.turnSpeed ?? TURN;
       if (path && performance.now() - lookedAt > 1500) {
         tmp.subVectors(path[seg + 1], ground);
         if (tmp.x * tmp.x + tmp.z * tmp.z > 1e-6) {
           const heading = Math.atan2(-tmp.x, -tmp.z);
           const delta = Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw));
-          yaw += delta * (1 - Math.exp(-TURN * dt));
-          pitch *= Math.exp(-TURN * dt * 0.5);
+          yaw += delta * (1 - Math.exp(-turn * dt));
+          pitch *= Math.exp(-turn * dt * 0.5);
         }
       }
     }
     groundY += (ground.y - groundY) * (1 - Math.exp(-8 * dt));
     applyCamera();
+    // Invitation : pulsation (s'agrandit en s'effaçant), apparition douce.
+    if (invite.visible) {
+      inviteT += dt;
+      const k = (inviteT % 1.4) / 1.4;
+      const fadeIn = Math.min(1, inviteT / 0.6);
+      // Plus grand que le repère d'arrivée : il doit se voir à plusieurs mètres.
+      invite.scale.setScalar(1 + k * 0.8);
+      (invite.material as MeshBasicMaterial).opacity = fadeIn * (0.35 + 0.65 * (1 - k) ** 1.5);
+    }
     // Repère : s'efface une fois arrivé.
     if (ring.visible && !path) {
       ringFade -= dt * 1.5;
@@ -217,6 +266,7 @@ export function createWalk(o: WalkOptions) {
       path = null;
       active = true;
       applyCamera();
+      placeInvite();
     },
     /** Fin de la marche (la sortie est animée par le scénario). */
     stop() {
@@ -224,6 +274,7 @@ export function createWalk(o: WalkOptions) {
       path = null;
       down = null;
       ring.visible = false;
+      invite.visible = false;
     },
     goTo,
     update,
@@ -234,7 +285,8 @@ export function createWalk(o: WalkOptions) {
       dom.removeEventListener('pointercancel', onUp);
       ring.geometry.dispose();
       (ring.material as MeshBasicMaterial).dispose();
-      o.scene.remove(ring);
+      (invite.material as MeshBasicMaterial).dispose();
+      o.scene.remove(ring, invite);
     },
   };
 }

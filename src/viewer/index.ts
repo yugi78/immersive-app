@@ -1,4 +1,4 @@
-import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D } from 'three';
+import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D, type Texture } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh } from './nav/navmesh';
 import { createWalk } from './nav/walk';
@@ -50,6 +50,7 @@ import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
 import { newFrame } from './frameBudget';
 import { createIgnMap, type IgnMap } from './geo/ignMap';
+import { buildBlendField, buildTint, createScanFade, tintPoints, type BlendField, type Ring, type TintPoint } from './geo/mapBlend';
 import { fromLambert93, lambert93Scale } from './geo/lambert93';
 
 /** Fond de repérage des fuites (mode debug). */
@@ -196,6 +197,11 @@ export interface Viewer {
     readonly trunk: Group | null;
     /** Carte des visiteurs (geo.map), mise à jour à chaud ; undefined : retirée. */
     setVisitor(geo: GeoDef | undefined): void;
+    /**
+     * Pastilles des points de teinte par-dessus la vue (false : retirées). Rappel à chaque
+     * couleur choisie (null : retour à la couleur du scan), position en coordonnées de la scène (x, z).
+     */
+    showTintPoints(on: boolean, onChange?: (p: [number, number], hex: string | null) => void): void;
   };
   objects: {
     root(id: string): Object3D | null;
@@ -338,7 +344,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const model = normalizeScene(cfg as unknown as Parameters<typeof normalizeScene>[0]);
   const matOf = (o: SceneObject): MaterialDef => model.materials[o.material] ?? {};
   const glbObjects = model.objects.filter((o): o is GlbObject => isGlb(o));
-  const splatObjects = model.objects.filter(isSplat);
+  // Site public : un nuage masqué dans la scène (visible: false) n'est jamais affiché (la vue au
+  // sol ne montre que des objets visibles) : il n'est pas chargé. Le back-office les charge tous
+  // (case de visibilité de l'outliner).
+  const splatObjects = model.objects.filter(isSplat).filter((o) => opts.editor || o.visible !== false);
   // Antialiasing matériel coupé dès que la scène a des splats : chaque splat transparent
   // serait mélangé 4 fois par pixel (≈ 37 → 61 i/s au sol, 2,5 M splats, 1600 × 900).
   const { renderer, scene } = createRenderer(container, cfg.renderer, { antialias: !splatObjects.length });
@@ -1177,7 +1186,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       }
       return;
     }
-    geoMap ??= createIgnMap();
+    if (!geoMap) {
+      geoMap = createIgnMap();
+      applyBlend();
+      geoMap.setGrade(visitorGeo?.map?.grade ?? null);
+      geoMap.setBrightness(visitorGeo?.map?.brightness ?? 1);
+    }
     geoMap.setOrigin(origin);
     if (!geoMap.group.parent) scene.add(geoMap.group);
     visitorMap?.group.removeFromParent();
@@ -1197,6 +1211,80 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // dans la brume, n'a ni ombre ni lumière, et n'entre pas dans les sondes. Masquée pendant
   // l'onglet de géoréférencement (qui a sa propre carte).
   let visitorMap: IgnMap | null = null;
+  /** Raccord carte ↔ scan (champ partagé entre les cartes successives) et sa clé (tracé, maillage). */
+  let blendField: BlendField | null = null;
+  let blendKey = '';
+  let tintTex: Texture | null = null;
+  let tintKey = '';
+  let tintPts: TintPoint[] = [];
+  let tintPtsKey = '';
+  let blendRings: Ring[] = [];
+  const blendParent = new Matrix4();
+  /**
+   * Pastilles des points de teinte (back-office) : par-dessus la vue, à leur place sur le tracé ;
+   * clic : sélecteur de couleur ; clic droit : couleur du scan. Position rendue en coordonnées
+   * de la scène (indépendantes du calage) au rappel.
+   */
+  const tintDots = (() => {
+    let layer: HTMLDivElement | null = null;
+    let onChange: ((p: [number, number], hex: string | null) => void) | null = null;
+    const els: HTMLLabelElement[] = [];
+    const hex = (c: [number, number, number]) => '#' + new Color().fromArray(c).getHexString();
+    function rebuild() {
+      if (!layer) return;
+      layer.replaceChildren();
+      els.length = 0;
+      for (const q of tintPts as (TintPoint & { scene?: [number, number]; manual?: boolean })[]) {
+        const el = document.createElement('label');
+        el.className = 'pv-tintdot' + (q.manual ? ' is-manual' : '');
+        el.style.background = hex(q.color);
+        el.title = q.manual ? 'Teinte modifiée · clic : changer · clic droit : couleur du scan' : 'Teinte prélevée sur le scan · clic : changer';
+        const input = document.createElement('input');
+        input.type = 'color';
+        input.value = hex(q.color);
+        input.addEventListener('input', () => (el.style.background = input.value));
+        input.addEventListener('change', () => q.scene && onChange?.(q.scene, input.value));
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (q.manual && q.scene) onChange?.(q.scene, null);
+        });
+        el.addEventListener('pointerdown', (e) => e.stopPropagation());
+        el.appendChild(input);
+        layer.appendChild(el);
+        els.push(el);
+      }
+    }
+    const pv = new Vector3();
+    return {
+      rebuild,
+      show(on: boolean, cb?: (p: [number, number], hex: string | null) => void) {
+        onChange = cb ?? null;
+        if (on && !layer) {
+          layer = document.createElement('div');
+          layer.className = 'pv-tintdots';
+          container.appendChild(layer);
+          rebuild();
+        } else if (!on && layer) {
+          layer.remove();
+          layer = null;
+          els.length = 0;
+        }
+      },
+      update(cam: Camera) {
+        if (!layer) return;
+        const w = container.clientWidth, h = container.clientHeight;
+        tintPts.forEach((q, i) => {
+          const el = els[i];
+          if (!el) return;
+          pv.set(q.x, q.y + 0.3, q.z).project(cam);
+          const ok = pv.z < 1 && Math.abs(pv.x) < 1.05 && Math.abs(pv.y) < 1.05;
+          el.style.display = ok ? '' : 'none';
+          if (ok) el.style.transform = `translate(${((pv.x + 1) / 2) * w}px, ${((1 - pv.y) / 2) * h}px)`;
+        });
+      },
+    };
+  })();
+  let frameCount = 0;
   let visitorKey = '';
 
   // ---- Vue aérienne / au sol (content.json scenario.walk) ---------------------------------------
@@ -1283,6 +1371,97 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     display: 'none',
   });
   container.appendChild(attribution);
+  /**
+   * Raccord avec le scan : champ (distances au tracé, relief du maillage) calculé dans le repère
+   * du monde, recalculé seulement si le tracé, le maillage ou leur placement change (onglet de
+   * géoréférencement compris : la scène y est posée sur la carte de calage, qui reçoit aussi le
+   * raccord, en direct). Largeur, décalage, courbe et fondu appliqués à chaud.
+   */
+  let visitorGeo: GeoDef | undefined;
+  let blendSeen = '';
+  let blendSeenAt = 0;
+  function blendWanted() {
+    const m = visitorGeo?.map;
+    const b = m?.blend;
+    const root = b ? objectRoots.get(b.object) : undefined;
+    if (!m || !b || !root || !m.cut?.length) return null;
+    root.updateWorldMatrix(true, false);
+    const parent = root.parent?.matrixWorld ?? new Matrix4();
+    const sig = (x: Matrix4) => x.elements.map((e) => Math.round(e * 1000)).join(',');
+    return { m, b, root, parent, key: `${b.object}|${sig(root.matrixWorld)}|${sig(parent)}|${JSON.stringify(m.cut)}` };
+  }
+  function refreshBlend(params: boolean) {
+    const w = blendWanted();
+    const key = w?.key ?? '';
+    if (key !== blendKey) {
+      const old = blendField;
+      blendField = null;
+      blendKey = key;
+      if (w) {
+        const t0 = performance.now();
+        // Tracés : coordonnées de la scène → monde (parent du maillage : scène ou scène posée).
+        const v = new Vector3();
+        const toWorld = (p: [number, number, number]) => {
+          v.set(p[0], p[1], p[2]).applyMatrix4(w.parent);
+          return [v.x, v.z] as [number, number];
+        };
+        blendRings = w.m.cut!.map((z) => ({ outline: z.outline.map(toWorld), holes: z.holes?.map((h) => h.map(toWorld)) }));
+        blendParent.copy(w.parent);
+        blendField = buildBlendField(renderer, [w.root], blendRings);
+        if (debug) console.info(`[carte] raccord calculé en ${Math.round(performance.now() - t0)} ms (${blendField?.size ?? 0} px)`);
+      }
+      applyBlend();
+      old?.dispose();
+    } else if (params) applyBlend();
+  }
+  function applyBlend() {
+    const b = visitorGeo?.map?.blend;
+    const p = b ? { width: b.width, offset: b.offset, curve: b.curve ?? 'smooth' } : undefined;
+    visitorMap?.setBlend(blendField, p);
+    geoMap?.setBlend(blendField, p);
+    // Teinture : points le long du tracé (refaits si le champ, la bande ou l'espacement
+    // change), couleurs retouchées appliquées, puis texture (refaite si un point change).
+    const t = b?.tint;
+    const spacing = t?.spacing ?? 10;
+    const pk = t && blendField ? `${blendKey}|${t.band}|${spacing}` : '';
+    if (pk !== tintPtsKey) {
+      tintPts = pk ? tintPoints(blendField!, blendRings, spacing, t!.band) : [];
+      tintPtsKey = pk;
+    }
+    const inv = new Matrix4().copy(blendParent).invert();
+    const v = new Vector3();
+    for (const q of tintPts) {
+      v.set(q.x, q.y, q.z).applyMatrix4(inv);
+      const o = t?.colors?.find((c) => Math.hypot(c.p[0] - v.x, c.p[1] - v.z) < spacing / 2);
+      q.color = o ? (new Color(o.c).toArray() as [number, number, number]) : [...q.sampled];
+      (q as TintPoint & { scene?: [number, number]; manual?: boolean }).scene = [v.x, v.z];
+      (q as TintPoint & { manual?: boolean }).manual = !!o;
+    }
+    const tk = pk ? `${pk}|${JSON.stringify(t!.colors ?? [])}` : '';
+    if (tk !== tintKey) {
+      tintTex?.dispose();
+      tintTex = tk ? buildTint(blendField!, tintPts, spacing) : null;
+      tintKey = tk;
+      tintDots.rebuild();
+    }
+    const tp = t ? { radius: t.radius, strength: t.strength } : undefined;
+    visitorMap?.setTint(tintTex, tp);
+    geoMap?.setTint(tintTex, tp);
+    const root = b ? objectRoots.get(b.object) : undefined;
+    scanFade.set(blendField, b?.fade ?? 0, root ?? null);
+  }
+  /** Placement changé (scène posée, objet déplacé) : recalcul une fois le mouvement fini. */
+  function watchBlend(now: number) {
+    if (!visitorGeo?.map?.blend) return;
+    const key = blendWanted()?.key ?? '';
+    if (key === blendKey) return;
+    if (key !== blendSeen) {
+      blendSeen = key;
+      blendSeenAt = now;
+    } else if (now - blendSeenAt > 300) refreshBlend(true);
+  }
+  const scanFade = createScanFade();
+
   function setVisitorMap(g: GeoDef | undefined) {
     const m = g?.map;
     const key = m ? `${m.maxLevel}|${m.radius}|${m.mist !== false}` : '';
@@ -1309,6 +1488,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     visitorMap.group.matrixWorldNeedsUpdate = true;
     visitorMap.setCut(m.cut?.length ? { rings: m.cut.map((z) => ({ outline: z.outline.map((p) => [p[0], p[2]] as [number, number]), holes: z.holes?.map((h) => h.map((p) => [p[0], p[2]] as [number, number])) })) } : null);
     visitorMap.setBrightness(m.brightness ?? 1);
+    visitorMap.setGrade(m.grade ?? null);
+    // Carte de calage (onglet de géoréférencement) : même couleur, pour la régler en direct.
+    geoMap?.setGrade(m.grade ?? null);
+    geoMap?.setBrightness(m.brightness ?? 1);
+    visitorGeo = g;
+    refreshBlend(true);
     if (visitorShown() && !visitorMap.group.parent) scene.add(visitorMap.group);
     attribution.style.display = groundView ? 'none' : '';
   }
@@ -1317,6 +1502,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   function frame(delta: number) {
     // Nouvelle image : la place du calcul lourd de l'image est libre (voir frameBudget).
     newFrame();
+    if (frameCount++ % 15 === 0) watchBlend(performance.now());
     perf?.tick();
     // Carte ouverte : la visite est en pause, seule la vue orthogonale est rendue.
     if (mapView.active) {
@@ -1490,6 +1676,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       applyObjectViews();
     }
     if (visitorMap?.group.parent) visitorMap.update(viewCam);
+    tintDots.update(viewCam);
     // En transition, la destination est préchargée en haute définition.
     scan?.update(viewCam, tour.active && !observing ? tour.lookahead() : null);
     // Heure de la scène : celle de l'œuvre, de la zone du parcours ou du mode, en douceur.
@@ -1820,6 +2007,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setMap: setGeoMap,
       placeScene,
       setVisitor: setVisitorMap,
+      showTintPoints: (on, cb) => tintDots.show(on, cb),
       get trunk() {
         return geoTrunk;
       },
@@ -2023,6 +2211,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       lighting.dispose();
       geoMap?.dispose();
       visitorMap?.dispose();
+      blendField?.dispose();
       attribution.remove();
       shadows.dispose();
       pointLights.dispose();
