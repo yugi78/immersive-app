@@ -12,6 +12,7 @@ import { useSelectedObject } from './selectionStore';
 import { EDITOR_TAB } from './tabs';
 import { ObjectRange } from './ObjectRange';
 import { WorksSync } from './WorksSync';
+import { ProjectFiles } from './ProjectFiles';
 import { ColorField, LightingSection } from './LightingPanel';
 import { saveStructure, setStructure, useStructure } from './structureStore';
 import { liveValues, TimelineDrive, useHour } from './timelineDrive';
@@ -291,6 +292,9 @@ export function StructurePanel() {
   const [sel, setSel] = useSelectedObject();
   const dispatch = usePuck((s) => s.dispatch);
   const [mat, setMat] = useState<string | null>(null);
+  /** Mode suppression de l'outliner (objets et fichiers 3D) ; objet en attente de confirmation. */
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const { objects, materials } = state;
   // Mode de rendu : absent = « splat » s'il y a des nuages, sinon « mesh ».
   const hasSplats = objects.some(isSplat);
@@ -322,6 +326,13 @@ export function StructurePanel() {
   );
 
   // ---- Objets -----------------------------------------------------------------------
+  /** Retire l'objet de la structure (enregistrement ensuite) ; ses fichiers restent sur le disque. */
+  const removeObject = (id: string) => {
+    if (sel === id) setSel(null);
+    viewer?.objects.setVisible(id, false);
+    setObjects((list) => list.filter((o) => o.id !== id));
+    setConfirmDel(null);
+  };
   const setVisible = (o: SceneObject, v: boolean) => {
     patchObject(o.id, { visible: v ? undefined : false });
     viewer?.objects.setVisible(o.id, v);
@@ -376,7 +387,22 @@ export function StructurePanel() {
         title="Objets"
         icon={<Icon.box size={16} />}
         actions={
-          <span className="bo-field__hint">{objects.length} objets</span>
+          <>
+            <span className="bo-field__hint">{objects.length} objets</span>
+            <button
+              type="button"
+              className={`bo-iconbtn${deleting ? ' is-on' : ''}`}
+              aria-pressed={deleting}
+              title={deleting ? 'Quitter le mode suppression' : 'Mode suppression : retirer des objets, mettre des fichiers 3D à la corbeille'}
+              aria-label="Mode suppression"
+              onClick={() => {
+                setDeleting((d) => !d);
+                setConfirmDel(null);
+              }}
+            >
+              <Icon.trash size={15} />
+            </button>
+          </>
         }
       >
         <div className="bo-field">
@@ -415,9 +441,30 @@ export function StructurePanel() {
               >
                 {o.visible === false ? <Icon.close size={15} /> : <Icon.eye size={15} />}
               </button>
+              {deleting &&
+                (confirmDel === o.id ? (
+                  <span className="bo-outliner__confirm">
+                    <Button variant="danger" onClick={() => removeObject(o.id)}>
+                      Retirer
+                    </Button>
+                    <button type="button" className="bo-outliner__eye" title="Annuler" aria-label="Annuler" onClick={() => setConfirmDel(null)}>
+                      <Icon.close size={15} />
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="bo-outliner__eye bo-outliner__del" title="Retirer cet objet de la scène" aria-label={`Retirer ${o.name || o.id}`} onClick={() => setConfirmDel(o.id)}>
+                    <Icon.trash size={15} />
+                  </button>
+                ))}
             </li>
           ))}
         </ul>
+        {deleting && (
+          <>
+            <span className="bo-field__hint">Retirer un objet l’enlève de la scène (à enregistrer) ; ses fichiers restent dans la liste ci-dessous, à mettre à la corbeille ensuite.</span>
+            <ProjectFiles />
+          </>
+        )}
       </Section>
 
       {selected && (

@@ -40,6 +40,8 @@ const SPLAT_IMPORT = '/__admin/splat-import';
 /** Tri automatique d'un nuage de splats (sol, végétation basse, arbres). */
 const SPLAT_CLASSIFY = '/__admin/splat-classify';
 const GEO_EXPORT = '/__admin/geo-export';
+/** Fichiers 3D du projet : liste, mise à la corbeille (projects/<projet>/.corbeille/), vidage. */
+const PROJECT_FILES = '/__admin/project-files';
 const SPLAT_MAX = 4 * 1024 * 1024 * 1024;
 const MODEL_MAX = 1024 * 1024 * 1024;
 /** Taille maximale d'un fichier sur Cloudflare Pages (espace client). */
@@ -673,6 +675,48 @@ export default function sceneConfigApi(): AstroIntegration {
               return send(200, { ok: true, report: r.report, file: r.file.split(/[\\/]/).pop()?.replace(/\.md$/, '.json') });
             }
             throw new Error('Action inconnue');
+          } catch (err) {
+            send(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        });
+
+        // Fichiers 3D du projet (models/) : liste avec taille et usage ; mise à la corbeille
+        // du projet (déplacés, hors du site et de Git) ; vidage de la corbeille (définitif).
+        //   GET  ?project                       → { entries, trash }
+        //   POST ?project&action=trash  corps : { paths: string[] }
+        //   POST ?project&action=empty
+        server.middlewares.use(PROJECT_FILES, async (req, res) => {
+          const send = (status: number, data: unknown) => {
+            res.statusCode = status;
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(data));
+          };
+          try {
+            const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
+            const F = (await server.ssrLoadModule(fileURLToPath(new URL('./project-files.ts', import.meta.url)))) as typeof import('./project-files');
+            const models = join(publicProjects, slug, 'models');
+            const trash = join(projectsDir, slug, '.corbeille');
+            const urlBase = `/projects/${slug}/models`;
+            const scene = JSON.parse(await readFile(sceneFile, 'utf8')) as { objects?: { id: string; file?: string }[] };
+            const objects = scene.objects ?? [];
+            if (req.method === 'GET') return send(200, { entries: await F.listModels(models, urlBase, objects), trash: await F.trashInfo(trash) });
+            if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
+            const action = new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams.get('action');
+            if (action === 'trash') {
+              let raw = '';
+              for await (const chunk of req) raw += chunk;
+              const paths = (JSON.parse(raw || '{}') as { paths?: unknown }).paths;
+              if (!Array.isArray(paths) || !paths.length) throw new Error('Aucun fichier indiqué');
+              const r = await F.trashModels(models, trash, urlBase, objects, paths);
+              logger.info(`fichiers ${slug} : à la corbeille ${r.moved.join(', ')} (.corbeille/${r.folder})`);
+              return send(200, { ok: true, ...r });
+            }
+            if (action === 'empty') {
+              await F.emptyTrash(trash);
+              logger.info(`fichiers ${slug} : corbeille vidée`);
+              return send(200, { ok: true });
+            }
+            return send(400, { error: 'Action inconnue' });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

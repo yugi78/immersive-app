@@ -3658,3 +3658,16 @@ button.bo-section__title {
 .bo-tier__tags i.is-now { background: var(--bo-accent-soft); color: var(--bo-accent-ink); }
 .bo-tier__body { padding: 4px 10px 10px; border-top: 1px solid var(--bo-line); }
 .bo-tier__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+/* Mode suppression de l'outliner : objets retirés, fichiers 3D à la corbeille du projet. */
+.bo-outliner__del:hover { color: var(--bo-danger, #c0392b); }
+.bo-outliner__confirm { display: flex; align-items: center; gap: 2px; margin-right: 2px; }
+.bo-files { margin-top: 10px; }
+.bo-files__list { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.bo-files__row { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border: 1px solid var(--bo-line); border-radius: 10px; }
+.bo-files__row.is-free { border-style: dashed; }
+.bo-files__icon { color: var(--bo-muted); display: grid; }
+.bo-files__main { flex: 1; min-width: 0; display: grid; }
+.bo-files__name { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bo-files__confirm { display: flex; align-items: center; gap: 2px; }
+.bo-files__trash { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
