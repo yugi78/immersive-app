@@ -36,10 +36,81 @@ export interface TourBounds {
 }
 
 /** Point d'intérêt posé sur l'œuvre (raycast sur le scan), avec un court texte. */
+/**
+ * Forme d'éclairage d'un point « zone » : boîte, sphère ou cylindre (comme les formes des
+ * sondes de lumière). Ce qui est dedans garde sa couleur, le reste s'assombrit.
+ */
+export interface TourZoneShape {
+  id: string;
+  shape: 'box' | 'sphere' | 'cylinder';
+  position: Vec3;
+  /** Degrés, ordre XYZ. */
+  rotation: Vec3;
+  /** Dimensions (boîte), diamètres (sphère), diamètres et hauteur (cylindre), en m. */
+  scale: Vec3;
+}
+
+/**
+ * Tracé d'éclairage d'un point « zone », dessiné sur la surface. Fermé : sa surface est
+ * éclairée (sans ses trous), plus la marge générale ; ouvert : une bande autour de la ligne.
+ * L'éclairage monte à la verticale sur `height` m au-dessus du tracé.
+ */
+export interface TourZoneTrace {
+  id: string;
+  points: Vec3[];
+  closed: boolean;
+  holes?: Vec3[][];
+  /** Hauteur éclairée au-dessus du point le plus haut du tracé (m). */
+  height: number;
+}
+
+/**
+ * Point d'intérêt. « Texte » (défaut) : un texte accroché au point. « Zone » : une partie de
+ * la scène éclairée (formes, tracés), une miniature sur le point actif, une bulle (2e clic)
+ * et un volet (vidéo, texte).
+ */
 export interface TourHotspot {
   id: string;
   position: Vec3;
   text: string;
+  kind?: 'text' | 'zone';
+  /** Durée d'affichage de ce point (ms). Absente : durée générale du parcours. */
+  durationMs?: number;
+  /** Point « zone » : miniature sur le point actif, image de la bulle par défaut. */
+  thumbnail?: string;
+  shapes?: TourZoneShape[];
+  traces?: TourZoneTrace[];
+  /** Bulle (2e clic sur la miniature) et volet. */
+  card?: TourHotspotCard;
+}
+
+export interface TourHotspotCard {
+  /** Titre de la bulle et du volet. */
+  title: string;
+  /** Ligne sous le titre, dans la bulle. */
+  subtitle?: string;
+  /** Image de la bulle (absente : la miniature). */
+  image?: string;
+  /** Diaporama de la bulle (2 images au moins) : remplace l'image. */
+  images?: string[];
+  /** Durée de chaque image du diaporama (ms). Absente : 2 s. */
+  slideMs?: number;
+  /** Texte du bouton qui ouvre le volet. Absent : « Découvrir l'intérieur ». */
+  button?: string;
+  /** Vidéo du volet : lien YouTube, Vimeo ou fichier vidéo. */
+  video?: string;
+  /** Paragraphe du volet (HTML, texte riche). */
+  html?: string;
+}
+
+/** Réglages généraux des points « zone » (onglet Visite guidée). */
+export interface TourZoneConfig {
+  /** Assombrissement hors des zones (0–1). */
+  dim: number;
+  /** Marge éclairée autour des tracés (m). */
+  margin: number;
+  /** Largeur du dégradé entre zone éclairée et assombrie (m). */
+  fade: number;
 }
 
 /** Bloc du contenu « En savoir plus » : texte riche (HTML) ou image. */
@@ -63,6 +134,11 @@ export interface TourWork {
   slug: string;
   /** Point regardé par la caméra. */
   focus: Vec3;
+  /**
+   * Objets de la scène qui peuvent masquer le point de l'œuvre (parcours animé, ligne de vue).
+   * Absent : tous ; liste vide : aucun (le point reste toujours affiché).
+   */
+  occluders?: string[];
   /** Parcours de la caméra sur l'œuvre, joué en boucle (1→2→…→n→1). */
   cameraPoints: Vec3[];
   /**
@@ -91,6 +167,8 @@ export interface TourConfig {
   cutFadeStart: number;
   /** Durée d'affichage d'un point d'intérêt avant le suivant (ms). */
   hotspotIntervalMs: number;
+  /** Points d'intérêt « zone » : assombrissement, marge, dégradé. Absent : valeurs par défaut. */
+  zone?: TourZoneConfig;
   /** Reprise du parcours après une prise en main de la caméra (orbite sur l'œuvre). */
   resumeDelayMs: number;
   /** Reprise après le bouton cube (orbite libre) sans interaction : plus long qu'après un glisser. */

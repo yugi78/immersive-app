@@ -4,6 +4,9 @@ import {
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
+  CylinderGeometry,
+  SphereGeometry,
+  LineLoop,
   Color,
   Euler,
   EdgesGeometry,
@@ -29,7 +32,7 @@ import {
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { TourBounds, TourConfig, Vec3 } from '../config/types';
+import type { TourBounds, TourConfig, TourHotspot, TourZoneShape, Vec3 } from '../config/types';
 import type { SceneReference } from '../scene/reference';
 import { Path } from '../tour/path';
 import type { Tour } from '../tour/tour';
@@ -98,7 +101,7 @@ export interface ScenarioHelpers {
   homes: { id: string; position: Vec3 }[];
 }
 
-const COLORS = { hotspot: '#ffffff', hub: '#f59f00', focus: '#e03131', point: '#1c7ed6', bounds: '#2f9e44', orbit: '#e8590c', path: '#1c7ed6', intro: '#7048e8', loop: '#0c8599' };
+const COLORS = { zone: '#fcc419', hotspot: '#ffffff', hub: '#f59f00', focus: '#e03131', point: '#1c7ed6', bounds: '#2f9e44', orbit: '#e8590c', path: '#1c7ed6', intro: '#7048e8', loop: '#0c8599' };
 const AXIS_COLORS = ['#e03131', '#2f9e44', '#1c7ed6'];
 /** Taille à l'écran des repères (fraction de la hauteur de vue), constante quelle que soit la distance. */
 const SIZE = { hotspot: 0.028, focus: 0.045, point: 0.032, hub: 0.04, orbit: 0.04, handle: 0.026, boxCenter: 0.03 };
@@ -180,8 +183,46 @@ export function createEditorTools(ctx: EditorContext) {
   function setActiveLook(key: string | null, on: boolean) {
     const o = key ? markers.get(key) : null;
     if (o instanceof Sprite) o.material = badge(o.userData.color, o.userData.label, on);
-    if (o instanceof Group) boxLineMat.color.set(on ? '#ffffff' : COLORS.bounds);
+    if (o instanceof Group && !o.userData.zone) boxLineMat.color.set(on ? '#ffffff' : COLORS.bounds);
   }
+
+  // Formes et tracés des points « zone » (jaune, visibles à travers la scène).
+  const zoneGeo = { box: boxGeo, sphere: new SphereGeometry(0.5, 32, 16), cylinder: new CylinderGeometry(0.5, 0.5, 1, 40, 1) };
+  const zoneEdges = { box: boxEdges, sphere: new EdgesGeometry(zoneGeo.sphere, 25), cylinder: new EdgesGeometry(zoneGeo.cylinder, 25) };
+  const zoneMat = new MeshBasicMaterial({ color: COLORS.zone, transparent: true, opacity: 0.1, depthTest: false, depthWrite: false });
+  const zoneLineMat = new LineBasicMaterial({ color: COLORS.zone, transparent: true, opacity: 0.95, depthTest: false });
+  const zoneHoleMat = new LineBasicMaterial({ color: '#fa5252', transparent: true, opacity: 0.95, depthTest: false });
+  function placeZoneShape(g: Object3D, f: TourZoneShape) {
+    g.position.set(...f.position);
+    g.rotation.set(...(f.rotation.map((d) => MathUtils.degToRad(d)) as Vec3));
+    g.scale.set(...f.scale);
+  }
+  /** Repères d'un point « zone » : formes (gizmo : `zs:<œuvre>:<point>:<forme>`), tracés. */
+  function zoneHelpers(h: TourHotspot, i: number, j: number, parent: Object3D) {
+    if (h.kind !== 'zone') return;
+    for (const f of h.shapes ?? []) {
+      const g = new Group();
+      g.userData.zone = true;
+      const fill = new Mesh(zoneGeo[f.shape], zoneMat);
+      const edges = new LineSegments(zoneEdges[f.shape], zoneLineMat);
+      fill.renderOrder = edges.renderOrder = 998;
+      g.add(fill, edges);
+      placeZoneShape(g, f);
+      parent.add(g);
+      markers.set(`zs:${i}:${j}:${f.id}`, g);
+    }
+    for (const t of h.traces ?? []) {
+      const rings = [t.points, ...(t.holes ?? [])];
+      rings.forEach((r, k) => {
+        const geo = new BufferGeometry().setFromPoints(r.map((p) => new Vector3(...p)));
+        const line = t.closed ? new LineLoop(geo, k ? zoneHoleMat : zoneLineMat) : new Line(geo, zoneLineMat);
+        line.renderOrder = 999;
+        parent.add(line);
+      });
+    }
+  }
+  const zoneKey = (h: TourHotspot) =>
+    h.kind === 'zone' ? `z${(h.shapes ?? []).map((f) => f.id + f.shape).join(',')}t${JSON.stringify(h.traces ?? [])}` : '';
 
   function placeBox(g: Object3D, b: TourBounds) {
     g.position.set(...b.center);
@@ -192,7 +233,7 @@ export function createEditorTools(ctx: EditorContext) {
     new BufferGeometry().setFromPoints(new Path(points.map((p) => new Vector3(...p)), true).sample(120));
 
   function keysOf(cfg: TourConfig) {
-    return cfg.works.map((w) => `${w.cameraPoints.length}${w.bounds ? 'b' : ''}h${w.hotspots?.length ?? 0}`).join('|');
+    return cfg.works.map((w) => `${w.cameraPoints.length}${w.bounds ? 'b' : ''}h${w.hotspots?.length ?? 0}${(w.hotspots ?? []).map(zoneKey).join(';')}`).join('|');
   }
   /** null : jamais construits (un projet sans œuvre a une signature vide, il faut quand même le point central). */
   let builtKeys: string | null = null;
@@ -210,7 +251,13 @@ export function createEditorTools(ctx: EditorContext) {
     cfg.works.forEach((w, i) => {
       markers.get(`focus:${i}`)!.position.set(...w.focus);
       w.cameraPoints.forEach((p, j) => markers.get(`cam:${i}:${j}`)!.position.set(...p));
-      (w.hotspots ?? []).forEach((h, j) => markers.get(`hot:${i}:${j}`)!.position.set(...h.position));
+      (w.hotspots ?? []).forEach((h, j) => {
+        markers.get(`hot:${i}:${j}`)!.position.set(...h.position);
+        for (const f of h.shapes ?? []) {
+          const g = markers.get(`zs:${i}:${j}:${f.id}`);
+          if (g) placeZoneShape(g, f);
+        }
+      });
       const line = workGroups[i].getObjectByName('path') as Line | undefined;
       if (line) {
         line.geometry.dispose();
@@ -227,7 +274,8 @@ export function createEditorTools(ctx: EditorContext) {
     builtKeys = keys;
     for (const o of [...tourGroup.children]) {
       tourGroup.remove(o);
-      o.traverse((c) => c instanceof Line && c.geometry.dispose());
+      // Géométries partagées (boîtes, formes) gardées ; tracés et chemins libérés.
+      o.traverse((c) => c instanceof Line && !(c instanceof LineSegments) && c.geometry.dispose());
     }
     for (const k of [...markers.keys()]) if (k !== 'orbitFocus' && !k.startsWith('scn:')) markers.delete(k);
     workGroups.length = 0;
@@ -241,7 +289,10 @@ export function createEditorTools(ctx: EditorContext) {
       workGroups.push(g);
       w.cameraPoints.forEach((p, j) => sprite(`cam:${i}:${j}`, COLORS.point, String(j + 1), SIZE.point, g, p));
       // Points d'intérêt (blancs, numérotés en noir).
-      (w.hotspots ?? []).forEach((h, j) => sprite(`hot:${i}:${j}`, COLORS.hotspot, String(j + 1), SIZE.hotspot, g, h.position));
+      (w.hotspots ?? []).forEach((h, j) => {
+        sprite(`hot:${i}:${j}`, COLORS.hotspot, String(j + 1), SIZE.hotspot, g, h.position);
+        zoneHelpers(h, i, j, g);
+      });
       if (w.cameraPoints.length >= 2) {
         const line = new Line(pathGeo(w.cameraPoints), lineMat);
         line.name = 'path';
@@ -914,6 +965,8 @@ export function createEditorTools(ctx: EditorContext) {
     attachGizmo,
     detachGizmo,
     attachObject,
+    /** Repère d'édition par sa clé (formes des points « zone » : `zs:<œuvre>:<point>:<forme>`). */
+    marker: (key: string) => markers.get(key) ?? null,
     highlight,
     /** Poignées de redimensionnement sur les faces d'un objet unitaire (volume) ; null : masque. */
     editHandles(o: Object3D | null, onChange?: (t: ObjTransform) => void) {

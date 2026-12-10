@@ -1,8 +1,8 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SplitText } from 'gsap/SplitText';
-import { Vector3, type PerspectiveCamera } from 'three';
-import type { TourWork, UiConfig } from '../config/types';
+import { Euler, Vector3, type PerspectiveCamera } from 'three';
+import type { TourHotspot, TourWork, UiConfig } from '../config/types';
 import type { Tour, TourStatus } from '../tour/tour';
 import { withBase } from '../url';
 import { ICONS } from './icons';
@@ -33,6 +33,8 @@ export interface TourUiOptions {
   works: () => TourWork[];
   /** Durée d'affichage d'un point d'intérêt (ms). */
   hotspotIntervalMs: () => number;
+  /** Point d'intérêt actif (ou null) : zone éclairée des points « zone ». Appelé à chaque image. */
+  setZone?: (h: TourHotspot | null) => void;
   ui: () => UiConfig;
   minimap: MinimapImage | null;
   /** Carte interactive (rendu orthogonal en direct), ou null. */
@@ -70,7 +72,8 @@ export interface TourUiOptions {
     observe(): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
-  lineOfSight?: (camera: PerspectiveCamera, to: Vector3) => boolean;
+  /** `occluders` : objets qui peuvent masquer ce point (absent : tous, liste vide : aucun). */
+  lineOfSight?: (camera: PerspectiveCamera, to: Vector3, occluders?: readonly string[]) => boolean;
   /** Déplacement au sol (zones de marche) : disponible, en cours, entrer / sortir. */
   walk?: { available(): boolean; active(): boolean; toggle(): void; leave(): void };
 }
@@ -170,6 +173,22 @@ export function createTourUi(o: TourUiOptions) {
       <p class="pv-spotcard__text"></p>
       <button type="button" class="pv-spotcard__close" data-act="spot-close" aria-label="Fermer">${ICONS.close}</button>
     </div>
+    <div class="pv-map__card pv-spotbubble" role="dialog" aria-label="Point d'intérêt">
+      <div class="pv-map__card-img"></div>
+      <div class="pv-map__card-body">
+        <h3 class="pv-map__card-title"></h3>
+        <p class="pv-map__card-author"></p>
+        <button type="button" class="pv-pill pv-pill--dark pv-map__card-go" data-act="zone-go"><i>${ICONS.play}</i><span></span></button>
+      </div>
+      <button type="button" class="pv-map__card-close" data-act="zone-card-close" aria-label="Fermer">${ICONS.close}</button>
+    </div>
+    <div class="pv-zpanel" role="dialog" aria-modal="true">
+      <div class="pv-zpanel__bg"></div>
+      <div class="pv-zpanel__inner">
+        <header class="pv-zpanel__head"><h2 class="pv-zpanel__title"></h2><button type="button" class="pv-round pv-zpanel__close" data-act="zone-panel-close" aria-label="Fermer">${ICONS.close}</button></header>
+        <div class="pv-zpanel__body"><div class="pv-zpanel__video"></div><div class="pv-zpanel__text"></div></div>
+      </div>
+    </div>
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
@@ -243,6 +262,8 @@ export function createTourUi(o: TourUiOptions) {
     handText: $('.pv-hand__text'),
     resume: $('.pv-resume'),
     spotcardText: $('.pv-spotcard__text'),
+    zcard: $('.pv-spotbubble'),
+    zpanel: $('.pv-zpanel'),
     info: $('.pv-info'),
     infoScroll: $('.pv-info__scroll'),
     infoThumb: $('.pv-info .pv-info__thumb'),
@@ -303,7 +324,7 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Affichage animé des blocs ---------------------------------------------------
   const fade = (target: gsap.TweenTarget, on: boolean, extra: gsap.TweenVars = {}) =>
     gsap.to(target, { autoAlpha: on ? 1 : 0, duration: D(on ? 0.5 : 0.3), ease: on ? 'power2.out' : 'power2.in', overwrite: 'auto', ...extra });
-  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.arrows, el.hand, el.resume, el.zones, el.lightbox], { autoAlpha: 0 });
+  gsap.set([el.head, el.bottom, el.tbar, el.tl, el.minimap, el.info, el.veil, el.veilInfo, el.hotspots, el.collection, el.about, el.infoClose, el.infoCloseBottom, el.spotcard, el.zcard, el.zpanel, el.arrows, el.hand, el.resume, el.zones, el.lightbox], { autoAlpha: 0 });
 
   // ---- Main « Déplacez-vous librement » ---------------------------------------------
   let handTl: gsap.core.Timeline | null = null;
@@ -516,6 +537,7 @@ export function createTourUi(o: TourUiOptions) {
   interface ExtDot {
     btn: HTMLButtonElement;
     pos: Vector3;
+    occluders?: readonly string[];
     a: number;
   }
   let extDots: ExtDot[] = [];
@@ -529,7 +551,7 @@ export function createTourUi(o: TourUiOptions) {
       btn.setAttribute('aria-label', `Visiter : ${w.title}`);
       btn.innerHTML = `<i class="pv-map__dot"></i><span>${esc(w.title)}</span>`;
       el.extDots.appendChild(btn);
-      return { btn, pos: new Vector3(...w.focus), a: 0 };
+      return { btn, pos: new Vector3(...w.focus), occluders: w.occluders, a: 0 };
     });
   }
   el.extDots.addEventListener('click', (e) => {
@@ -540,39 +562,48 @@ export function createTourUi(o: TourUiOptions) {
   const cutAxis = new Vector3();
   const cutRel = new Vector3();
   /**
-   * Un point d'œuvre n'est montré que s'il est réellement visible par l'ouverture
-   * de la découpe : dans le cylindre (rayon), et AU-DELÀ de sa fin (la découpe
-   * efface tout ce qui est entre la caméra et la cible : une œuvre côté caméra est
-   * coupée avec son mur, son point flotterait dans le vide).
+   * Point d'œuvre et découpe active (cylindre de la caméra vers la cible) :
+   * - « beyond » : dans le cylindre et AU-DELÀ de sa fin, vu par l'ouverture : montré ;
+   * - « cut » : dans le cylindre côté caméra, effacé avec son mur (son point flotterait
+   *   dans le vide) : caché ;
+   * - null : hors de la découpe (ou pas de découpe) : la ligne de vue décide.
    */
-  function extVisible(p: Vector3) {
+  function cutState(p: Vector3): 'beyond' | 'cut' | null {
     const c = o.cut;
-    if (!c || c.uCutStrength.value < 0.6) return false;
+    if (!c || c.uCutStrength.value < 0.6) return null;
     cutAxis.subVectors(c.uCutTarget.value, c.uCutCam.value);
     const len = Math.max(cutAxis.length(), 1e-3);
     cutRel.subVectors(p, c.uCutCam.value);
     const t = cutRel.dot(cutAxis) / (len * len);
     const d = cutRel.addScaledVector(cutAxis, -t).length();
-    return t > 1 && d < c.uCutRadius.value - c.uCutFeather.value;
+    if (t <= 0 || d >= c.uCutRadius.value - c.uCutFeather.value) return null;
+    return t > 1 ? 'beyond' : 'cut';
   }
-  /** Parcours animé : œuvre en vue (ligne de vue libre), vérifiée une œuvre par image. */
+  /**
+   * Vue extérieure et parcours animé : œuvre en vue (ligne de vue libre, objets choisis par
+   * œuvre), vérifiée une œuvre par image.
+   */
   const sight = new Map<number, boolean>();
   let sightNext = 0;
+  let sightAt = 0;
   function updateExtDots(dt: number) {
     if (!extShown) return;
     const W = o.container.clientWidth;
     const H = o.container.clientHeight;
     const k = 1 - Math.exp(-8 * dt);
-    const motion = !!o.motion?.active();
-    if (motion && extDots.length) {
+    // Une œuvre par passage, au plus toutes les 100 ms (le résultat suit la caméra en fondu).
+    const now = performance.now();
+    if (extDots.length && now - sightAt >= 100) {
+      sightAt = now;
       const i = sightNext++ % extDots.length;
       const c = cam();
-      sight.set(i, o.lineOfSight ? o.lineOfSight(c, extDots[i].pos) : true);
+      sight.set(i, o.lineOfSight ? o.lineOfSight(c, extDots[i].pos, extDots[i].occluders) : true);
     }
     for (const [j, d] of extDots.entries()) {
       ndc.copy(d.pos).project(cam());
       const onScreen = ndc.z < 1 && Math.abs(ndc.x) < 0.95 && Math.abs(ndc.y) < 0.95;
-      const seen = motion ? !!sight.get(j) : extVisible(d.pos);
+      const cs = cutState(d.pos);
+      const seen = cs === 'beyond' || (cs === null && (sight.get(j) ?? true));
       d.a += ((onScreen && seen ? 1 : 0) - d.a) * k;
       d.btn.style.opacity = d.a.toFixed(3);
       d.btn.style.visibility = d.a < 0.02 ? 'hidden' : '';
@@ -690,13 +721,48 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Points d'intérêt -----------------------------------------------------------
   interface HotspotView {
     pos: Vector3;
+    /** Durée propre au point (ms), sinon durée générale. */
+    durationMs?: number;
+    def: TourHotspot;
     dot: HTMLButtonElement;
     text: HTMLDivElement;
     x: number;
     y: number;
     init: boolean;
+    /** Point « zone » : points de l'enveloppe de la zone (cadre à l'écran, texte placé hors du cadre). */
+    hull: Vector3[] | null;
+    /** Trait du point au texte (point « zone »). */
+    link: HTMLDivElement | null;
+    tx: number;
+    ty: number;
+    tinit: boolean;
   }
   let spots: HotspotView[] = [];
+  /** Œuvre à points « zone » : défilement automatique aussi sur mobile, encart sans fermeture auto. */
+  let zoneWork = false;
+
+  /** Enveloppe d'une zone : coins des formes, sommets des tracés en bas et en haut (64 points au plus). */
+  function zoneHull(h: TourHotspot): Vector3[] | null {
+    if (h.kind !== 'zone') return null;
+    const pts: Vector3[] = [];
+    const e = new Euler();
+    for (const f of h.shapes ?? []) {
+      e.set(...(f.rotation.map((d) => (d * Math.PI) / 180) as [number, number, number]));
+      for (let k = 0; k < 8; k++) {
+        const c = new Vector3(k & 1 ? 0.5 : -0.5, k & 2 ? 0.5 : -0.5, k & 4 ? 0.5 : -0.5).multiply(new Vector3(...f.scale)).applyEuler(e);
+        pts.push(c.add(new Vector3(...f.position)));
+      }
+    }
+    for (const t of h.traces ?? []) {
+      const top = Math.max(...t.points.map((p) => p[1])) + t.height;
+      const step = Math.max(1, Math.ceil(t.points.length / 16));
+      for (let k = 0; k < t.points.length; k += step) {
+        const p = t.points[k];
+        pts.push(new Vector3(...p), new Vector3(p[0], top, p[2]));
+      }
+    }
+    return pts.length ? pts : null;
+  }
   let active = 0;
   let cycle = 0;
   let textSplit: SplitText | null = null;
@@ -709,19 +775,41 @@ export function createTourUi(o: TourUiOptions) {
       dot.className = 'pv-spot';
       dot.dataset.spot = String(k);
       dot.setAttribute('aria-label', `Point d'intérêt ${k + 1}`);
-      dot.addEventListener('click', () => activate(k));
+      // Point « zone » déjà actif : 2e clic sur la miniature → bulle.
+      dot.addEventListener('click', () => (h.kind === 'zone' && k === active ? openZoneCard(k) : activate(k)));
       const text = document.createElement('div');
       text.className = 'pv-spot__text';
       text.textContent = h.text;
+      const zone = h.kind === 'zone';
+      let link: HTMLDivElement | null = null;
+      if (zone) {
+        // Point « zone » : noir au repos ; actif, plus grand, bord blanc et miniature (ou blanc).
+        dot.classList.add('pv-spot--zone');
+        if (h.thumbnail) {
+          const img = document.createElement('img');
+          img.className = 'pv-spot__img';
+          img.src = withBase(h.thumbnail);
+          img.alt = '';
+          img.loading = 'lazy';
+          dot.append(img);
+        }
+        if (h.card?.title) dot.setAttribute('aria-label', h.card.title);
+        text.classList.add('pv-spot__text--zone');
+        link = document.createElement('div');
+        link.className = 'pv-spot__link';
+        el.hotspots.append(link);
+      }
       el.hotspots.append(dot, text);
-      return { pos: new Vector3(...h.position), dot, text, x: 0, y: 0, init: false };
+      return { pos: new Vector3(...h.position), durationMs: h.durationMs, def: h, dot, text, x: 0, y: 0, init: false, hull: zoneHull(h), link, tx: 0, ty: 0, tinit: false };
     });
+    zoneWork = spots.some((s) => s.hull);
+    closeZoneCard();
     active = -1;
     cycle = 0;
     closeSpotCard();
     applyDesign();
-    // Desktop : premier point affiché d'emblée, puis cycle. Mobile : rien avant un tap.
-    if (!MOBILE.matches) activate(0, false);
+    // Desktop (et œuvre à zones) : premier point affiché d'emblée, puis cycle. Mobile : rien avant un tap.
+    if (!MOBILE.matches || zoneWork) activate(0, false);
   }
   /**
    * Point d'intérêt actif. Desktop : son texte flotte à côté du point. Mobile : le
@@ -729,10 +817,13 @@ export function createTourUi(o: TourUiOptions) {
    */
   function activate(k: number, animate = true) {
     if (!spots.length) return;
+    closeZoneCard();
     active = ((k % spots.length) + spots.length) % spots.length;
     cycle = 0;
     markSpots();
-    if (MOBILE.matches) return openSpotCard(spots[active].text.textContent ?? '');
+    // Mobile : le texte passe dans l'encart, sauf pour les points « zone » (à côté de la zone,
+    // comme sur écran large).
+    if (MOBILE.matches && !zoneWork) return openSpotCard(spots[active].text.textContent ?? '');
     textSplit?.revert();
     const t = spots[active].text;
     if (animate && !REDUCED && t.textContent) {
@@ -744,6 +835,8 @@ export function createTourUi(o: TourUiOptions) {
     spots.forEach((s, j) => {
       s.dot.classList.toggle('is-active', j === active);
       s.text.classList.toggle('is-active', j === active);
+      s.link?.classList.toggle('is-active', j === active);
+      if (j !== active) s.tinit = false;
     });
   }
 
@@ -768,7 +861,8 @@ export function createTourUi(o: TourUiOptions) {
     if (cardMs < 0) return;
     cardMs = -1;
     fade(el.spotcard, false);
-    if (MOBILE.matches) {
+    // Œuvre à zones : le point reste actif (sa zone aussi), seul le texte se ferme.
+    if (MOBILE.matches && !zoneWork) {
       active = -1;
       markSpots();
     }
@@ -807,7 +901,13 @@ export function createTourUi(o: TourUiOptions) {
    * la zone libre, dans la direction du point (comme un indicateur de cible).
    */
   function updateHotspots(dt: number) {
-    if (!spots.length || screen !== 'auto' || status.state !== 'loop') return;
+    // Zone éclairée : celle du point actif, sur l'œuvre, écran du parcours seulement.
+    // Orbite libre autour de l'œuvre (prise en main) : la zone s'efface, et revient avec le parcours.
+    o.setZone?.(spots.length && screen === 'auto' && status.state === 'loop' && !status.userControl ? (spots[active]?.def ?? null) : null);
+    if (!spots.length || screen !== 'auto' || status.state !== 'loop') {
+      if (zcard >= 0) closeZoneCard();
+      return;
+    }
     const W = o.container.clientWidth;
     const H = o.container.clientHeight;
     const cx = (safe.left + safe.right) / 2;
@@ -848,6 +948,8 @@ export function createTourUi(o: TourUiOptions) {
       s.dot.style.visibility = '';
       s.dot.classList.toggle('is-edge', !inside);
       s.dot.style.transform = `translate(${s.x}px, ${s.y}px)`;
+      if (s.hull && placeZoneText(s, k)) return;
+      if (s.link) s.link.style.visibility = 'hidden';
       // Texte à droite et au-dessus du point, retourné près des bords.
       const tw = s.text.offsetWidth;
       const th = s.text.offsetHeight;
@@ -857,14 +959,214 @@ export function createTourUi(o: TourUiOptions) {
       const ty = flipY ? s.y + 12 : s.y - 10 - th;
       s.text.style.transform = `translate(${Math.max(safe.left, tx)}px, ${ty}px)`;
     });
-    // Pause ou prise en main : cycle et décompte de l'encart figés, texte maintenu.
-    if (tour.manualPaused || status.userControl) return;
-    if (MOBILE.matches) {
+    placeZoneCard();
+    // Pause, prise en main ou bulle ouverte : cycle et décompte de l'encart figés, texte maintenu.
+    if (tour.manualPaused || status.userControl || zcard >= 0) return;
+    if (MOBILE.matches && !zoneWork) {
       if (cardMs >= 0 && (cardMs += dt * 1000) >= SPOTCARD_MS) closeSpotCard();
     } else if (spots.length > 1) {
       cycle += dt * 1000;
-      if (cycle >= o.hotspotIntervalMs()) activate(active + 1);
+      if (cycle >= (spots[active]?.durationMs ?? o.hotspotIntervalMs())) activate(active + 1);
     }
+  }
+
+  /**
+   * Texte d'un point « zone » (écran large) : à côté du cadre de la zone à l'écran, du côté
+   * où il y a le plus de place, pour ne pas cacher la zone éclairée ; un trait le relie au
+   * point. false : zone hors champ (placement ordinaire).
+   */
+  const hullNdc = new Vector3();
+  function placeZoneText(s: HotspotView, k: number): boolean {
+    if (!s.hull) return false;
+    const W = o.container.clientWidth;
+    const H = o.container.clientHeight;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of s.hull) {
+      camSpace.copy(p).applyMatrix4(cam().matrixWorldInverse);
+      if (camSpace.z > -0.1) continue;
+      hullNdc.copy(p).project(cam());
+      const x = ((hullNdc.x + 1) / 2) * W;
+      const y = ((1 - hullNdc.y) / 2) * H;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    if (!(x1 > x0)) return false;
+    x0 = Math.max(x0, safe.left);
+    y0 = Math.max(y0, safe.top);
+    x1 = Math.min(x1, safe.right);
+    y1 = Math.min(y1, safe.bottom);
+    const tw = s.text.offsetWidth;
+    const th = s.text.offsetHeight;
+    const gap = 18;
+    const clampX = (x: number) => Math.min(Math.max(x, safe.left), Math.max(safe.left, safe.right - tw));
+    const clampY = (y: number) => Math.min(Math.max(y, safe.top), Math.max(safe.top, safe.bottom - th));
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    // Place libre de chaque côté du cadre (négative : le texte déborde sur la zone).
+    const sides = [
+      { room: safe.right - x1 - gap - tw, x: x1 + gap, y: clampY(cy - th / 2) },
+      { room: x0 - gap - tw - safe.left, x: x0 - gap - tw, y: clampY(cy - th / 2) },
+      { room: ((y0 - gap - th - safe.top) * tw) / Math.max(th, 1), x: clampX(cx - tw / 2), y: y0 - gap - th },
+      { room: ((safe.bottom - y1 - gap - th) * tw) / Math.max(th, 1), x: clampX(cx - tw / 2), y: y1 + gap },
+    ];
+    const best = sides.reduce((a, b) => (b.room > a.room ? b : a));
+    const tx = clampX(best.x);
+    const ty = clampY(best.y);
+    if (!s.tinit) {
+      s.tx = tx;
+      s.ty = ty;
+      s.tinit = true;
+    }
+    s.tx += (tx - s.tx) * k;
+    s.ty += (ty - s.ty) * k;
+    s.text.style.transform = `translate(${s.tx}px, ${s.ty}px)`;
+    // Trait : du point au bord le plus proche du texte.
+    if (s.link) {
+      const ex = Math.min(Math.max(s.x, s.tx), s.tx + tw);
+      const ey = Math.min(Math.max(s.y, s.ty), s.ty + th);
+      const dx = ex - s.x;
+      const dy = ey - s.y;
+      const len = Math.hypot(dx, dy);
+      s.link.style.visibility = len > 44 ? '' : 'hidden';
+      s.link.style.width = `${Math.max(0, len - 34)}px`;
+      s.link.style.transform = `translate(${s.x}px, ${s.y}px) rotate(${Math.atan2(dy, dx)}rad) translateX(32px)`;
+    }
+    return true;
+  }
+
+  // ---- Bulle d'un point « zone » (2e clic) et volet --------------------------------
+  let zcard = -1;
+  const zc = {
+    img: el.zcard.querySelector<HTMLElement>('.pv-map__card-img')!,
+    title: el.zcard.querySelector<HTMLElement>('.pv-map__card-title')!,
+    sub: el.zcard.querySelector<HTMLElement>('.pv-map__card-author')!,
+    go: el.zcard.querySelector<HTMLElement>('.pv-map__card-go')!,
+    goText: el.zcard.querySelector<HTMLElement>('.pv-map__card-go span')!,
+    panelBg: el.zpanel.querySelector<HTMLElement>('.pv-zpanel__bg')!,
+    panelInner: el.zpanel.querySelector<HTMLElement>('.pv-zpanel__inner')!,
+    panelTitle: el.zpanel.querySelector<HTMLElement>('.pv-zpanel__title')!,
+    panelVideo: el.zpanel.querySelector<HTMLElement>('.pv-zpanel__video')!,
+    panelText: el.zpanel.querySelector<HTMLElement>('.pv-zpanel__text')!,
+  };
+  /** Bulle : comme celle de la carte. Le texte du point s'efface et le minuteur s'arrête. */
+  function openZoneCard(k: number) {
+    const h = spots[k]?.def;
+    if (!h || h.kind !== 'zone') return;
+    zcard = k;
+    const c = h.card ?? { title: '' };
+    // Diaporama (2 images au moins), sinon l'image de la bulle, sinon la miniature.
+    const slides = (c.images ?? []).filter(Boolean);
+    const img = slides.length >= 2 ? slides[0] : slides[0] || c.image || h.thumbnail || '';
+    stopSlides();
+    if (slides.length >= 2) {
+      zc.img.innerHTML = `<div class="pv-slides">${slides.map((src, j) => `<img src="${esc(withBase(src))}" alt=""${j ? ' loading="lazy" class="is-hidden"' : ''}>`).join('')}</div>`;
+      startSlides(c.slideMs ?? 2000);
+    } else zc.img.innerHTML = img ? `<img src="${esc(withBase(img))}" alt="">` : '';
+    zc.img.style.display = img ? '' : 'none';
+    zc.title.textContent = c.title || h.text;
+    zc.sub.textContent = c.subtitle ?? '';
+    zc.sub.style.display = c.subtitle ? '' : 'none';
+    zc.goText.textContent = c.button || 'Découvrir l’intérieur';
+    zc.go.style.display = c.video || c.html ? '' : 'none';
+    el.hotspots.classList.add('has-card');
+    placeZoneCard();
+    gsap.fromTo(el.zcard, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: D(0.35), ease: 'power2.out', overwrite: true });
+  }
+  /** Ferme la bulle : le texte du point revient. */
+  function closeZoneCard() {
+    if (zcard < 0) return;
+    zcard = -1;
+    stopSlides();
+    el.hotspots.classList.remove('has-card');
+    gsap.to(el.zcard, { autoAlpha: 0, duration: D(0.2), overwrite: true });
+  }
+  /** Diaporama de la bulle : une image après l'autre, en fondu. */
+  let slideTimer = 0;
+  function startSlides(ms: number) {
+    let j = 0;
+    slideTimer = window.setInterval(() => {
+      const imgs = zc.img.querySelectorAll('.pv-slides img');
+      if (!imgs.length) return stopSlides();
+      imgs[j].classList.add('is-hidden');
+      j = (j + 1) % imgs.length;
+      imgs[j].classList.remove('is-hidden');
+    }, Math.max(500, ms));
+  }
+  function stopSlides() {
+    if (slideTimer) window.clearInterval(slideTimer);
+    slideTimer = 0;
+  }
+  /** Écran large : la bulle suit le point, à sa droite (à sa gauche près du bord). Mobile : en bas (CSS). */
+  function placeZoneCard() {
+    if (zcard < 0) return;
+    if (MOBILE.matches) {
+      el.zcard.style.left = el.zcard.style.top = '';
+      return;
+    }
+    const s = spots[zcard];
+    const cw = el.zcard.offsetWidth;
+    const ch = el.zcard.offsetHeight;
+    let x = s.x + 44;
+    if (x + cw > safe.right) x = s.x - 44 - cw;
+    const y = Math.min(Math.max(s.y - ch / 2, safe.top), Math.max(safe.top, safe.bottom - ch));
+    el.zcard.style.left = `${Math.max(safe.left, x)}px`;
+    el.zcard.style.top = `${y}px`;
+  }
+
+  /** Lecteur de la vidéo : YouTube, Vimeo, sinon fichier vidéo. */
+  function videoHtml(url: string): string {
+    const yt = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/.exec(url);
+    if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}?rel=0&playsinline=1" title="Vidéo" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    const vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(url);
+    if (vm) return `<iframe src="https://player.vimeo.com/video/${vm[1]}" title="Vidéo" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    return `<video src="${esc(url.startsWith('/') ? withBase(url) : url)}" controls playsinline preload="metadata"></video>`;
+  }
+  let panelOpen = false;
+  let pausedByPanel = false;
+  let panelTl: gsap.core.Timeline | null = null;
+  /** Volet : s'ouvre comme la carte (fond qui glisse, puis le contenu) ; le parcours est en pause. */
+  function openZonePanel() {
+    const h = spots[zcard]?.def;
+    if (!h || panelOpen) return;
+    const c = h.card ?? { title: '' };
+    panelOpen = true;
+    zc.panelTitle.textContent = c.title || h.text;
+    zc.panelVideo.innerHTML = c.video ? videoHtml(c.video) : '';
+    zc.panelVideo.style.display = c.video ? '' : 'none';
+    // Texte riche saisi dans le back-office (comme « À propos »).
+    zc.panelText.innerHTML = c.html ?? '';
+    zc.panelText.style.display = c.html ? '' : 'none';
+    el.zpanel.classList.toggle('is-full', !c.html || !c.video);
+    pausedByPanel = false;
+    if (tour.active && !tour.manualPaused) {
+      tour.togglePause();
+      pausedByPanel = true;
+    }
+    panelTl?.kill();
+    gsap.set(el.zpanel, { autoAlpha: 1 });
+    gsap.set(zc.panelInner, { autoAlpha: 0 });
+    panelTl = gsap
+      .timeline()
+      .fromTo(zc.panelBg, { xPercent: -100 }, { xPercent: 0, duration: D(0.6), ease: 'power3.inOut' })
+      .fromTo(zc.panelInner, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: D(0.45), ease: 'power2.out', clearProps: 'transform' });
+  }
+  function closeZonePanel() {
+    if (!panelOpen) return;
+    panelOpen = false;
+    if (pausedByPanel && tour.active && tour.manualPaused) tour.togglePause();
+    pausedByPanel = false;
+    panelTl?.kill();
+    panelTl = gsap
+      .timeline()
+      .to(zc.panelInner, { autoAlpha: 0, duration: D(0.2), ease: 'power2.in' })
+      .to(zc.panelBg, { xPercent: 100, duration: D(0.6), ease: 'power3.inOut' })
+      .set(el.zpanel, { autoAlpha: 0 })
+      // Lecture arrêtée : le lecteur est retiré.
+      .add(() => {
+        zc.panelVideo.innerHTML = '';
+      });
   }
 
   // ---- Bandeau de vignettes -------------------------------------------------------
@@ -1948,6 +2250,9 @@ export function createTourUi(o: TourUiOptions) {
       syncPause();
     },
     'spot-close': () => closeSpotCard(),
+    'zone-card-close': () => closeZoneCard(),
+    'zone-go': () => openZonePanel(),
+    'zone-panel-close': () => closeZonePanel(),
     // « Visite guidée » : plusieurs zones → menu « Parcours de visite » ; une seule → son parcours
     // (depuis une œuvre ouverte depuis lui : reprise là où on l'avait quitté).
     motion: () => {
@@ -2016,7 +2321,9 @@ export function createTourUi(o: TourUiOptions) {
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Escape') {
-      if (lightOpen) closeLightbox();
+      if (panelOpen) closeZonePanel();
+      else if (zcard >= 0) closeZoneCard();
+      else if (lightOpen) closeLightbox();
       else if (sheet !== null) closeSheet();
       else if (zonesOpen) openZones(false);
       else if (aboutOpen) openAbout(false);

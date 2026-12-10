@@ -126,6 +126,9 @@ type SceneProps = {
   tourResumeS: number;
   tourCubeResumeS: number;
   tourHotspotS: number;
+  tourZoneDim: number;
+  tourZoneMargin: number;
+  tourZoneFade: number;
   tourHub: Vec3;
   tourViaHub: boolean;
   tourWorks: TourWorkItem[];
@@ -168,7 +171,7 @@ type TourWorkItem = {
   /** Identifiant dans la source externe (synchronisation), en lecture seule. */
   externalId?: string;
   infos: { title: string; author: string; thumbnail: string };
-  parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null };
+  parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[] };
   hotspots: TourHotspot[];
   blocks: ContentBlock[];
   contentRest?: Record<string, unknown>;
@@ -236,6 +239,9 @@ const SCENE_KEYS = [
   'tourResumeS',
   'tourCubeResumeS',
   'tourHotspotS',
+  'tourZoneDim',
+  'tourZoneMargin',
+  'tourZoneFade',
   'aboutHtml',
   'minimapRotDesktop',
   'minimapRotMobile',
@@ -345,6 +351,10 @@ function tourFromProps(p: SceneProps): TourConfig {
     resumeDelayMs: Math.round(p.tourResumeS * 1000),
     cubeResumeMs: Math.round((p.tourCubeResumeS ?? 5) * 1000),
     hotspotIntervalMs: Math.round(p.tourHotspotS * 1000),
+    // Réglages par défaut : rien d'écrit (les projets sans point « zone » ne changent pas).
+    ...((p.tourZoneDim ?? 0.5) !== 0.5 || (p.tourZoneMargin ?? 2) !== 2 || (p.tourZoneFade ?? 4) !== 4
+      ? { zone: { dim: p.tourZoneDim ?? 0.5, margin: p.tourZoneMargin ?? 2, fade: p.tourZoneFade ?? 4 } }
+      : {}),
     viaHub: !!p.tourViaHub,
     hub: { position: p.tourHub },
     works: works.map((w, i) => ({
@@ -355,6 +365,7 @@ function tourFromProps(p: SceneProps): TourConfig {
       thumbnail: w.infos?.thumbnail ?? '',
       slug: slugs[i],
       focus: w.parcours?.focus ?? p.tourHub,
+      ...(w.parcours?.occluders ? { occluders: w.parcours.occluders } : {}),
       cameraPoints: w.parcours?.cameraPoints ?? [],
       ...(w.parcours?.bounds ? { bounds: w.parcours.bounds } : {}),
       hotspots: w.hotspots ?? [],
@@ -586,6 +597,9 @@ const config: Config<{}, Record<string, unknown>> = {
       tourResumeS: slider('Reprise du parcours après un glisser (prise en main)', 0.5, 20, 0.5, 's'),
       tourCubeResumeS: slider('Reprise du parcours après le bouton cube, sans interaction', 1, 30, 0.5, 's'),
       tourHotspotS: slider('Points d’intérêt : durée d’affichage de chaque point', 1, 30, 0.5, 's'),
+      tourZoneDim: slider('Points « zone » : assombrissement hors des zones', 0, 1, 0.05, null),
+      tourZoneMargin: slider('Points « zone » : marge éclairée autour des tracés', 0, 50, 0.5, 'm'),
+      tourZoneFade: slider('Points « zone » : largeur du dégradé', 0, 100, 0.5, 'm'),
       aboutHtml: { type: 'richtext', label: '« À propos » : crédits' },
       minimapRotDesktop: {
         type: 'select',
@@ -840,6 +854,9 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       tourResumeS: tour.resumeDelayMs / 1000,
       tourCubeResumeS: (tour.cubeResumeMs ?? 5000) / 1000,
       tourHotspotS: (tour.hotspotIntervalMs ?? 6000) / 1000,
+      tourZoneDim: tour.zone?.dim ?? 0.5,
+      tourZoneMargin: tour.zone?.margin ?? 2,
+      tourZoneFade: tour.zone?.fade ?? 4,
       tourHub: tour.hub.position,
       tourViaHub: !!tour.viaHub,
       tourWorks: tour.works.map((w): TourWorkItem => {
@@ -848,7 +865,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
           id: w.id,
           ...(w.externalId ? { externalId: w.externalId } : {}),
           infos: { title: w.title, author: w.author ?? '', thumbnail: w.thumbnail ?? '' },
-          parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null },
+          parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null, ...(w.occluders ? { occluders: w.occluders } : {}) },
           hotspots: w.hotspots ?? [],
           blocks,
           contentRest,

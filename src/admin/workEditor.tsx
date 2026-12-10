@@ -1,5 +1,7 @@
 import { createUsePuck, useGetPuck, type CustomField } from '@puckeditor/core';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { isSplat } from '../viewer/config/scene-model';
+import { useStructure } from './structureStore';
 import type { ContentBlock, TourBounds, TourHotspot, Vec3 } from '../viewer/config/types';
 import { bridge, useWorkTab } from './bridge';
 import { Icon } from './icons';
@@ -16,7 +18,7 @@ type Item = {
   id: string;
   externalId?: string;
   infos?: { title: string; author: string; thumbnail: string };
-  parcours?: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null };
+  parcours?: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[] };
   hotspots?: TourHotspot[];
   blocks?: ContentBlock[];
 };
@@ -29,6 +31,69 @@ const TABS: { key: string; label: string }[] = [
 ];
 
 const focusField = pointField('Point de focus', { key: (name) => `focus:${workIndex(name)}`, pick: true, capture: true });
+
+/**
+ * « Point masqué par » : liste déroulante des objets qui peuvent cacher le point de l'œuvre
+ * pendant le parcours animé (nuages de splats et maillages pointables). Absent : tous ; vide : aucun.
+ */
+function OccludersField({ value, onChange }: { value: string[] | undefined; onChange: (v: string[] | undefined) => void }) {
+  const { state } = useStructure();
+  const candidates = state.objects.filter((o) => isSplat(o) || o.pick);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  if (!candidates.length) return null;
+  const ids = candidates.map((o) => o.id);
+  const chosen = value ? ids.filter((id) => value.includes(id)) : ids;
+  const name = (id: string) => candidates.find((o) => o.id === id)?.name ?? id;
+  const summary = chosen.length === ids.length ? 'Tous les objets' : chosen.length ? chosen.map(name).join(', ') : 'Aucun (toujours affiché)';
+  const set = (next: string[]) => onChange(next.length === ids.length ? undefined : next);
+  const list: CSSProperties = { position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, marginTop: 4, padding: 6, display: 'grid', gap: 2, background: 'var(--bo-surface)', border: '1px solid var(--bo-line-strong)', borderRadius: 10, boxShadow: '0 6px 20px rgba(0,0,0,.15)' };
+  return (
+    <div className="bo-field">
+      <span className="bo-field__label">Point masqué par</span>
+      <div ref={box} style={{ position: 'relative' }}>
+        <button type="button" className="bo-input" aria-expanded={open} onClick={() => setOpen(!open)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, textAlign: 'left', cursor: 'pointer' }}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</span>
+          <span style={{ display: 'inline-flex', transform: open ? undefined : 'rotate(180deg)' }}>
+            <Icon.chevronUp size={14} />
+          </span>
+        </button>
+        {open && (
+          <div role="group" aria-label="Objets qui masquent le point" style={list}>
+            {candidates.map((o) => (
+              <label key={o.id} className="bo-check" style={{ padding: '4px 6px' }}>
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(o.id)}
+                  onChange={(e) => set(e.currentTarget.checked ? ids.filter((id) => id === o.id || chosen.includes(id)) : chosen.filter((id) => id !== o.id))}
+                />
+                <span>
+                  {o.name ?? o.id}
+                  <span className="bo-field__hint"> · {isSplat(o) ? 'splats' : 'maillage'}</span>
+                </span>
+              </label>
+            ))}
+            <div style={{ display: 'flex', gap: 6, paddingTop: 4 }}>
+              <button type="button" className="bo-btn" onClick={() => set(ids)}>
+                Tous
+              </button>
+              <button type="button" className="bo-btn" onClick={() => set([])}>
+                Aucun
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      <span className="bo-field__hint">Parcours animé : le point se cache quand un objet coché passe devant l'œuvre.</span>
+    </div>
+  );
+}
 
 /** Rend un champ sur mesure (ses composants) hors de la liste de Puck. */
 function Custom<T>({ field, name, value, onChange }: { field: CustomField<T>; name: string; value: T; onChange: (v: T) => void }) {
@@ -115,6 +180,13 @@ function WorkEditor({ name }: { name: string }) {
           <div className="bo-work__section">
             <Custom field={previewField} name={`${base}.preview`} value={null} onChange={() => {}} />
             <Custom field={focusField} name={`${base}.parcours.focus`} value={parcours.focus} onChange={(focus) => patch({ parcours: { ...parcours, focus } })} />
+            <OccludersField
+              value={parcours.occluders}
+              onChange={(occluders) => {
+                const { occluders: _old, ...rest } = parcours;
+                patch({ parcours: occluders ? { ...rest, occluders } : rest });
+              }}
+            />
             <Custom field={cameraPointsField} name={`${base}.parcours.cameraPoints`} value={parcours.cameraPoints} onChange={(cameraPoints) => patch({ parcours: { ...parcours, cameraPoints } })} />
             <Custom field={boundsField} name={`${base}.parcours.bounds`} value={parcours.bounds} onChange={(bounds) => patch({ parcours: { ...parcours, bounds } })} />
           </div>

@@ -90,6 +90,11 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
             {fields.tourCubeResumeS}
             {fields.tourHotspotS}
           </FieldGroup>
+          <FieldGroup label="Points d’intérêt « zone »">
+            {fields.tourZoneDim}
+            {fields.tourZoneMargin}
+            {fields.tourZoneFade}
+          </FieldGroup>
           <FieldGroup label="Transitions entre œuvres">
             {fields.tourEnterS}
             {fields.tourBetweenS}

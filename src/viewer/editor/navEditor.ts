@@ -186,7 +186,8 @@ export function createNavEditor(ctx: NavEditorContext) {
   };
 
   // ---- Tracé d'un contour ---------------------------------------------------------
-  let draft: { points: P3[]; resolve: (r: P3[] | null) => void; cursor: P3 | null } | null = null;
+  /** `open` : Entrée termine une ligne ouverte (2 points au moins) ; un clic sur le 1er point la ferme. */
+  let draft: { points: P3[]; resolve: (r: P3[] | null, closed: boolean) => void; cursor: P3 | null; open?: boolean } | null = null;
   function drawDraft() {
     clearGroup(draftGroup);
     if (!draft) return;
@@ -202,13 +203,14 @@ export function createNavEditor(ctx: NavEditorContext) {
       draftGroup.add(p);
     }
   }
-  function finishDraft(close: boolean) {
+  function finishDraft(close: boolean, snapped = false) {
     if (!draft) return;
     const d = draft;
     draft = null;
     clearGroup(draftGroup);
     dom.style.cursor = '';
-    d.resolve(close && d.points.length >= 3 ? d.points : null);
+    const closed = !d.open || snapped;
+    d.resolve(close && d.points.length >= (closed ? 3 : 2) ? d.points : null, closed);
   }
   // Élastique : du dernier point au pointeur, sur le plan horizontal du dernier point (sans pointage).
   const ray = new Raycaster();
@@ -308,7 +310,7 @@ export function createNavEditor(ctx: NavEditorContext) {
     down = null;
     if (!click) return;
     if (draft) {
-      if (draft.points.length >= 3 && near(draft.points[0], e, SNAP_PX)) return finishDraft(true);
+      if (draft.points.length >= 3 && near(draft.points[0], e, SNAP_PX)) return finishDraft(true, true);
       // Aimantation : un sommet existant est repris tel quel (raccord entre zones).
       const p = vertexAt(e)?.p ?? draft.points.find((q) => near(q, e, SNAP_PX)) ?? pick(e);
       if (p) {
@@ -402,6 +404,18 @@ export function createNavEditor(ctx: NavEditorContext) {
       dom.style.cursor = 'crosshair';
       return new Promise((resolve) => {
         draft = { points: [], resolve, cursor: null };
+      });
+    },
+    /**
+     * Trace une ligne : Entrée la termine ouverte (2 points au moins), un clic sur le premier
+     * point la ferme (3 points au moins). null : abandonnée.
+     */
+    drawLine(): Promise<{ points: P3[]; closed: boolean } | null> {
+      cancel();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      dom.style.cursor = 'crosshair';
+      return new Promise((resolve) => {
+        draft = { points: [], resolve: (points, closed) => resolve(points ? { points, closed } : null), cursor: null, open: true };
       });
     },
     /** Deux clics : départ et arrivée ; affiche le chemin calculé (null : abandonné ou impossible). */

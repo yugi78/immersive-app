@@ -37,6 +37,8 @@ export type SplatsOptions = {
   onProgress?: (ratio: number) => void;
   /** Résolution du rendu demandée par le réglage de l'appareil (1 : pleine). */
   onResolution?: (scale: number) => void;
+  /** Rendu Spark créé : retouche de son shader (assombrissement des zones). */
+  onSpark?: (spark: SparkRenderer) => void;
 };
 
 export function createSplats(o: SplatsOptions) {
@@ -49,6 +51,7 @@ export function createSplats(o: SplatsOptions) {
       ready: Promise.resolve(),
       pickDistance: (): number | null => null,
       pickDistanceAsync: async (): Promise<number | null> => null,
+      clearAsync: async (..._args: unknown[]): Promise<number> => 1,
       stats: () => null,
       setDetail() {},
       setLod() {},
@@ -183,6 +186,7 @@ export function createSplats(o: SplatsOptions) {
   spark.name = 'spark';
   o.scene.add(spark);
   installPickDepth(spark);
+  o.onSpark?.(spark);
   spark.layers.enable(PICK_LAYER);
 
   const progress = new Map<string, number>();
@@ -251,6 +255,19 @@ export function createSplats(o: SplatsOptions) {
      * pendant les trajets, qui ne doivent pas bloquer l'image.
      */
     pickDistanceAsync: async (camera: Camera, ndc: Vector2) => (spark.visible ? pickDepthAsync(o.renderer, spark, camera, ndc) : null),
+    /**
+     * Part dégagée (0 à 1) d'un carré de `box` pixels : rien d'opaque à moins de `maxDistance`.
+     * `only` : seuls ces nuages comptent (identifiants d'objets) ; absent : tous.
+     */
+    clearAsync: async (camera: Camera, ndc: Vector2, maxDistance: number, box = 1, opaque = 0.7, only?: readonly string[]) => {
+      if (!spark.visible) return 1;
+      let skip: Set<object> | undefined;
+      if (only) {
+        skip = new Set([...meshes].filter(([id]) => !only.includes(id)).map(([, m]) => m));
+        if (skip.size === meshes.size) return 1;
+      }
+      return clearAsync(o.renderer, spark, camera, ndc, maxDistance, box, opaque, skip);
+    },
     /**
      * État : splats affichés, budget, pages en mémoire (nuages .rad) et plafond, morceaux
      * de nuage téléchargés depuis l'ouverture de la page et leur poids.
@@ -370,13 +387,25 @@ function installPickDepth(spark: SparkRenderer) {
     return next;
   };
   try {
-    const vs = swap(swap(mat.vertexShader, 'out vec3 vNdc;', 'out vec3 vNdc;\nout float vPickDepth;'), /(vec3 viewCenter = [^\n]*\n)/, '$1    vPickDepth = -viewCenter.z;\n');
+    let vs = swap(swap(mat.vertexShader, 'out vec3 vNdc;', 'out vec3 vNdc;\nout float vPickDepth;'), /(vec3 viewCenter = [^\n]*\n)/, '$1    vPickDepth = -viewCenter.z;\n');
+    // Pointage : splats de certains nuages écartés (plages d'indices dans l'accumulateur de Spark).
+    vs = swap(vs, 'out float vPickDepth;', `out float vPickDepth;\nuniform bool pickDepth;\nuniform int pickSkipN;\nuniform uvec2 pickSkip[${PICK_SKIP_MAX}];`);
+    vs = swap(
+      vs,
+      /(uint splatIndex = texelFetch\(ordering[^\n]*\n)/,
+      `$1    if (pickDepth) { for (int k = 0; k < ${PICK_SKIP_MAX}; k++) { if (k >= pickSkipN) break; if (splatIndex >= pickSkip[k].x && splatIndex < pickSkip[k].y) return; } }\n`,
+    );
     let fs = swap(mat.fragmentShader, 'in vec3 vNdc;', 'in vec3 vNdc;\nin float vPickDepth;');
-    fs = swap(fs, 'uniform bool encodeLinear;', 'uniform bool encodeLinear;\nuniform bool pickDepth;');
-    fs = swap(fs, '    if (encodeLinear) {', '    if (pickDepth) {\n        rgba.rgb = vec3(vPickDepth, 1.0, 0.0);\n    } else if (encodeLinear) {');
+    fs = swap(fs, 'uniform bool encodeLinear;', 'uniform bool encodeLinear;\nuniform bool pickDepth;\nuniform float pickMaxDepth;');
+    // pickMaxDepth : seuls les splats plus proches comptent (opacité devant un point, ligne de vue).
+    fs = swap(fs, '    if (encodeLinear) {', '    if (pickDepth) {\n        if (vPickDepth > pickMaxDepth) discard;\n        rgba.rgb = vec3(vPickDepth, 1.0, 0.0);\n    } else if (encodeLinear) {');
     mat.vertexShader = vs;
     mat.fragmentShader = fs;
     mat.uniforms.pickDepth = { value: false };
+    mat.uniforms.pickMaxDepth = { value: 1e9 };
+    mat.uniforms.pickSkipN = { value: 0 };
+    // Tableau plat d'entiers : three.js passe les uvec2[] tels quels à gl.uniform2uiv.
+    mat.uniforms.pickSkip = { value: new Uint32Array(PICK_SKIP_MAX * 2) };
     mat.needsUpdate = true;
   } catch (err) {
     // Version de Spark différente : pointage sur les splats indisponible, rendu inchangé.
@@ -402,7 +431,20 @@ const pickRay = new Vector3();
 const pickAhead = new Vector3();
 
 /** Dessine la profondeur des splats au seul pixel visé ; renvoie ce pixel et le cosinus du rayon. */
-function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2) {
+/** Nuages écartés du pointage au plus (plages d'indices passées au shader). */
+const PICK_SKIP_MAX = 8;
+
+/**
+ * Plages d'indices [début, fin) des nuages `skip` dans l'accumulateur affiché par Spark
+ * (l'ordre de tous les splats de la scène) ; null si la répartition est illisible.
+ */
+function skipRanges(spark: SparkRenderer, skip: Set<object>): [number, number][] | null {
+  const mapping = (spark as unknown as { display?: { mapping?: { node: object; base: number; count: number }[] } }).display?.mapping;
+  if (!Array.isArray(mapping)) return null;
+  return mapping.filter((m) => skip.has(m.node)).map((m) => [m.base, m.base + m.count]);
+}
+
+function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2, maxDistance = Infinity, box = 1, skip?: Set<object>) {
   const mat = spark.material as unknown as SparkMaterial;
   if (!mat.uniforms.pickDepth) return null;
   const size = renderer.getDrawingBufferSize(new Vector2());
@@ -415,7 +457,13 @@ function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camer
   // Seul le pixel visé est dessiné (ciseaux).
   const x = Math.min(size.x - 1, Math.max(0, Math.floor((ndc.x * 0.5 + 0.5) * size.x)));
   const y = Math.min(size.y - 1, Math.max(0, Math.floor((ndc.y * 0.5 + 0.5) * size.y)));
-  pickTarget.scissor.set(x, y, 1, 1);
+  // Zone carrée de `box` pixels centrée sur le pixel visé (bornée à l'image).
+  const hb = box >> 1;
+  const x0 = Math.max(0, x - hb);
+  const y0 = Math.max(0, y - hb);
+  const w = Math.max(1, Math.min(size.x, x0 + box) - x0);
+  const h = Math.max(1, Math.min(size.y, y0 + box) - y0);
+  pickTarget.scissor.set(x0, y0, w, h);
   pickTarget.scissorTest = true;
   const prevTarget = renderer.getRenderTarget();
   const prevAlpha = renderer.getClearAlpha();
@@ -423,6 +471,17 @@ function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camer
   const layers = camera.layers.mask;
   camera.layers.set(PICK_LAYER);
   mat.uniforms.pickDepth.value = true;
+  // Distance le long du rayon → profondeur sur l'axe de la caméra.
+  camera.getWorldDirection(pickAhead);
+  pickRay.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.getWorldPosition(new Vector3())).normalize();
+  const cos = pickRay.dot(pickAhead);
+  if (mat.uniforms.pickMaxDepth) mat.uniforms.pickMaxDepth.value = Number.isFinite(maxDistance) ? maxDistance * cos : 1e9;
+  if (mat.uniforms.pickSkip && skip?.size) {
+    const ranges = (skipRanges(spark, skip) ?? []).slice(0, PICK_SKIP_MAX);
+    const flat = mat.uniforms.pickSkip.value as Uint32Array;
+    ranges.forEach(([a, b], k) => flat.set([a, b], k * 2));
+    mat.uniforms.pickSkipN.value = ranges.length;
+  }
   // Pas de mise à jour de Spark pendant ce rendu : elle ne garderait que les nuages visibles
   // sur la couche de pointage (aucun) et viderait l'affichage jusqu'à la mise à jour suivante.
   const autoUpdate = spark.autoUpdate;
@@ -441,14 +500,13 @@ function renderPick(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camer
     if (holder && background) holder.background = background;
     spark.autoUpdate = autoUpdate;
     mat.uniforms.pickDepth.value = false;
+    if (mat.uniforms.pickMaxDepth) mat.uniforms.pickMaxDepth.value = 1e9;
+    if (mat.uniforms.pickSkipN) mat.uniforms.pickSkipN.value = 0;
     camera.layers.mask = layers;
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(savedClear, prevAlpha);
   }
-  // Profondeur (axe de la caméra) → distance le long du rayon.
-  camera.getWorldDirection(pickAhead);
-  pickRay.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.getWorldPosition(new Vector3())).normalize();
-  return { target: pickTarget, x, y, cos: pickRay.dot(pickAhead) };
+  return { target: pickTarget, x, y, cos, x0, y0, w, h };
 }
 
 function distanceOf(px: Float32Array, cos: number): number | null {
@@ -464,7 +522,7 @@ const pickHalf = new Uint16Array(4);
  * (pixel vide : le sol ne répondait plus au toucher). Lecture en RGBA / FLOAT, toujours
  * permise sur un tampon flottant, sinon en HALF_FLOAT dans un tableau 16 bits décodé.
  */
-function readHalfPixel(renderer: WebGLRenderer, target: WebGLRenderTarget, x: number, y: number, out: Float32Array) {
+function readHalfPixel(renderer: WebGLRenderer, target: WebGLRenderTarget, x: number, y: number, out: Float32Array, w = 1, h = 1) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const prev = renderer.getRenderTarget();
   out.fill(0);
@@ -473,11 +531,12 @@ function readHalfPixel(renderer: WebGLRenderer, target: WebGLRenderTarget, x: nu
     while (gl.getError() !== gl.NO_ERROR) {
       /* erreurs antérieures écartées */
     }
-    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.FLOAT, out);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, out);
     if (gl.getError() !== gl.NO_ERROR) {
       out.fill(0);
-      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.HALF_FLOAT, pickHalf);
-      if (gl.getError() === gl.NO_ERROR) for (let i = 0; i < 4; i++) out[i] = half(pickHalf[i]);
+      const raw = w * h === 1 ? pickHalf : new Uint16Array(w * h * 4);
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.HALF_FLOAT, raw);
+      if (gl.getError() === gl.NO_ERROR) for (let i = 0; i < raw.length; i++) out[i] = half(raw[i]);
     }
   } finally {
     renderer.setRenderTarget(prev);
@@ -490,6 +549,24 @@ function pickDepth(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera
   if (r.target.texture.type === FloatType) renderer.readRenderTargetPixels(r.target, r.x, r.y, 1, 1, pickPixel);
   else readHalfPixel(renderer, r.target, r.x, r.y, pickPixel);
   return distanceOf(pickPixel, r.cos);
+}
+
+/**
+ * Part DÉGAGÉE d'une zone de l'écran (0 : entièrement masquée, 1 : rien devant) : seuls les
+ * splats à moins de `maxDistance` le long du rayon sont dessinés, dans un carré de `box`
+ * pixels autour du point ; un pixel est dégagé si l'opacité devant lui reste sous `opaque`.
+ * Pour la ligne de vue : une profondeur moyenne au seul pixel central plaçait un faux
+ * obstacle en l'air (feuillage clairsemé, toit autour du point, branche isolée).
+ */
+async function clearAsync(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2, maxDistance: number, box: number, opaque: number, skip?: Set<object>): Promise<number> {
+  const r = renderPick(renderer, spark, camera, ndc, maxDistance, box, skip);
+  if (!r) return 1;
+  const px = new Float32Array(r.w * r.h * 4);
+  if (r.target.texture.type === FloatType) await renderer.readRenderTargetPixelsAsync(r.target, r.x0, r.y0, r.w, r.h, px);
+  else readHalfPixel(renderer, r.target, r.x0, r.y0, px, r.w, r.h);
+  let clear = 0;
+  for (let i = 3; i < px.length; i += 4) if (!(px[i] >= opaque)) clear++;
+  return clear / (r.w * r.h);
 }
 
 async function pickDepthAsync(renderer: WebGLRenderer, spark: SparkRenderer, camera: Camera, ndc: Vector2): Promise<number | null> {

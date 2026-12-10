@@ -7,6 +7,7 @@ import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
+import { createZoneShade } from './scene/zoneShade';
 import { createSky, createSkyUniforms } from './scene/sky';
 import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
@@ -50,6 +51,7 @@ import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
 import { newFrame } from './frameBudget';
 import { createIgnMap, type IgnMap } from './geo/ignMap';
+import { createRayGrid } from './scene/rayGrid';
 import { buildBlendField, buildTint, createScanFade, tintPoints, type BlendField, type Ring, type TintPoint } from './geo/mapBlend';
 import { fromLambert93, lambert93Scale } from './geo/lambert93';
 
@@ -391,7 +393,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Nuages de splats (Spark) : chargés en parallèle ; un .rad continue ensuite à charger
   // ses morceaux selon la vue.
   if (splatObjects.length) splatRatio = 0;
+  // Points d'intérêt « zone » : assombrissement hors de la zone du point actif.
+  const zoneShade = createZoneShade(cfg.tour.zone);
   const splats = createSplats({
+    onSpark: (s) => zoneShade.applyToSpark(s as never),
     renderer,
     scene,
     objects: splatObjects,
@@ -542,6 +547,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const skyUniforms = createSkyUniforms();
   const mist = createMist(cfg.mist, reference.center, skyUniforms);
   for (const a of assets) if (matOf(objOf(a)).mist !== false) mist.apply(a.root);
+  for (const a of assets) zoneShade.apply(a.root);
 
   // Présence dans la carte : calque « plan » (mini-carte) et calque des vues.
   const applyMapLayers = (root: Object3D, o: SceneObject) => {
@@ -744,6 +750,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     objectGrade.apply(scan.root, tiled.id, tiled.color);
     applyGrade(scan.root, m);
     if (m.mist !== false) mist.apply(scan.root);
+    zoneShade.apply(scan.root);
     lighting.apply(scan.root);
     probes.apply(scan.root);
     shadows.addObject(tiled.id, scan.root, tiled.shadow);
@@ -884,6 +891,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Points d'œuvre du parcours animé : rien entre la caméra et l'œuvre (scan, maquettes,
   // nuages de splats). Les splats se testent sur la carte graphique, lecture différée (une
   // mesure à la fois, au plus 4 par seconde) : la réponse arrive une ou deux images après.
+  /** Point d'œuvre : taille de la zone testée (px CSS) et part dégagée suffisante pour l'afficher. */
+  const SIGHT_BOX_PX = 20;
+  const SIGHT_CLEAR = 0.2;
   const lineOfSight = (() => {
     const ray = new Raycaster();
     const dir = new Vector3();
@@ -892,8 +902,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const splatSight = new Map<string, boolean>();
     let busy = false;
     let last = 0;
-    return (cam: Camera, to: Vector3) => {
+    const shownTargets: Object3D[] = [];
+    const rayGrids = new Map<Object3D, ReturnType<typeof createRayGrid>>();
+    const gridOf = (r: Object3D) => {
+      let g = rayGrids.get(r);
+      if (!g) rayGrids.set(r, (g = createRayGrid(() => [r])));
+      return g;
+    };
+    // Grilles rangées tout de suite (≈ 0,3 s pour 570 000 triangles), pendant l'écran de
+    // démarrage plutôt qu'à la première image de la vue extérieure.
+    setTimeout(() => {
+      const probe = new Vector3(0, -1, 0);
+      for (const r of pickTargets) gridOf(r).blocked(camera.position, probe, 0, 0.01);
+    }, 0);
+    return (cam: Camera, to: Vector3, occluders?: readonly string[]) => {
       targets ??= pickTargets;
+      if (occluders && !occluders.length) return true;
       const from = cam.getWorldPosition(new Vector3());
       dir.subVectors(to, from);
       const d = dir.length();
@@ -901,18 +925,32 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       ray.set(from, dir.normalize());
       ray.near = 0.1;
       ray.far = d - 0.6;
-      if (ray.intersectObjects(targets, true).length) return false;
-      const key = `${to.x},${to.y},${to.z}`;
+      // Objets retenus pour cette œuvre (Parcours › « Masqué par ») ; absents : tous.
+      let tested = targets;
+      if (occluders) {
+        shownTargets.length = 0;
+        for (const id of occluders) {
+          const r = objectRoots.get(id);
+          if (r && targets.includes(r)) shownTargets.push(r);
+        }
+        tested = shownTargets;
+      }
+      // Grille par objet (le rayon de three.js parcourait les 570 000 triangles du scan :
+      // ≈ 80 ms à chaque image).
+      for (const r of tested) if (gridOf(r).blocked(from, dir, ray.near, ray.far)) return false;
+      const key = `${to.x},${to.y},${to.z}|${occluders?.join(',') ?? '*'}`;
       const now = performance.now();
       ndc.copy(to).project(cam);
       if (!busy && now - last > 250 && ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) {
         busy = true;
         last = now;
-        // Marge : l'œuvre posée sur le nuage ne se cache pas elle-même.
-        const margin = Math.max(0.6, d * 0.03);
+        // Splats devant l'œuvre, sur toute la surface du point affiché (une branche isolée ne
+        // le cache plus) ; marge : l'œuvre posée dans le nuage ne se cache pas elle-même.
+        const margin = Math.max(3, d * 0.06);
+        const box = Math.round(Math.min(48, Math.max(8, SIGHT_BOX_PX * renderer.getPixelRatio())));
         splats
-          .pickDistanceAsync(cam, new Vector2(ndc.x, ndc.y))
-          .then((hit) => splatSight.set(key, hit === null || hit > d - margin))
+          .clearAsync(cam, new Vector2(ndc.x, ndc.y), d - margin, box, undefined, occluders)
+          .then((clear) => splatSight.set(key, clear >= SIGHT_CLEAR))
           .catch(() => splatSight.delete(key))
           .finally(() => (busy = false));
       }
@@ -967,6 +1005,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       camera,
       works: () => tourCfg.works,
       hotspotIntervalMs: () => tourCfg.hotspotIntervalMs ?? 6000,
+      setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
       minimap,
       map: mapView,
@@ -1139,7 +1178,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     lastT = t;
     timer.update(t);
     // Délai plafonné : évite un saut de l'intro après un onglet mis en pause.
-    frame(Math.min(timer.getDelta(), 0.1));
+    const d = Math.min(timer.getDelta(), 0.1);
+    zoneShade.update(d);
+    frame(d);
     perf?.done();
   });
 
@@ -1475,7 +1516,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       return;
     }
     const withMist = m.mist !== false;
-    visitorMap ??= createIgnMap({ maxLevel: m.maxLevel, radius: m.radius, toneMapped: true, onTile: (t) => withMist && mist.apply(t) });
+    visitorMap ??= createIgnMap({ maxLevel: m.maxLevel, radius: m.radius, toneMapped: true, onTile: (t) => {
+      if (withMist) mist.apply(t);
+      zoneShade.apply(t);
+    } });
     visitorMap.setOrigin(g.origin);
     // Carte → scène : inverse de « scène → Lambert » (rotation, k × échelle), puis décalage.
     const k = lambert93Scale(fromLambert93(g.origin[0], g.origin[1])[1]);
@@ -1723,7 +1767,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   renderer.domElement.style.visibility = '';
   progress.hide();
 
-  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, splats, probes, objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
+  const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, splats, probes, zoneShade,
+    // Essais (?debug) : parcours remplacé en mémoire, rien n'est enregistré.
+    tourConfig: () => tourCfg,
+    setTourDebug: (t: TourConfig) => {
+      tourCfg = structuredClone(t);
+      zoneShade.set(tourCfg.zone);
+      tourUi?.refresh();
+    },
+    objectRoot: (id: string) => assets.find((a) => objOf(a).id === id)?.root ?? null };
   if (debug) Object.assign(window, { __viewer: debugHandle, __visitorMap: () => visitorMap });
 
   // Diagnostic des performances (`?perf`, en ligne aussi ; rien n'est enregistré).
@@ -1965,6 +2017,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     setTour(next) {
       if (JSON.stringify(next) === JSON.stringify(tourCfg)) return;
       tourCfg = structuredClone(next);
+      zoneShade.set(tourCfg.zone);
       tourUi?.refresh();
     },
     setUi(next) {

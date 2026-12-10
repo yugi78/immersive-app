@@ -7,6 +7,7 @@ import { uploadImage } from './backend';
 import { useViewer } from './bridge';
 import { RichText } from './richText';
 import { Button, GizmoButton, workIndex } from './tourFields';
+import { ZoneFields } from './hotspotZone';
 
 /**
  * Champs Puck du contenu d'une œuvre : vignette (capture 3D ou import),
@@ -29,7 +30,7 @@ const moved = <T,>(list: T[], from: number, to: number) => {
 };
 
 /** Sélecteur de fichier image caché derrière un bouton. */
-function ImportButton({ label, onFile, icon }: { label: string; onFile: (f: File) => void; icon?: ReactNode }) {
+export function ImportButton({ label, onFile, icon }: { label: string; onFile: (f: File) => void; icon?: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -123,6 +124,8 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
   const work = workIndex(name);
   const [drag, setDrag] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | 'new' | null>(null);
+  /** Points « zone » dépliés (fiche longue). */
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const latest = useRef(list);
   latest.current = list;
   const set = (j: number, patch: Partial<TourHotspot>) => onChange(latest.current.map((h, k) => (k === j ? { ...h, ...patch } : h)));
@@ -145,8 +148,8 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
             data-flash-key={`spot:${work}:${j}`}
             draggable
             onDragStart={(e) => {
-              // Pas de glisser depuis la zone de texte (sélection du texte).
-              if ((e.target as HTMLElement).tagName === 'TEXTAREA') return e.preventDefault();
+              // Pas de glisser depuis un champ (sélection du texte).
+              if ((e.target as HTMLElement).closest('textarea, input, [contenteditable]')) return e.preventDefault();
               setDrag(j);
               e.dataTransfer.effectAllowed = 'move';
             }}
@@ -162,7 +165,7 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
             <div className="bo-item__head">
               <span className="bo-item__handle" title="Glisser pour réordonner">
                 <span className="bo-num">{j + 1}</span>
-                Point d'intérêt
+                {h.kind === 'zone' ? h.card?.title || 'Point « zone »' : "Point d'intérêt"}
               </span>
               <span style={row}>
                 <Button
@@ -176,13 +179,84 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
                 <Button variant="ghost" icon={<Icon.trash size={15} />} title="Supprimer ce point" onClick={() => onChange(list.filter((_, k) => k !== j))} />
               </span>
             </div>
+            <div style={row}>
+              <span className="bo-seg" role="radiogroup" aria-label="Type de point">
+                {(
+                  [
+                    ['text', 'Texte'],
+                    ['zone', 'Zone'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={(h.kind ?? 'text') === k}
+                    className={(h.kind ?? 'text') === k ? 'is-on' : ''}
+                    onClick={() => {
+                      set(j, { kind: k === 'text' ? undefined : 'zone', ...(k === 'zone' && !h.card ? { card: { title: '' } } : {}) });
+                      if (k === 'zone') setOpen((o) => new Set(o).add(h.id));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+              <label style={{ ...row, ...muted }} title="Vide : durée générale (Interface › Visite guidée)">
+                Durée
+                <input
+                  className="bo-input"
+                  type="number"
+                  min={1}
+                  max={120}
+                  step={0.5}
+                  style={{ width: 64 }}
+                  placeholder="auto"
+                  value={h.durationMs ? h.durationMs / 1000 : ''}
+                  onChange={(e) => {
+                    const v = e.currentTarget.valueAsNumber;
+                    set(j, { durationMs: Number.isFinite(v) && v > 0 ? Math.round(Math.max(1, Math.min(120, v)) * 1000) : undefined });
+                  }}
+                />
+                s
+              </label>
+            </div>
             <textarea
               className="bo-textarea"
               value={h.text}
               rows={3}
-              placeholder="Texte affiché à côté du point"
+              placeholder={h.kind === 'zone' ? 'Texte affiché près de la zone (bulle noire sur mobile)' : 'Texte affiché à côté du point'}
               onChange={(e) => set(j, { text: e.currentTarget.value })}
             />
+            {h.kind === 'zone' && (
+              <>
+                <Button
+                  variant="ghost"
+                  icon={open.has(h.id) ? <Icon.chevronUp size={15} /> : <Icon.chevronDown size={15} />}
+                  onClick={() =>
+                    setOpen((o) => {
+                      const n = new Set(o);
+                      if (!n.delete(h.id)) n.add(h.id);
+                      return n;
+                    })
+                  }
+                >
+                  {open.has(h.id) ? 'Replier la zone, la bulle et le volet' : 'Zone, miniature, bulle et volet'}
+                </Button>
+                {open.has(h.id) && (
+                  <ZoneFields
+                    h={h}
+                    work={work}
+                    index={j}
+                    latest={() => latest.current.find((x) => x.id === h.id)}
+                    patch={(p) => {
+                      const k = latest.current.findIndex((x) => x.id === h.id);
+                      if (k >= 0) set(k, p);
+                    }}
+                  />
+                )}
+              </>
+            )}
           </div>
         ))}
         <Button

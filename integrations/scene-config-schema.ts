@@ -51,6 +51,105 @@ const str = (v: unknown, n: string, re?: RegExp): string => {
 };
 
 /** Valeurs structurées (objets, listes), validées en entier. */
+/** Identifiants d'objets de la scène (masquage du point d'une œuvre) : sans doublon, 100 au plus. */
+function occluderIds(v: unknown, n: string): string[] {
+  if (!Array.isArray(v) || v.length > 100) throw new Error(`${n} doit être une liste (100 objets au plus)`);
+  const ids = v.map((x, j) => {
+    if (typeof x !== 'string' || !/^[\w-]{1,60}$/.test(x)) throw new Error(`${n}[${j}] : identifiant d'objet attendu`);
+    return x;
+  });
+  return [...new Set(ids)];
+}
+
+/** Nombre dans [min, max]. */
+const within = (v: unknown, n: string, min: number, max: number): number => {
+  const x = num(v, n);
+  if (x < min || x > max) throw new Error(`${n} doit être entre ${min} et ${max}`);
+  return x;
+};
+/** Chemin d'un média du site (/projects/…) ou adresse http(s), 500 caractères au plus. */
+const media = (v: unknown, n: string): string => {
+  const x = str(v, n);
+  if (x.length > 500 || (x && !/^(https?:\/\/|\/)[^\s"'<>]*$/.test(x))) throw new Error(`${n} : chemin ou adresse http(s) attendu`);
+  return x;
+};
+const ZONE_SHAPES = ['box', 'sphere', 'cylinder'];
+/** Point d'intérêt : texte (défaut) ou zone (formes, tracés, miniature, bulle et volet). */
+function hotspotOf(h: Record<string, unknown>, q: string) {
+  const base = {
+    id: str(h?.id, `${q}.id`, /^[\w-]{1,40}$/),
+    position: vec3(h?.position, `${q}.position`),
+    text: str(h?.text ?? '', `${q}.text`),
+  };
+  const durationMs = h.durationMs != null ? Math.round(within(h.durationMs, `${q}.durationMs`, 1000, 120000)) : undefined;
+  if (h.kind == null || h.kind === 'text') return { ...base, ...(durationMs ? { durationMs } : {}) };
+  if (h.kind !== 'zone') throw new Error(`${q}.kind doit être text ou zone`);
+  const list = (v: unknown, n: string, max: number) => {
+    if (v == null) return [];
+    if (!Array.isArray(v) || v.length > max) throw new Error(`${n} doit être une liste (${max} au plus)`);
+    return v as Record<string, unknown>[];
+  };
+  const ids = new Set<string>();
+  const uid = (v: unknown, n: string) => {
+    const id = str(v, n, /^[\w-]{1,40}$/);
+    if (ids.has(id)) throw new Error(`${n} en double : ${id}`);
+    ids.add(id);
+    return id;
+  };
+  const shapes = list(h.shapes, `${q}.shapes`, 8).map((f, k) => {
+    const n = `${q}.shapes[${k}]`;
+    if (!ZONE_SHAPES.includes(f?.shape as string)) throw new Error(`${n}.shape doit être box, sphere ou cylinder`);
+    const scale = vec3(f.scale, `${n}.scale`);
+    if (scale.some((x) => x <= 0 || x > 10000)) throw new Error(`${n}.scale doit être entre 0 et 10000 m`);
+    return { id: uid(f.id, `${n}.id`), shape: f.shape as string, position: vec3(f.position, `${n}.position`), rotation: vec3(f.rotation ?? [0, 0, 0], `${n}.rotation`), scale };
+  });
+  const ring = (v: unknown, n: string, min: number) => {
+    if (!Array.isArray(v) || v.length < min || v.length > 500) throw new Error(`${n} : de ${min} à 500 points`);
+    return v.map((c, k) => vec3(c, `${n}[${k}]`));
+  };
+  const traces = list(h.traces, `${q}.traces`, 16).map((t, k) => {
+    const n = `${q}.traces[${k}]`;
+    const closed = t.closed === true;
+    const holes = closed ? list(t.holes, `${n}.holes`, 32).map((r, m) => ring(r, `${n}.holes[${m}]`, 3)) : [];
+    return {
+      id: uid(t.id, `${n}.id`),
+      points: ring(t.points, `${n}.points`, closed ? 3 : 2),
+      closed,
+      ...(holes.length ? { holes } : {}),
+      height: within(t.height ?? 10, `${n}.height`, 0, 500),
+    };
+  });
+  const c = (h.card ?? {}) as Record<string, unknown>;
+  if (typeof c !== 'object' || Array.isArray(c)) throw new Error(`${q}.card doit être un objet`);
+  const opt = (k: string, check: (v: unknown, n: string) => string) => (c[k] ? { [k]: check(c[k], `${q}.card.${k}`) } : {});
+  const short = (v: unknown, n: string) => {
+    const x = str(v, n);
+    if (x.length > 200) throw new Error(`${n} : 200 caractères au plus`);
+    return x;
+  };
+  const images = list(c.images, `${q}.card.images`, 60).map((v, k) => media(v, `${q}.card.images[${k}]`)).filter(Boolean);
+  const card = {
+    title: short(c.title ?? '', `${q}.card.title`),
+    ...(images.length ? { images } : {}),
+    ...(c.slideMs != null ? { slideMs: Math.round(within(c.slideMs, `${q}.card.slideMs`, 500, 20000)) } : {}),
+    ...opt('subtitle', short),
+    ...opt('image', media),
+    ...opt('button', short),
+    ...opt('video', media),
+    ...opt('html', str),
+  };
+  const thumbnail = h.thumbnail ? media(h.thumbnail, `${q}.thumbnail`) : '';
+  return {
+    ...base,
+    kind: 'zone',
+    ...(durationMs ? { durationMs } : {}),
+    ...(thumbnail ? { thumbnail } : {}),
+    ...(shapes.length ? { shapes } : {}),
+    ...(traces.length ? { traces } : {}),
+    card,
+  };
+}
+
 const OBJECT_KEYS: Record<string, Record<string, Check>> = {
   tour: {
     durations: (v, n) => {
@@ -64,6 +163,11 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
       return out;
     },
     hub: (v, n) => ({ position: vec3((v as { position?: unknown })?.position, `${n}.position`) }),
+    /** Points « zone » : assombrissement, marge des tracés, largeur du dégradé. */
+    zone: (v, n) => {
+      const z = (v ?? {}) as Record<string, unknown>;
+      return { dim: within(z.dim ?? 0.5, `${n}.dim`, 0, 1), margin: within(z.margin ?? 2, `${n}.margin`, 0, 50), fade: within(z.fade ?? 4, `${n}.fade`, 0, 100) };
+    },
     works: (v, n) => {
       if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
       const ids = new Set<string>();
@@ -92,11 +196,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
           throw new Error(`${q}.type doit être text ou image`);
         });
         if (w.hotspots != null && !Array.isArray(w.hotspots)) throw new Error(`${p}.hotspots doit être une liste`);
-        const hotspots = (w.hotspots ?? []).map((h: Record<string, unknown>, j: number) => ({
-          id: str(h?.id, `${p}.hotspots[${j}].id`, /^[\w-]{1,40}$/),
-          position: vec3(h?.position, `${p}.hotspots[${j}].position`),
-          text: str(h?.text ?? '', `${p}.hotspots[${j}].text`),
-        }));
+        const hotspots = (w.hotspots ?? []).map((h: Record<string, unknown>, j: number) => hotspotOf(h ?? {}, `${p}.hotspots[${j}]`));
         let bounds;
         if (w.bounds != null) {
           const size = vec3(w.bounds.size, `${p}.bounds.size`);
@@ -115,6 +215,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
           thumbnail: str(w.thumbnail ?? '', `${p}.thumbnail`),
           slug,
           focus: vec3(w.focus, `${p}.focus`),
+          ...(w.occluders != null ? { occluders: occluderIds(w.occluders, `${p}.occluders`) } : {}),
           cameraPoints: w.cameraPoints.map((c: unknown, j: number) => vec3(c, `${p}.cameraPoints[${j}]`)),
           ...(bounds ? { bounds } : {}),
           hotspots,
