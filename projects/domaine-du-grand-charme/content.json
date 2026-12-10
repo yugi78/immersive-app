@@ -20,7 +20,7 @@
       "cut": [
         "exterieur"
       ],
-      "interruptible": false,
+      "interruptible": true,
       "endAtNext": true
     },
     "loop": {
@@ -147,7 +147,6 @@
         "afterMs": 4000
       },
       "cut": [
-        "exterieur",
         "oeuvre"
       ]
     },
@@ -208,7 +207,7 @@
     },
     "transitions": {
       "orbit>tour": {
-        "durationMs": 3000,
+        "durationMs": 1200,
         "outRange": {
           "exterieur": [
             0.95,
@@ -441,14 +440,17 @@
     "works": [
       {
         "id": "w-jay3pbxy4",
-        "title": "Maison1",
+        "title": "Série d'appartement A",
         "author": "",
         "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-mxeyjw7k.webp",
-        "slug": "maison1",
+        "slug": "serie-d-appartement-a",
         "focus": [
-          -17.0934,
-          10.8947,
-          -2.0193
+          -9.56,
+          11.96,
+          -4.5
+        ],
+        "occluders": [
+          "terrain"
         ],
         "cameraPoints": [
           [
@@ -474,17 +476,74 @@
         ],
         "bounds": {
           "center": [
-            -15.4263,
-            18.3613,
-            -0.4226
+            -9.35,
+            21.96,
+            -4.39
           ],
           "size": [
-            34.5155,
-            25.6871,
-            34.3981
+            55.87,
+            32.89,
+            44.56
           ],
           "rotationY": 15.1
         },
+        "hotspots": [
+          {
+            "id": "h-074tcx",
+            "position": [
+              -9.1,
+              7.19,
+              -4.48
+            ],
+            "text": "Série d'appartement locatifs",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-mxi1zdfk.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  -8.62,
+                  6.66,
+                  -1.99
+                ],
+                "rotation": [
+                  0,
+                  17.3,
+                  0
+                ],
+                "scale": [
+                  28.115,
+                  6,
+                  12.824
+                ]
+              }
+            ],
+            "card": {
+              "title": "5 Duplex mitoyens ",
+              "subtitle": "Appartements T3 ",
+              "button": "Visites virtuelles",
+              "video": "https://www.youtube.com/watch?v=FXTrR3HmfOs",
+              "html": "Série de 5 duplex T3 avec une terrasse plein sud"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-i43jym7nj",
+        "title": "Hangar",
+        "author": "",
+        "thumbnail": "",
+        "slug": "hangar",
+        "focus": [
+          -49.67,
+          8.93,
+          -54.16
+        ],
+        "cameraPoints": [],
         "hotspots": [],
         "content": {
           "blocks": []
