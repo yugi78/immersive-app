@@ -3114,8 +3114,8 @@
     "atmoProbeTint": 1,
     "atmoMaxDistance": 1500,
     "atmoShafts": 7.2,
-    "haloDensity": 0.05,
-    "haloRadius": 8,
+    "haloDensity": 0.005,
+    "haloRadius": 26.5,
     "atmoEnabled": true,
     "haloEnabled": false,
     "atmoColor": "#d6dce6"

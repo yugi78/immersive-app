@@ -1,0 +1,801 @@
+{
+  "version": 1,
+  "start": {
+    "enabled": true,
+    "title": "Domaine du Grand Charme",
+    "description": "",
+    "image": "/projects/domaine-du-grand-charme/media/demarrage-mxeyuvbn.webp",
+    "button": "Entrer"
+  },
+  "scenario": {
+    "intro": {
+      "enabled": true,
+      "style": "sky",
+      "durationMs": 4500,
+      "startHeightAboveGround": 469.5988,
+      "startDistance": 821.7979,
+      "sweepDeg": 70,
+      "waypoints": [],
+      "look": null,
+      "cut": [
+        "exterieur"
+      ],
+      "interruptible": false,
+      "endAtNext": true
+    },
+    "loop": {
+      "enabled": true,
+      "shots": [
+        {
+          "id": "p-l11zuv",
+          "name": "Plan 1",
+          "points": [
+            {
+              "position": [
+                76.4742,
+                65.1099,
+                -138.5316
+              ],
+              "target": [
+                7.9832,
+                4.1794,
+                -35.4077
+              ]
+            },
+            {
+              "position": [
+                79.8318,
+                44.9406,
+                -23.3625
+              ],
+              "target": [
+                9.5563,
+                4.1794,
+                5.6117
+              ]
+            },
+            {
+              "position": [
+                -5.7995,
+                50.6462,
+                94.0606
+              ],
+              "target": [
+                -15.9194,
+                4.1794,
+                22.1181
+              ]
+            },
+            {
+              "position": [
+                -102.4195,
+                59.3808,
+                -28.669
+              ],
+              "target": [
+                -36.2061,
+                4.1794,
+                -30.9935
+              ]
+            },
+            {
+              "position": [
+                -70.5337,
+                63.0436,
+                -84.6687
+              ],
+              "target": [
+                2.2306,
+                4.1794,
+                -50.4349
+              ]
+            },
+            {
+              "position": [
+                6.1752,
+                85.0209,
+                -84.3634
+              ],
+              "target": [
+                37.427,
+                4.1794,
+                -35.1495
+              ]
+            },
+            {
+              "position": [
+                80.4658,
+                78.4934,
+                -50.7871
+              ],
+              "target": [
+                52.1959,
+                4.1794,
+                9.3215
+              ]
+            }
+          ],
+          "durationMs": 36400,
+          "ease": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "enter": "blend",
+          "closed": true,
+          "cut": [],
+          "ownCut": false
+        }
+      ],
+      "cut": []
+    },
+    "firstMode": "orbit",
+    "orbit": {
+      "start": {
+        "distance": 446.1189,
+        "azimuthDeg": 200,
+        "elevationDeg": 25
+      },
+      "minDistance": 35.2199,
+      "maxDistance": 1408.7964,
+      "dampingFactor": 0.08,
+      "groundMargin": 3.522,
+      "autoRotateSpeed": 0.4,
+      "idle": {
+        "action": "loop",
+        "afterMs": 4000
+      },
+      "cut": [
+        "exterieur",
+        "oeuvre"
+      ]
+    },
+    "tour": {
+      "startWork": 0,
+      "workCut": [
+        "oeuvre"
+      ],
+      "transitCut": [
+        "transition"
+      ],
+      "transitFade": {
+        "transition": 0.2
+      }
+    },
+    "passages": {
+      "orbit>tour": {
+        "kind": "direct",
+        "durationMs": 4000,
+        "waypoints": [],
+        "look": null,
+        "cut": [],
+        "cutFade": {}
+      },
+      "tour>orbit": {
+        "kind": "direct",
+        "durationMs": 4000,
+        "waypoints": [],
+        "look": null,
+        "cut": [],
+        "cutFade": {}
+      }
+    },
+    "blend": {
+      "durationMs": 2500,
+      "cut": [
+        "transition"
+      ],
+      "cutFade": {
+        "transition": 0.2
+      }
+    },
+    "motion": {
+      "enabled": false,
+      "zones": [],
+      "repeat": true,
+      "cut": [
+        "transition"
+      ],
+      "interruptible": true,
+      "resumeMs": 4000,
+      "timeline": true,
+      "captionMs": 3000,
+      "dof": false,
+      "transition": {
+        "durationMs": 3000
+      }
+    },
+    "transitions": {
+      "orbit>tour": {
+        "durationMs": 3000,
+        "outRange": {
+          "exterieur": [
+            0.95,
+            1
+          ],
+          "d-0tcwuz": [
+            0.86,
+            0.93
+          ]
+        },
+        "inRange": {},
+        "turn": [
+          0.65,
+          1
+        ]
+      },
+      "tour>orbit": {
+        "outRange": {
+          "oeuvre": [
+            0,
+            0.07
+          ]
+        },
+        "inRange": {
+          "exterieur": [
+            0.25,
+            0.7
+          ],
+          "d-0tcwuz": [
+            0,
+            0.05
+          ]
+        },
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "orbit>motion": {
+        "outRange": {
+          "exterieur": [
+            0.88,
+            1
+          ],
+          "d-0tcwuz": [
+            0,
+            0.08
+          ]
+        },
+        "inRange": {
+          "transition": [
+            0,
+            1
+          ]
+        },
+        "turn": [
+          0.64,
+          1
+        ]
+      },
+      "motion>orbit": {
+        "outRange": {},
+        "inRange": {
+          "exterieur": [
+            0.43,
+            0.69
+          ],
+          "d-0tcwuz": [
+            0,
+            0.09
+          ],
+          "oeuvre": [
+            0,
+            0.15
+          ]
+        },
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "motion>tour": {
+        "outRange": {},
+        "inRange": {},
+        "turn": [
+          0,
+          1
+        ]
+      },
+      "tour>motion": {
+        "outRange": {},
+        "inRange": {},
+        "turn": [
+          0,
+          1
+        ]
+      }
+    },
+    "walk": {
+      "enabled": true,
+      "eyeHeight": 1.15,
+      "speed": 9.1,
+      "start": {
+        "position": [
+          -83.8703,
+          0.4226,
+          -39.8924
+        ],
+        "look": [
+          -71.4729,
+          2.888,
+          -43.2266
+        ]
+      },
+      "groundShow": [
+        "sol"
+      ],
+      "aerialHide": [
+        "sol"
+      ],
+      "ease": [
+        0,
+        0,
+        1,
+        1
+      ]
+    }
+  },
+  "focus": {
+    "heightOffset": 0,
+    "offsetX": 0,
+    "offsetZ": 0
+  },
+  "cutaway": {
+    "cutColor": "#000000",
+    "presets": [
+      {
+        "id": "exterieur",
+        "name": "Vue extérieure",
+        "kind": "cylinder",
+        "radius": 187.8395,
+        "feather": 9.392,
+        "fadeStartDistance": 939.1976,
+        "fadeEndDistance": 493.0787,
+        "cameraRadius": 9.392
+      },
+      {
+        "id": "transition",
+        "name": "Transition",
+        "kind": "sphere",
+        "radius": 18.784,
+        "feather": 7.044,
+        "fadeStartDistance": 939.1976,
+        "fadeEndDistance": 469.5988,
+        "cameraRadius": 0
+      },
+      {
+        "id": "oeuvre",
+        "name": "Sur l’œuvre",
+        "kind": "sphere",
+        "radius": 9.392,
+        "feather": 2.348,
+        "fadeStartDistance": 939.1976,
+        "fadeEndDistance": 469.5988,
+        "cameraRadius": 0
+      },
+      {
+        "id": "d-0tcwuz",
+        "name": "clip ville",
+        "kind": "sphere",
+        "radius": 93.9198,
+        "feather": 15.849,
+        "fadeStartDistance": 939.1976,
+        "fadeEndDistance": 469.5988,
+        "cameraRadius": 0
+      }
+    ],
+    "use": {
+      "work": "oeuvre",
+      "transit": "transition"
+    },
+    "transitFade": 0.2
+  },
+  "mist": {
+    "startDistance": 0,
+    "endDistance": 164.3596,
+    "color": "#d7d7e5",
+    "lit": true
+  },
+  "clay": {
+    "hue": 0,
+    "saturation": 1,
+    "contrast": 1.29,
+    "brightness": 0,
+    "gamma": 1.67
+  },
+  "scanGrade": {
+    "saturation": 1.42,
+    "contrast": 0.96,
+    "shadows": -0.13,
+    "highlights": -0.22
+  },
+  "dof": {
+    "enabled": true,
+    "autoFocus": true,
+    "focusDistance": 199.5795,
+    "focusRange": 230.1034,
+    "aperture": 2,
+    "maxBlur": 11.5
+  },
+  "tour": {
+    "durations": {
+      "enterMs": 1400,
+      "betweenMs": 3000,
+      "exitMs": 3000
+    },
+    "loopSpeed": 1.8784,
+    "hotspotIntervalMs": 6000,
+    "cutFadeStart": 0.96,
+    "resumeDelayMs": 2000,
+    "viaHub": false,
+    "cubeResumeMs": 5000,
+    "hub": {
+      "position": [
+        0,
+        23.4799,
+        0
+      ]
+    },
+    "works": [
+      {
+        "id": "w-jay3pbxy4",
+        "title": "Maison1",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-mxeyjw7k.webp",
+        "slug": "maison1",
+        "focus": [
+          -17.0934,
+          10.8947,
+          -2.0193
+        ],
+        "cameraPoints": [
+          [
+            -20.8032,
+            20.8971,
+            17.8448
+          ],
+          [
+            -28.1524,
+            23.6678,
+            17.2108
+          ],
+          [
+            -37.5444,
+            34.586,
+            -11.6226
+          ],
+          [
+            2.935,
+            35.8304,
+            -25.6871
+          ]
+        ],
+        "bounds": {
+          "center": [
+            -15.4263,
+            18.3613,
+            -0.4226
+          ],
+          "size": [
+            34.5155,
+            25.6871,
+            34.3981
+          ],
+          "rotationY": 15.1
+        },
+        "hotspots": [],
+        "content": {
+          "blocks": []
+        }
+      }
+    ]
+  },
+  "ui": {
+    "aboutHtml": "<p>Domaine du Grand Charme</p><p>Crédits à compléter.</p>",
+    "minimap": {
+      "rotationDesktop": 0,
+      "rotationMobile": 0
+    },
+    "map": {
+      "title": "Domaine du Grand Charme",
+      "subtitle": "Carte interactive",
+      "hint": "Rapprochez-vous, zoomez et cliquez sur les points d'intérêt.",
+      "background": "#beb6ae",
+      "planRotationDesktop": 0,
+      "planRotationMobile": 0,
+      "views": [
+        {
+          "name": "Plan",
+          "kind": "plan",
+          "center": [
+            0,
+            23.4799,
+            0
+          ],
+          "yaw": 0,
+          "width": 281.7593,
+          "height": 234.7994
+        }
+      ]
+    }
+  },
+  "design": {
+    "colors": [
+      {
+        "id": "noir",
+        "name": "Noir",
+        "value": "#000000"
+      },
+      {
+        "id": "blanc",
+        "name": "Blanc",
+        "value": "#ffffff"
+      }
+    ],
+    "radii": [
+      {
+        "id": "bouton",
+        "name": "Bouton",
+        "value": 999
+      },
+      {
+        "id": "carte",
+        "name": "Carte",
+        "value": 14
+      },
+      {
+        "id": "bandeau",
+        "name": "Bandeau",
+        "value": 12
+      },
+      {
+        "id": "petit",
+        "name": "Petit",
+        "value": 9
+      },
+      {
+        "id": "menu",
+        "name": "Menu",
+        "value": 28
+      },
+      {
+        "id": "carte-menu",
+        "name": "Carte de menu",
+        "value": 20
+      }
+    ],
+    "components": {
+      "bouton-sombre": {
+        "name": "Bouton sombre",
+        "kind": "button",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "bouton-clair": {
+        "name": "Bouton clair",
+        "kind": "button",
+        "bg": "blanc",
+        "fg": "noir",
+        "radius": "bouton"
+      },
+      "texte": {
+        "name": "Lien texte",
+        "kind": "button",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "bandeau": {
+        "name": "Bandeau",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bandeau"
+      },
+      "encart": {
+        "name": "Encart",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "carte"
+      },
+      "vignette": {
+        "name": "Vignette",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "petit"
+      },
+      "carte-oeuvre": {
+        "name": "Carte d’œuvre",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bandeau"
+      },
+      "menu": {
+        "name": "Menu (collection, zones)",
+        "kind": "panel",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "menu"
+      },
+      "carte-menu": {
+        "name": "Carte de menu",
+        "kind": "thumb",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "carte-menu"
+      },
+      "titre": {
+        "name": "Titre",
+        "kind": "text",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "legende": {
+        "name": "Texte courant",
+        "kind": "text",
+        "bg": "",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "point": {
+        "name": "Point",
+        "kind": "point",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      },
+      "piste": {
+        "name": "Piste de timeline",
+        "kind": "point",
+        "bg": "noir",
+        "fg": "blanc",
+        "radius": "bouton"
+      }
+    },
+    "elements": {
+      "motiongo": {
+        "label": "Visite guidée",
+        "shape": {
+          "desktop": "pill",
+          "mobile": "pill"
+        }
+      },
+      "motiongo2": {
+        "label": "Parcours animé"
+      },
+      "map": {
+        "shape": {
+          "desktop": "round"
+        }
+      },
+      "walk": {
+        "component": "bouton-sombre",
+        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 17.5a2.5 2.5 0 1 1-4 2.03V12\"/><path d=\"M6 12H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><path d=\"M6 8h12\"/><path d=\"M6.6 15.572A2 2 0 1 0 10 17v-5\"/></svg>",
+        "offset": {
+          "desktop": [
+            45,
+            -24
+          ]
+        },
+        "shape": {
+          "desktop": "round"
+        }
+      }
+    },
+    "fonts": [
+      {
+        "id": "mona-sans",
+        "name": "Mona Sans",
+        "family": "Mona Sans",
+        "src": ""
+      }
+    ],
+    "font": "mona-sans",
+    "icons": [],
+    "bars": {
+      "exterior": {
+        "left": [],
+        "center": [
+          "map",
+          "collection",
+          "tour",
+          "walk"
+        ],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "motion": {
+        "left": [],
+        "center": [],
+        "right": [
+          "collection",
+          "orbit"
+        ],
+        "free": [],
+        "corner": null,
+        "top": "exit"
+      },
+      "tour": {
+        "left": [
+          "back"
+        ],
+        "center": [],
+        "right": [
+          "collection",
+          "orbit"
+        ],
+        "free": [],
+        "corner": null,
+        "top": "exit"
+      },
+      "map": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "collection": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "about": {
+        "left": [],
+        "center": [],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      }
+    },
+    "buttons": [],
+    "panels": {
+      "minimap": [
+        "motion"
+      ],
+      "strip": []
+    }
+  },
+  "post": {
+    "toneMapping": "none",
+    "quality": "auto",
+    "exposure": 0.8,
+    "bloomThreshold": 1,
+    "bloomStrength": 0.5,
+    "bloomRadius": 0.5,
+    "aoIntensity": 0.23,
+    "aoRadius": 5.6352,
+    "atmoDensity": 0.0036201,
+    "atmoHeight": 9.392,
+    "atmoFalloff": 0.0157581,
+    "atmoSunGlow": 1.38,
+    "atmoSunFocus": 0.7,
+    "atmoProbeTint": 1,
+    "atmoMaxDistance": 3475.0311,
+    "atmoShafts": 6.6,
+    "haloDensity": 0.0212948,
+    "haloRadius": 18.784,
+    "bloomEnabled": false,
+    "aoEnabled": false,
+    "atmoEnabled": false,
+    "haloEnabled": false,
+    "atmoColor": "#d6dce6"
+  },
+  "lens": {
+    "fov": 53.13
+  }
+}

@@ -807,9 +807,152 @@
           118.73
         ],
         "color": "#ffd8a8",
-        "intensity": 0,
+        "intensity": 188,
         "range": 24.5,
         "decay": 2
+      },
+      {
+        "id": "lumiere-2",
+        "name": "Lumière 2",
+        "position": [
+          -24.71,
+          81.96,
+          106.08
+        ],
+        "color": "#ffd8a8",
+        "intensity": 189.5,
+        "range": 16.5,
+        "decay": 2
+      },
+      {
+        "id": "lumiere-3",
+        "name": "Lumière 2 (copie)",
+        "position": [
+          56.89,
+          78.64,
+          132.21
+        ],
+        "color": "#ffd8a8",
+        "intensity": 42.5,
+        "range": 34,
+        "decay": 2
+      },
+      {
+        "id": "lumiere-4",
+        "name": "Lumière 4",
+        "position": [
+          15.21,
+          123.95,
+          118.76
+        ],
+        "color": "#ffd8a8",
+        "intensity": 0,
+        "range": 15,
+        "decay": 2
+      },
+      {
+        "id": "lumiere-5",
+        "name": "Lumière 5",
+        "position": [
+          20.45,
+          71.32,
+          145.46
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-6",
+        "name": "Lumière 5 (copie)",
+        "position": [
+          -4.95,
+          71.32,
+          137.46
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-7",
+        "name": "Lumière 5 (copie 2)",
+        "position": [
+          -4.02,
+          71.32,
+          99.37
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-8",
+        "name": "Lumière 5 (copie 3)",
+        "position": [
+          -11.2,
+          71.32,
+          122
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-9",
+        "name": "Lumière 5 (copie 4)",
+        "position": [
+          35.08,
+          71.32,
+          99.35
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-10",
+        "name": "Lumière 5 (copie 5)",
+        "position": [
+          10.18,
+          71.32,
+          91.34
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-11",
+        "name": "Lumière 5 (copie 6)",
+        "position": [
+          41.82,
+          71.32,
+          113.63
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
+      },
+      {
+        "id": "lumiere-12",
+        "name": "Lumière 5 (copie 7)",
+        "position": [
+          34.28,
+          71.32,
+          139.19
+        ],
+        "color": "#ffd8a8",
+        "intensity": 4.5,
+        "range": 11,
+        "decay": 0.8
       }
     ],
     "timelines": [
@@ -836,8 +979,23 @@
               },
               "pl:lumiere-1": {
                 "color": "#ffd8a8",
-                "intensity": 106,
+                "intensity": 188,
                 "range": 24.5
+              },
+              "pl:lumiere-2": {
+                "color": "#ffd8a8",
+                "intensity": 242.5,
+                "range": 16.5
+              },
+              "pl:lumiere-3": {
+                "color": "#ffd8a8",
+                "intensity": 63,
+                "range": 34
+              },
+              "pl:lumiere-4": {
+                "color": "#ffd8a8",
+                "intensity": 85.5,
+                "range": 15
               }
             }
           },
@@ -869,18 +1027,48 @@
                 "color": "#ffd8a8",
                 "intensity": 0,
                 "range": 24.5
+              },
+              "pl:lumiere-3": {
+                "color": "#ffd8a8",
+                "intensity": 42.5,
+                "range": 34
+              },
+              "pl:lumiere-2": {
+                "color": "#ffd8a8",
+                "intensity": 189.5,
+                "range": 16.5
+              },
+              "pl:lumiere-4": {
+                "color": "#ffd8a8",
+                "intensity": 0,
+                "range": 15
               }
             }
           },
           {
             "id": "etat-jxkh7e",
-            "name": "12 h 30",
-            "hour": 12.5,
+            "name": "12 h 00",
+            "hour": 12,
             "values": {
               "environment": {
                 "intensity": 1.03,
                 "rotation": 0,
                 "tint": "#ffffff"
+              },
+              "pl:lumiere-3": {
+                "color": "#ffd8a8",
+                "intensity": 42.5,
+                "range": 34
+              },
+              "pl:lumiere-2": {
+                "color": "#ffd8a8",
+                "intensity": 189.5,
+                "range": 16.5
+              },
+              "pl:lumiere-4": {
+                "color": "#ffd8a8",
+                "intensity": 0,
+                "range": 15
               }
             }
           },
@@ -907,7 +1095,10 @@
         "targets": [
           "sun",
           "environment",
-          "pl:lumiere-1"
+          "pl:lumiere-1",
+          "pl:lumiere-2",
+          "pl:lumiere-3",
+          "pl:lumiere-4"
         ]
       }
     ],
