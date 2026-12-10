@@ -3496,3 +3496,165 @@ button.bo-section__title {
   -webkit-line-clamp: unset;
   line-clamp: unset;
 }
+
+/* Compteur en direct (Rendu › Splats, mode Live). */
+.bo-live-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; margin: 4px 0 8px; border-radius: 8px; background: var(--bo-soft); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bo-muted); }
+.bo-live-stats b { color: var(--bo-ink); font-weight: 600; }
+
+/* ---- Mode Live : aperçu plein écran, réglages en panneau flottant ---- */
+.bo.is-live .bo-rail,
+.bo.is-live .bo-panel,
+.bo.is-live .bo-vp__dims {
+  display: none;
+}
+.bo.is-live .bo-stage__area {
+  padding: 0 8px 8px;
+}
+.bo.is-live .bo-stage__frame {
+  border-radius: 12px;
+}
+.bo-livebtn {
+  margin-left: 8px;
+}
+.bo-livebtn.is-on {
+  background: var(--bo-ink);
+  border-color: var(--bo-ink);
+  color: var(--bo-surface);
+}
+.bo-livebtn.is-on:hover:not(:disabled) {
+  background: var(--bo-ink);
+  opacity: 0.9;
+}
+.bo-live {
+  position: absolute;
+  top: 12px;
+  left: 20px;
+  bottom: 20px;
+  z-index: 20;
+  width: 320px;
+  max-width: calc(100% - 40px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bo-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bo-surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 40px rgb(20 20 20 / 0.18);
+  overflow: hidden;
+}
+.bo-live__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--bo-line);
+  font-size: 13px;
+}
+.bo-live__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bo-live__foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-top: 1px solid var(--bo-line);
+}
+.bo-live__fab {
+  position: absolute;
+  top: 12px;
+  left: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--bo-line);
+  border-radius: 10px;
+  background: var(--bo-surface);
+  color: var(--bo-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgb(20 20 20 / 0.16);
+}
+.bo-live__objects {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.bo-live__objects li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 2px 4px;
+  font-size: 12.5px;
+}
+.bo-live__objects li > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bo-live__objects li.is-off > span {
+  color: var(--bo-muted);
+  text-decoration: line-through;
+}
+/* Compteur d'images par seconde du mode Live (en haut de l'aperçu, à droite du panneau). */
+.bo-livefps {
+  position: absolute;
+  left: 132px;
+  top: 12px;
+  z-index: 19;
+  width: 200px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(14 14 16 / 0.78);
+  backdrop-filter: blur(6px);
+  color: rgb(255 255 255 / 0.78);
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+}
+.bo-livefps__line b {
+  margin-right: 4px;
+  font-size: 20px;
+  line-height: 1;
+}
+.bo-livefps__line b.is-good { color: #5ee08a; }
+.bo-livefps__line b.is-mid { color: #f2b84b; }
+.bo-livefps__line b.is-bad { color: #ff6b5e; }
+.bo-livefps canvas {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-top: 6px;
+}
+/* Panneau ouvert : le compteur passe à sa droite (replié : à droite du bouton « Réglages »). */
+.bo-live ~ .bo-livefps {
+  left: 352px;
+}
+
+/* Niveaux de budget des splats (Rendu › Splats, mode Live). */
+.bo-live-stats__tier { flex-basis: 100%; }
+.bo-tiers { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 6px; }
+.bo-tier { border: 1px solid var(--bo-line); border-radius: 10px; background: var(--bo-surface); }
+.bo-tier.is-current { border-color: var(--bo-accent); box-shadow: 0 0 0 1px var(--bo-accent-soft); }
+.bo-tier__head { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 0; }
+.bo-tier__main { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 4px 8px 4px 10px; border: 0; background: none; text-align: left; font: inherit; color: var(--bo-ink); cursor: pointer; }
+.bo-tier__name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bo-tier__sum { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bo-muted); white-space: nowrap; }
+.bo-tier__tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.bo-tier__tags:empty { display: none; }
+.bo-tier__tags i { font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--bo-soft); color: var(--bo-muted); }
+.bo-tier__tags i.is-now { background: var(--bo-accent-soft); color: var(--bo-accent-ink); }
+.bo-tier__body { padding: 4px 10px 10px; border-top: 1px solid var(--bo-line); }
+.bo-tier__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }

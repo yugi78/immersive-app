@@ -29,7 +29,7 @@ import { createTimeOfDay, patchPointLight, type TimeOfDay } from './scene/timeOf
 import { createCycleHelper, fullCycle, sameCycle } from './scene/sunCycle';
 import { withBase } from './url';
 import { createScanLod } from './loaders/scanLod';
-import { createSplats } from './scene/splats';
+import { createSplats, type TierState } from './scene/splats';
 import { isMobile } from './scene/renderer';
 import { createScenario, homePose, type CutMix } from './scene/scenario';
 import { playableZones, zoneOf, zoneWorks } from './config/motion';
@@ -155,14 +155,22 @@ export interface Viewer {
   /** Découpe de la vue de contrôle du back-office (formes de la bibliothèque), en orbite et en vol libre. */
   setObserverCut(cut: { orbit: string[]; fly: string[] }): void;
   /** Objets de la scène (outliner) : racines 3D, visibilité, placement. */
-  /** Nuages de splats : LOD par appareil (back-office local) et état du chargement. */
+  /** Nuages de splats : niveaux de budget (back-office local) et état du chargement. */
   splats: {
-    /** Applique des réglages de LOD ; `as` : appareil imité (aperçu mobile sur ordinateur). */
-    setLod(def: Partial<SplatLodDef> | undefined, as?: 'desktop' | 'mobile'): void;
+    /** Applique des réglages de LOD (niveau courant gardé s'il existe encore). */
+    setLod(def: Partial<SplatLodDef> | undefined): void;
+    /** Niveau de budget en cours (null : aucun nuage). */
+    tier(): TierState | null;
+    /** Aperçu d'un niveau (id) ; null : niveau de départ et bascule automatique. */
+    forceTier(id: string | null): void;
     /** État (null : aucun nuage). */
     stats(): { active: number; budget: number; pages: number; maxPages: number; pageSplats: number; chunks: number; downloadedMB: number } | null;
     /** Appareil de la page (mobile : écran tactile). */
     readonly mobile: boolean;
+    /** Temps moyen entre deux images (ms) et taille du rendu en pixels réels. */
+    frame(): { ms: number; width: number; height: number; pixelRatio: number };
+    /** Derniers temps entre images (ms, 180 au plus, du plus ancien au plus récent). */
+    frameTimes(): number[];
   };
   /** Ensemble tuilé (scan) : debug des niveaux et limites de la définition maximale (back-office). */
   tiles: {
@@ -334,6 +342,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Antialiasing matériel coupé dès que la scène a des splats : chaque splat transparent
   // serait mélangé 4 fois par pixel (≈ 37 → 61 i/s au sol, 2,5 M splats, 1600 × 900).
   const { renderer, scene } = createRenderer(container, cfg.renderer, { antialias: !splatObjects.length });
+  /** Densité de pixels de départ (écran, plafonnée par la config) ; la résolution des splats s'y applique. */
+  const basePixelRatio = renderer.getPixelRatio();
   renderer.domElement.style.visibility = 'hidden';
   // Fond affiché pendant le chargement = couleur du ciel (brume).
   container.style.background = cfg.mist.color;
@@ -382,6 +392,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     onProgress: (r) => {
       splatRatio = r;
       report();
+    },
+    // Résolution du rendu (Rendu › Splats) : part de la densité de pixels de départ.
+    onResolution: (k) => {
+      const r = basePixelRatio * k;
+      if (Math.abs(renderer.getPixelRatio() - r) > 1e-3) renderer.setPixelRatio(r);
     },
   });
 
@@ -1098,7 +1113,21 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   scenario.begin();
   const timer = new Timer();
   timer.connect(document);
+  /** Temps entre images (ms, moyenne glissante) pour le compteur du back-office. */
+  let frameMs = 0;
+  let lastT = 0;
+  /** Derniers temps entre images (ms), du plus ancien au plus récent (compteur du mode Live). */
+  const frameTimes: number[] = [];
   renderer.setAnimationLoop((t) => {
+    if (lastT) {
+      const dt = t - lastT;
+      splats.tick(dt);
+      // Onglet en pause (> 1 s) : la moyenne repart de zéro au lieu de garder ce trou.
+      frameMs = frameMs && dt < 1000 ? frameMs * 0.95 + dt * 0.05 : Math.min(dt, 100);
+      frameTimes.push(dt);
+      if (frameTimes.length > 180) frameTimes.shift();
+    }
+    lastT = t;
     timer.update(t);
     // Délai plafonné : évite un saut de l'intro après un onglet mis en pause.
     frame(Math.min(timer.getDelta(), 0.1));
@@ -1767,11 +1796,17 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       observerCut = { orbit: [...cut.orbit], fly: [...cut.fly] };
     },
     splats: {
-      setLod(def, as) {
-        splats.setLod(def, as);
+      setLod(def) {
+        splats.setLod(def);
+      },
+      tier: () => (splatObjects.length ? splats.tier() : null),
+      forceTier(id) {
+        splats.forceTier(id);
       },
       stats: () => (splatObjects.length ? splats.stats() : null),
       mobile: isMobile(),
+      frame: () => ({ ms: frameMs, width: renderer.domElement.width, height: renderer.domElement.height, pixelRatio: renderer.getPixelRatio() }),
+      frameTimes: () => frameTimes.slice(),
     },
     tiles: {
       setDebug(on) {

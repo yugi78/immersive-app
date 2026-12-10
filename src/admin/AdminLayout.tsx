@@ -20,6 +20,7 @@ import { useViewport, ViewportBar } from './viewport';
 import { ObserverSettings } from './scenarioFields';
 import { WORKS_ARRAY } from './workEditor';
 import { HourBar } from './hourBar';
+import { LiveFps, LivePanel } from './LivePanel';
 
 /** Panneau de droite affiché ou masqué : préférence de ce navigateur. */
 const INSP_KEY = 'immersive-app:inspector';
@@ -35,6 +36,16 @@ function saveInspOpen(on: boolean) {
     localStorage.setItem(INSP_KEY, on ? '1' : '0');
   } catch {
     // Préférence non mémorisée, sans gravité.
+  }
+}
+
+/** Mode Live (aperçu plein écran et réglages flottants) : préférence de ce navigateur. */
+const LIVE_KEY = 'immersive-app:live';
+function loadLive() {
+  try {
+    return isFull && localStorage.getItem(LIVE_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -79,6 +90,17 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   const viewMode = useViewMode();
   const viewport = useViewport();
   const [inspOpen, setInspOpen] = useState(loadInspOpen);
+  const [live, setLiveState] = useState(loadLive);
+  const setLive = (on: boolean) => {
+    setLiveState(on);
+    try {
+      localStorage.setItem(LIVE_KEY, on ? '1' : '0');
+    } catch {
+      // préférence non gardée
+    }
+  };
+  // Live : l'aperçu remplit toute la place, quel que soit le format choisi.
+  const fill = viewport.fill || live;
 
   // Modifié depuis le dernier enregistrement : comparaison des réglages (JSON).
   const props = data.root?.props ?? {};
@@ -162,7 +184,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   };
 
   return (
-    <div className="bo">
+    <div className={`bo${live ? ' is-live' : ''}`}>
       <header className="bo-header">
         <div className="bo-brand">
           <span className="bo-brand__mark">
@@ -264,7 +286,23 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
         <main className="bo-stage">
           <ViewportBar
             state={viewport}
-            start={<PreviewToolbar />}
+            start={
+              <>
+                <PreviewToolbar />
+                {isFull && (
+                  <button
+                    type="button"
+                    className={`bo-btn bo-livebtn${live ? ' is-on' : ''}`}
+                    aria-pressed={live}
+                    title={live ? 'Revenir à l’éditeur avancé (onglets, panneaux)' : 'Mode Live : aperçu plein écran avec les réglages principaux en direct'}
+                    onClick={() => setLive(!live)}
+                  >
+                    <Icon.live size={16} />
+                    {live ? 'Éditeur avancé' : 'Live'}
+                  </button>
+                )}
+              </>
+            }
             end={
               <button
                 type="button"
@@ -281,12 +319,12 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
               </button>
             }
           />
-          <div className={`bo-stage__view${viewport.fill ? ' is-fill' : ' is-device'}`}>
+          <div className={`bo-stage__view${fill ? ' is-fill' : ' is-device'}`}>
             <div className="bo-stage__area" ref={viewport.area}>
-              <div className="bo-stage__box" style={viewport.fill ? undefined : { width: viewport.w * viewport.scale, height: viewport.h * viewport.scale }}>
+              <div className="bo-stage__box" style={fill ? undefined : { width: viewport.w * viewport.scale, height: viewport.h * viewport.scale }}>
                 <div
-                  className={`bo-stage__frame${viewport.mobile && !viewport.fill ? ' is-phone' : ''}${viewMode !== 'experience' ? ' is-observing' : ''}`}
-                  style={viewport.fill ? undefined : { width: viewport.w, height: viewport.h, transform: `scale(${viewport.scale})` }}
+                  className={`bo-stage__frame${viewport.mobile && !fill ? ' is-phone' : ''}${viewMode !== 'experience' ? ' is-observing' : ''}`}
+                  style={fill ? undefined : { width: viewport.w, height: viewport.h, transform: `scale(${viewport.scale})` }}
                 >
                   {viewMode !== 'experience' && (
                     <div className="bo-observing-badge" role="status">
@@ -305,10 +343,12 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
             </div>
             <UiSelectLayer />
             <UiGizmo />
+            {live && <LivePanel onExit={() => setLive(false)} />}
+            {live && <LiveFps />}
           </div>
           <PanelFlash />
         </main>
-        {inspOpen && <InspectorPanel tab={tab} />}
+        {inspOpen && !live && <InspectorPanel tab={tab} />}
       </div>
     </div>
   );

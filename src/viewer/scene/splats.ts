@@ -1,6 +1,6 @@
 import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
-import { splatLodOf, type SplatLodDef, type SplatObject } from '../config/scene-model';
+import { splatLodOf, startTierIndex, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
 /**
  * NUAGES DE SPLATS GAUSSIENS (Spark 2). Un seul rendu Spark pour toute la scène ; chaque
@@ -35,37 +35,111 @@ export type SplatsOptions = {
   /** LOD par appareil (absent : valeurs par défaut). */
   lod?: Partial<SplatLodDef>;
   onProgress?: (ratio: number) => void;
+  /** Résolution du rendu demandée par le réglage de l'appareil (1 : pleine). */
+  onResolution?: (scale: number) => void;
 };
 
 export function createSplats(o: SplatsOptions) {
   const roots = new Map<string, Group>();
   const meshes = new Map<string, SplatMesh>();
-  if (!o.objects.length) return { roots, meshes, ready: Promise.resolve(), pickDistance: (): number | null => null, pickDistanceAsync: async (): Promise<number | null> => null, stats: () => null, setDetail() {}, setLod() {}, setLodDetail() {}, worldBounds: (): Box3 | null => null, setEnabled() {}, dispose() {} };
+  if (!o.objects.length)
+    return {
+      roots,
+      meshes,
+      ready: Promise.resolve(),
+      pickDistance: (): number | null => null,
+      pickDistanceAsync: async (): Promise<number | null> => null,
+      stats: () => null,
+      setDetail() {},
+      setLod() {},
+      setLodDetail() {},
+      tier: (): TierState | null => null,
+      forceTier() {},
+      tick() {},
+      worldBounds: (): Box3 | null => null,
+      setEnabled() {},
+      dispose() {},
+    };
 
-  const startLod = splatLodOf(o.lod);
-  const startDevice = o.mobile ? startLod.mobile : startLod.desktop;
+  let def = splatLodOf(o.lod);
   const spark = new SparkRenderer({
     renderer: o.renderer,
     // Mémoire des nuages .rad : un multiple de la page de Spark (65 536 splats), fixée ici.
-    maxPagedSplats: Math.max(16, Math.round((startDevice.memory * 1e6) / PAGE)) * PAGE,
+    maxPagedSplats: Math.max(16, Math.round(((o.mobile ? def.memoryMobile : def.memoryDesktop) * 1e6) / PAGE)) * PAGE,
   });
-  /** Budget de l'appareil (millions), avant le multiplicateur `detail`. */
-  let device = startDevice;
+  // NIVEAU DE BUDGET : celui de départ de l'appareil, puis budget adaptatif (tick).
+  /** Niveau de départ (le budget adaptatif ne remonte jamais au-dessus). */
+  let startIndex = startTierIndex(def, o.mobile);
+  let index = startIndex;
+  /** Niveau imposé par le back-office (aperçu d'un niveau) : bascule automatique suspendue. */
+  let forced: string | null = null;
+  /** Descentes automatiques depuis chaque niveau : après deux, on n'y remonte plus. */
+  const falls = new Map<string, number>();
   let detail = 1;
-  /** Applique un réglage de LOD (en direct, sauf la mémoire). */
-  function applyLod(def: SplatLodDef, d = def[o.mobile ? 'mobile' : 'desktop']) {
-    device = d;
+  const current = () => def.tiers[Math.min(index, def.tiers.length - 1)];
+  /** Applique les réglages de LOD et le niveau courant (en direct, sauf la mémoire). */
+  function applyLod() {
+    const forcedIndex = forced ? def.tiers.findIndex((t) => t.id === forced) : -1;
+    const d = forcedIndex >= 0 ? def.tiers[forcedIndex] : current();
     spark.lodSplatCount = Math.round(d.budget * 1e6 * detail);
     spark.lodSplatScale = 1;
     spark.lodRenderScale = d.minPixels;
-    spark.coneFov0 = def.coneFull;
-    spark.coneFov = Math.max(def.coneFull, def.coneEdge);
-    spark.coneFoveate = def.edgeDetail;
-    spark.behindFoveate = def.behindDetail;
-    spark.lodCleanupTimeoutMs = def.releaseSeconds * 1000;
+    spark.coneFov0 = d.coneFull;
+    spark.coneFov = Math.max(d.coneFull, d.coneEdge);
+    spark.coneFoveate = d.edgeDetail;
+    spark.behindFoveate = d.behindDetail;
+    spark.lodCleanupTimeoutMs = d.releaseSeconds * 1000;
+    spark.maxStdDev = d.spread;
+    spark.minSortIntervalMs = d.sortIntervalMs;
     spark.lodDirty = true;
+    o.onResolution?.(d.resolution ?? 1);
   }
-  applyLod(startLod);
+  applyLod();
+
+  // BUDGET ADAPTATIF : images par seconde mesurées sur des fenêtres de `downSeconds` ;
+  // sous `minFps`, niveau suivant ; au-dessus de `upFps` pendant `upSeconds`, niveau
+  // précédent (jamais au-dessus du départ). Après un changement, 2 s de répit (chargement).
+  const SETTLE_MS = 2000;
+  let settle = SETTLE_MS;
+  let winT = 0;
+  let winN = 0;
+  let upT = 0;
+  let lastChange: { from: string; to: string; fps: number; auto: boolean } | null = null;
+  function setIndex(i: number, fps: number) {
+    const from = current().id;
+    index = Math.max(0, Math.min(i, def.tiers.length - 1));
+    lastChange = { from, to: current().id, fps, auto: true };
+    settle = SETTLE_MS;
+    winT = winN = upT = 0;
+    applyLod();
+  }
+  /** Une image affichée (`dt` : ms depuis la précédente). */
+  function tick(dt: number) {
+    if (!def.adaptive || forced || !spark.visible || dt > 1000 || document.hidden) {
+      winT = winN = 0;
+      return;
+    }
+    if (settle > 0) {
+      settle -= dt;
+      return;
+    }
+    winT += dt;
+    winN++;
+    if (winT < def.downSeconds * 1000) return;
+    const fps = (winN * 1000) / winT;
+    winT = winN = 0;
+    const last = def.tiers.length - 1;
+    if (fps < def.minFps && index < last) {
+      const id = current().id;
+      falls.set(id, (falls.get(id) ?? 0) + 1);
+      setIndex(index + 1, fps);
+      return;
+    }
+    if (def.upFps > 0 && fps >= def.upFps && index > startIndex && (falls.get(def.tiers[index - 1].id) ?? 0) < 2) {
+      upT += def.downSeconds * 1000;
+      if (upT >= def.upSeconds * 1000) setIndex(index - 1, fps);
+    } else upT = 0;
+  }
 
   // BORNES DES NUAGES (repère du nuage) pour la distance d'affichage. Un .rad ne les donne
   // pas : on les lit dans chaque morceau reçu, au passage vers la carte graphique (le premier
@@ -104,7 +178,6 @@ export function createSplats(o: SplatsOptions) {
       b.expandByPoint(tmpV.set(x, y, z));
     }
   }
-  spark.lodCleanupTimeoutMs = startLod.releaseSeconds * 1000;
   spark.name = 'spark';
   o.scene.add(spark);
   installPickDepth(spark);
@@ -201,17 +274,38 @@ export function createSplats(o: SplatsOptions) {
     /** Détail (1 : budget de l'appareil ; 0,5 : moitié moins de splats par image). */
     setDetail(scale: number) {
       detail = scale;
-      spark.lodSplatCount = Math.round(device.budget * 1e6 * detail);
-      spark.lodDirty = true;
+      applyLod();
     },
     /**
-     * Réglages de LOD (back-office) ; `as` : appareil à imiter (aperçu du réglage mobile sur
-     * ordinateur). La mémoire ne change qu'au rechargement de la page.
+     * Réglages de LOD (back-office). Le niveau courant est gardé (par son identifiant) s'il
+     * existe encore ; sinon, retour au niveau de départ. La mémoire ne change qu'au rechargement.
      */
-    setLod(def: Partial<SplatLodDef> | undefined, as?: 'desktop' | 'mobile') {
-      const full = splatLodOf(def);
-      applyLod(full, as ? full[as] : undefined);
+    setLod(next: Partial<SplatLodDef> | undefined) {
+      const id = current().id;
+      def = splatLodOf(next);
+      startIndex = startTierIndex(def, o.mobile);
+      const kept = def.tiers.findIndex((t) => t.id === id);
+      index = kept >= 0 ? kept : startIndex;
+      applyLod();
     },
+    /** Niveau en cours : position, réglage, niveau de départ, bascule automatique active, dernier changement. */
+    tier(): TierState {
+      const forcedIndex = forced ? def.tiers.findIndex((t) => t.id === forced) : -1;
+      return { index: forcedIndex >= 0 ? forcedIndex : index, id: forcedIndex >= 0 ? forced! : current().id, startIndex, forced: forcedIndex >= 0, adaptive: def.adaptive && forcedIndex < 0, lastChange };
+    },
+    /** Aperçu d'un niveau (back-office) ; null : retour au niveau de départ et à la bascule automatique. */
+    forceTier(id: string | null) {
+      forced = id;
+      if (!id) {
+        index = startIndex;
+        settle = SETTLE_MS;
+        winT = winN = upT = 0;
+        lastChange = null;
+        falls.clear();
+      }
+      applyLod();
+    },
+    tick,
     /** Priorité de détail d'un nuage (1 : normale). */
     setLodDetail(id: string, v: number) {
       const m = meshes.get(id);
@@ -243,6 +337,15 @@ export function createSplats(o: SplatsOptions) {
   };
 }
 export type Splats = ReturnType<typeof createSplats>;
+/** État du budget adaptatif. */
+export type TierState = {
+  index: number;
+  id: string;
+  startIndex: number;
+  forced: boolean;
+  adaptive: boolean;
+  lastChange: { from: string; to: string; fps: number; auto: boolean } | null;
+};
 
 type SparkMaterial = { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }>; needsUpdate: boolean };
 

@@ -44,7 +44,7 @@ function align(v: unknown, n: string) {
   return pairs.length ? { pairs } : undefined;
 }
 /** Zones de marche : contours fermés (3 points ou plus) et trous, au centimètre. */
-/** LOD des splats par appareil (scene.json → splatLod). */
+/** LOD des splats (scene.json → splatLod) : niveaux de budget, départ par appareil, budget adaptatif. */
 function splatLod(v: unknown) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v)) throw new Error('splatLod : objet attendu');
@@ -53,18 +53,75 @@ function splatLod(v: unknown) {
     if (f < min || f > max) throw new Error(`splatLod.${n} : entre ${min} et ${max}`);
     return Math.round(f * 1000) / 1000;
   };
-  const device = (d: unknown, n: string) => {
-    if (!isObj(d)) throw new Error(`splatLod.${n} : objet attendu`);
-    return { budget: r(d.budget, `${n}.budget`, 0.1, 20), minPixels: r(d.minPixels, `${n}.minPixels`, 0.5, 8), memory: r(d.memory, `${n}.memory`, 1, 64) };
+  const opt = (x: unknown, n: string, min: number, max: number, d: number) => (x === undefined ? d : r(x, n, min, max));
+  // Anciens réglages communs (cônes, dessin, mémoire libérée) : base des niveaux qui ne les ont pas.
+  const base = {
+    spread: opt(v.spread, 'spread', 1.5, 3.5, Math.round(Math.sqrt(8) * 1000) / 1000),
+    sortIntervalMs: opt(v.sortIntervalMs, 'sortIntervalMs', 0, 500, 0),
+    coneFull: opt(v.coneFull, 'coneFull', 0, 180, 30),
+    coneEdge: opt(v.coneEdge, 'coneEdge', 0, 180, 75),
+    edgeDetail: opt(v.edgeDetail, 'edgeDetail', 0, 1, 0.4),
+    behindDetail: opt(v.behindDetail, 'behindDetail', 0, 1, 0.03),
+    releaseSeconds: opt(v.releaseSeconds, 'releaseSeconds', 0, 600, 3),
+  };
+  const tier = (t: unknown, n: string) => {
+    if (!isObj(t)) throw new Error(`splatLod.${n} : objet attendu`);
+    const id = String(t.id ?? '').trim();
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error(`splatLod.${n}.id : lettres minuscules, chiffres et tirets`);
+    const name = String(t.name ?? '').trim().slice(0, 40);
+    if (!name) throw new Error(`splatLod.${n}.name : nom attendu`);
+    return {
+      id,
+      name,
+      budget: r(t.budget, `${n}.budget`, 0.1, 20),
+      minPixels: r(t.minPixels, `${n}.minPixels`, 0.5, 8),
+      ...(t.resolution === undefined ? {} : { resolution: r(t.resolution, `${n}.resolution`, 0.25, 1) }),
+      spread: opt(t.spread, `${n}.spread`, 1.5, 3.5, base.spread),
+      sortIntervalMs: opt(t.sortIntervalMs, `${n}.sortIntervalMs`, 0, 500, base.sortIntervalMs),
+      coneFull: opt(t.coneFull, `${n}.coneFull`, 0, 180, base.coneFull),
+      coneEdge: opt(t.coneEdge, `${n}.coneEdge`, 0, 180, base.coneEdge),
+      edgeDetail: opt(t.edgeDetail, `${n}.edgeDetail`, 0, 1, base.edgeDetail),
+      behindDetail: opt(t.behindDetail, `${n}.behindDetail`, 0, 1, base.behindDetail),
+      releaseSeconds: opt(t.releaseSeconds, `${n}.releaseSeconds`, 0, 600, base.releaseSeconds),
+    };
+  };
+  // Ancien format (un réglage ordinateur et un réglage mobile) : converti en deux niveaux.
+  let src: Record<string, unknown> = v;
+  if (!Array.isArray(v.tiers) && (isObj(v.desktop) || isObj(v.mobile))) {
+    const dk = (isObj(v.desktop) ? v.desktop : {}) as Record<string, unknown>;
+    const mb = (isObj(v.mobile) ? v.mobile : {}) as Record<string, unknown>;
+    src = {
+      ...v,
+      tiers: [
+        { id: 'ordinateur', name: 'Ordinateur', budget: dk.budget ?? 2.5, minPixels: dk.minPixels ?? 1, resolution: dk.resolution },
+        { id: 'mobile', name: 'Mobile', budget: mb.budget ?? 1.2, minPixels: mb.minPixels ?? 2, resolution: mb.resolution },
+      ],
+      startDesktop: 'ordinateur',
+      startMobile: 'mobile',
+      memoryDesktop: dk.memory ?? 16.8,
+      memoryMobile: mb.memory ?? 6.3,
+    };
+  }
+  if (!Array.isArray(src.tiers) || !src.tiers.length) throw new Error('splatLod.tiers : au moins un niveau');
+  if (src.tiers.length > 12) throw new Error('splatLod.tiers : 12 niveaux au plus');
+  const tiers = src.tiers.map((t, i) => tier(t, `tiers[${i}]`));
+  if (new Set(tiers.map((t) => t.id)).size !== tiers.length) throw new Error('splatLod.tiers : identifiants en double');
+  const start = (x: unknown, n: string, d: string) => {
+    const id = x === undefined ? d : String(x);
+    if (!tiers.some((t) => t.id === id)) throw new Error(`splatLod.${n} : niveau inconnu « ${id} »`);
+    return id;
   };
   return {
-    desktop: device(v.desktop, 'desktop'),
-    mobile: device(v.mobile, 'mobile'),
-    coneFull: r(v.coneFull, 'coneFull', 0, 180),
-    coneEdge: r(v.coneEdge, 'coneEdge', 0, 180),
-    edgeDetail: r(v.edgeDetail, 'edgeDetail', 0, 1),
-    behindDetail: r(v.behindDetail, 'behindDetail', 0, 1),
-    releaseSeconds: v.releaseSeconds === undefined ? 3 : r(v.releaseSeconds, 'releaseSeconds', 0, 600),
+    tiers,
+    startDesktop: start(src.startDesktop, 'startDesktop', tiers[0].id),
+    startMobile: start(src.startMobile, 'startMobile', tiers[tiers.length - 1].id),
+    memoryDesktop: opt(src.memoryDesktop, 'memoryDesktop', 1, 64, 16.8),
+    memoryMobile: opt(src.memoryMobile, 'memoryMobile', 1, 64, 6.3),
+    adaptive: src.adaptive === undefined ? true : !!src.adaptive,
+    minFps: opt(src.minFps, 'minFps', 5, 120, 20),
+    downSeconds: opt(src.downSeconds, 'downSeconds', 1, 30, 3),
+    upFps: opt(src.upFps, 'upFps', 0, 240, 0),
+    upSeconds: opt(src.upSeconds, 'upSeconds', 2, 120, 10),
   };
 }
 

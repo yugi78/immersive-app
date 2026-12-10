@@ -755,22 +755,26 @@ export interface SceneModel {
   splatLod?: SplatLodDef;
 }
 
-/** LOD des splats pour un type d'appareil (Spark). */
-export interface SplatDeviceLod {
-  /** Splats affichés par image, en millions (Spark remplit ce budget, de près comme de loin). */
+/**
+ * NIVEAU DE BUDGET des splats (Spark) : la liste va du plus riche au plus léger. Chaque
+ * appareil démarre à son niveau de départ, puis descend d'un niveau quand il n'arrive plus
+ * à tenir le nombre d'images par seconde demandé (budget adaptatif).
+ */
+export interface SplatTier {
+  /** Identifiant stable (niveaux de départ). */
+  id: string;
+  /** Nom affiché dans le back-office. */
+  name: string;
+  /** Splats affichés par image, en millions (budget de toute la scène). */
   budget: number;
   /** Taille minimale d'un splat à l'écran (px) : au-dessus de 1, moins de détail fin et moins de téléchargement. */
   minPixels: number;
-  /** Splats gardés en mémoire pour les nuages chargés par morceaux (.rad), en millions ; appliqué au chargement de la page. */
-  memory: number;
-}
-/**
- * LOD des splats : budget et taille minimale par appareil, puis détail selon la direction
- * du regard (plein au centre, réduit vers les bords, presque rien derrière la caméra).
- */
-export interface SplatLodDef {
-  desktop: SplatDeviceLod;
-  mobile: SplatDeviceLod;
+  /** Résolution du rendu (part de la densité de pixels de départ) ; absente : 1. */
+  resolution?: number;
+  /** Étendue dessinée d'un splat, en écarts-types (Spark maxStdDev, √8 ≈ 2,83 par défaut) : moins, moins de pixels remplis. */
+  spread: number;
+  /** Intervalle minimal entre deux tris des splats (ms ; 0 : à chaque image). */
+  sortIntervalMs: number;
   /** Cône de détail plein (°, largeur totale). */
   coneFull: number;
   /** Cône au bord duquel le détail vaut `edgeDetail` (°, largeur totale). */
@@ -782,22 +786,96 @@ export interface SplatLodDef {
   /** Délai (s) après lequel un nuage masqué ou hors de portée libère sa mémoire. */
   releaseSeconds: number;
 }
-export const DEFAULT_SPLAT_LOD: SplatLodDef = {
-  desktop: { budget: 2.5, minPixels: 1, memory: 16.8 },
-  mobile: { budget: 1.2, minPixels: 2, memory: 6.3 },
+/** Réglages d'un niveau hors budget (valeurs de Spark et d'avant les niveaux). */
+export const TIER_DRAW_DEFAULTS = {
+  spread: Math.sqrt(8),
+  sortIntervalMs: 0,
   coneFull: 30,
   coneEdge: 75,
   edgeDetail: 0.4,
   behindDetail: 0.03,
   releaseSeconds: 3,
 };
-/** Réglages complets (valeurs par défaut pour ce qui manque). */
-export const splatLodOf = (d: Partial<SplatLodDef> | undefined): SplatLodDef => ({
-  ...DEFAULT_SPLAT_LOD,
-  ...d,
-  desktop: { ...DEFAULT_SPLAT_LOD.desktop, ...d?.desktop },
-  mobile: { ...DEFAULT_SPLAT_LOD.mobile, ...d?.mobile },
-});
+type TierDraw = typeof TIER_DRAW_DEFAULTS;
+/** Ancien format (un réglage par type d'appareil), lu et converti. */
+export interface SplatDeviceLod {
+  budget: number;
+  minPixels: number;
+  memory: number;
+  resolution?: number;
+}
+/**
+ * LOD des splats : niveaux de budget, niveau de départ par type d'appareil, bascule
+ * automatique, mémoire, puis détail selon la direction du regard et dessin des splats.
+ */
+export interface SplatLodDef {
+  /** Niveaux, du plus riche au plus léger (au moins un). */
+  tiers: SplatTier[];
+  /** Niveau de départ d'un ordinateur / d'un mobile (identifiant ; absent ou inconnu : premier / dernier niveau). */
+  startDesktop: string;
+  startMobile: string;
+  /** Splats gardés en mémoire pour les nuages .rad, en millions (ordinateur / mobile) ; appliqué au chargement. */
+  memoryDesktop: number;
+  memoryMobile: number;
+  /** Budget adaptatif : descendre d'un niveau sous `minFps` tenu `downSeconds` secondes. */
+  adaptive: boolean;
+  minFps: number;
+  downSeconds: number;
+  /** Remonter d'un niveau au-dessus de `upFps` tenu `upSeconds` secondes (0 : jamais). */
+  upFps: number;
+  upSeconds: number;
+}
+export const DEFAULT_SPLAT_TIERS: SplatTier[] = [
+  { id: 'eleve', name: 'Élevé', budget: 2.5, minPixels: 1, ...TIER_DRAW_DEFAULTS },
+  { id: 'moyen', name: 'Moyen', budget: 1.6, minPixels: 1.5, ...TIER_DRAW_DEFAULTS },
+  { id: 'leger', name: 'Léger', budget: 1, minPixels: 2, ...TIER_DRAW_DEFAULTS },
+  { id: 'minimal', name: 'Minimal', budget: 0.5, minPixels: 3, resolution: 0.75, ...TIER_DRAW_DEFAULTS },
+];
+export const DEFAULT_SPLAT_LOD: SplatLodDef = {
+  tiers: DEFAULT_SPLAT_TIERS,
+  startDesktop: 'eleve',
+  startMobile: 'leger',
+  memoryDesktop: 16.8,
+  memoryMobile: 6.3,
+  adaptive: true,
+  minFps: 20,
+  downSeconds: 3,
+  upFps: 0,
+  upSeconds: 10,
+};
+type LegacyLod = Partial<Omit<SplatLodDef, 'tiers'>> &
+  Partial<TierDraw> & { tiers?: Partial<SplatTier>[]; desktop?: Partial<SplatDeviceLod>; mobile?: Partial<SplatDeviceLod> };
+/**
+ * Réglages complets (valeurs par défaut pour ce qui manque). Anciens formats convertis :
+ * ordinateur / mobile → deux niveaux ; cônes et dessin communs → recopiés dans chaque niveau.
+ */
+export function splatLodOf(d: LegacyLod | undefined): SplatLodDef {
+  const { desktop, mobile, tiers, spread, sortIntervalMs, coneFull, coneEdge, edgeDetail, behindDetail, releaseSeconds, ...rest } = d ?? {};
+  // Anciens réglages communs : base des niveaux qui ne les ont pas.
+  const base: TierDraw = { ...TIER_DRAW_DEFAULTS };
+  for (const [k, v] of Object.entries({ spread, sortIntervalMs, coneFull, coneEdge, edgeDetail, behindDetail, releaseSeconds })) if (typeof v === 'number') base[k as keyof TierDraw] = v;
+  const out: SplatLodDef = { ...DEFAULT_SPLAT_LOD, ...rest, tiers: DEFAULT_SPLAT_TIERS.map((t) => ({ ...t, ...base })) };
+  if (tiers?.length) {
+    out.tiers = tiers.map((t, i) => ({ id: `niveau-${i + 1}`, name: `Niveau ${i + 1}`, budget: 1, minPixels: 1, ...base, ...t }) as SplatTier);
+  } else if (desktop || mobile) {
+    const dk = { budget: 2.5, minPixels: 1, memory: 16.8, ...desktop };
+    const mb = { budget: 1.2, minPixels: 2, memory: 6.3, ...mobile };
+    out.tiers = [
+      { id: 'ordinateur', name: 'Ordinateur', budget: dk.budget, minPixels: dk.minPixels, ...(dk.resolution ? { resolution: dk.resolution } : {}), ...base },
+      { id: 'mobile', name: 'Mobile', budget: mb.budget, minPixels: mb.minPixels, ...(mb.resolution ? { resolution: mb.resolution } : {}), ...base },
+    ];
+    out.startDesktop = 'ordinateur';
+    out.startMobile = 'mobile';
+    out.memoryDesktop = dk.memory;
+    out.memoryMobile = mb.memory;
+  }
+  return out;
+}
+/** Position du niveau de départ (inconnu : premier niveau sur ordinateur, dernier sur mobile). */
+export function startTierIndex(def: SplatLodDef, mobile: boolean): number {
+  const i = def.tiers.findIndex((t) => t.id === (mobile ? def.startMobile : def.startDesktop));
+  return i >= 0 ? i : mobile ? def.tiers.length - 1 : 0;
+}
 
 export const isTiled = (o: SceneObject): o is TiledObject => o.type === 'tiled';
 export const isSplat = (o: SceneObject): o is SplatObject => o.type === 'splat';

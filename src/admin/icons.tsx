@@ -214,6 +214,17 @@ export const Icon = {
       <path d="m9 6 6 6-6 6" />
     </Svg>
   ),
+  chevronLeft: (p: P) => (
+    <Svg {...p} strokeWidth={2}>
+      <path d="m15 6-6 6 6 6" />
+    </Svg>
+  ),
+  live: (p: P) => (
+    <Svg {...p}>
+      <rect x="3" y="4" width="18" height="14" rx="2" />
+      <path d="M8 21h8M10 9.5v4l3.5-2z" />
+    </Svg>
+  ),
   sun: (p: P) => (
     <Svg {...p}>
       <circle cx="12" cy="12" r="4" />
