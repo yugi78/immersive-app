@@ -1,4 +1,5 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
+import { MinimapPanel } from './MinimapPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   cleanSvg,
@@ -647,7 +648,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
 }
 
 /** Panneaux d'un écran : mini-carte « Plans » (visite, parcours), bandeau des œuvres (visite). */
-function PanelsEditor({ screen, design, onChange, readOnly }: { screen: 'tour' | 'motion'; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
+function PanelsEditor({ screen, design, onChange, readOnly }: { screen: 'tour' | 'motion' | 'exterior' | 'walk'; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const p = design.panels;
   const toggle = <K extends keyof D['panels']>(k: K, on: boolean) => {
     const list = p[k] as string[];
@@ -669,7 +670,11 @@ function PanelsEditor({ screen, design, onChange, readOnly }: { screen: 'tour' |
         <b>Panneaux</b>
         <small>Éléments à afficher ou retirer sur cet écran</small>
       </div>
-      {row('minimap', 'Mini-carte « Plans »', screen === 'motion' ? 'En bas à gauche, avec la position de la caméra en direct (écran large)' : 'En bas à gauche (écran large)')}
+      {row(
+        'minimap',
+        'Mini-carte',
+        screen === 'motion' ? 'En bas à gauche, avec la position de la caméra en direct (écran large)' : screen === 'walk' || screen === 'exterior' ? 'En bas à gauche, position de la caméra en direct (ordinateur et mobile) ; contenu : onglet Mini-carte' : 'En bas à gauche (écran large)',
+      )}
       {screen === 'tour' && row('strip', 'Bandeau des œuvres', 'Vignettes en bas ; la frise et les boutons remontent au-dessus')}
     </div>
   );
@@ -1144,7 +1149,8 @@ function ScreenElements({ screen, design, onChange, readOnly }: { screen: Screen
           {selectMode ? 'Sélection active : cliquez dans l’aperçu' : 'Sélectionner dans l’aperçu'}
         </Button>
       </div>
-      {(screen === 'tour' || screen === 'motion') && <PanelsEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
+      {(screen === 'tour' || screen === 'motion' || screen === 'exterior' || screen === 'walk') && <PanelsEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
+      {screen === 'minimap' && <MinimapPanel design={design} onChange={onChange} readOnly={readOnly} />}
       {isBarScreen(screen) && <BarEditor screen={screen} design={design} onChange={onChange} readOnly={readOnly} />}
       {list.map((def) => {
         const on = selected === def.id;

@@ -29,7 +29,7 @@ export interface MinimapImage {
  * Les matériaux sont de simples copies (texture d'origine, sans brume ni
  * découpe) : la scène affichée n'est pas modifiée.
  */
-export function renderMinimap(renderer: WebGLRenderer, roots: Object3D[], area: Box3, px = 768, margin = 3): MinimapImage {
+export function renderMinimap(renderer: WebGLRenderer, roots: Object3D[], area: Box3, px = 768, margin = 3, invert = true): MinimapImage {
   const box = area.clone().expandByVector(new Vector3(margin, 0, margin));
   const sizeX = box.max.x - box.min.x;
   const sizeZ = box.max.z - box.min.z;
@@ -88,7 +88,8 @@ export function renderMinimap(renderer: WebGLRenderer, roots: Object3D[], area: 
   canvas.height = h;
   const g = canvas.getContext('2d')!;
   // Négatif contrasté : murs (coupe) blancs, sol et parvis sombres, comme un scan aux rayons X.
-  g.filter = 'grayscale(1) invert(1) brightness(0.7) contrast(2.2)';
+  // Sinon couleurs d'origine (photo vue du ciel).
+  g.filter = invert ? 'grayscale(1) invert(1) brightness(0.7) contrast(2.2)' : 'none';
   g.drawImage(raw, 0, 0);
   g.filter = 'none';
   g.globalCompositeOperation = 'destination-over';

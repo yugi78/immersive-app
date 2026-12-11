@@ -146,6 +146,11 @@ export interface TourWork {
    * (orbite autour du focus) : évite de traverser les murs. Absente : pas de limite.
    */
   bounds?: TourBounds;
+  /**
+   * Orbite libre : continuer de dézoomer contre la limite de la boîte ramène à la vue
+   * extérieure (un anneau autour du bouton montre l'avancement).
+   */
+  zoomOutExit?: boolean;
   /** Points d'intérêt, parcourus dans l'ordre (cycle automatique ou clic). */
   hotspots: TourHotspot[];
   /** Contenu descriptif (« En savoir plus »). */

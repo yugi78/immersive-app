@@ -171,7 +171,7 @@ type TourWorkItem = {
   /** Identifiant dans la source externe (synchronisation), en lecture seule. */
   externalId?: string;
   infos: { title: string; author: string; thumbnail: string };
-  parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[] };
+  parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[]; zoomOutExit?: boolean };
   hotspots: TourHotspot[];
   blocks: ContentBlock[];
   contentRest?: Record<string, unknown>;
@@ -366,6 +366,7 @@ function tourFromProps(p: SceneProps): TourConfig {
       slug: slugs[i],
       focus: w.parcours?.focus ?? p.tourHub,
       ...(w.parcours?.occluders ? { occluders: w.parcours.occluders } : {}),
+      ...(w.parcours?.zoomOutExit ? { zoomOutExit: true } : {}),
       cameraPoints: w.parcours?.cameraPoints ?? [],
       ...(w.parcours?.bounds ? { bounds: w.parcours.bounds } : {}),
       hotspots: w.hotspots ?? [],
@@ -865,7 +866,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
           id: w.id,
           ...(w.externalId ? { externalId: w.externalId } : {}),
           infos: { title: w.title, author: w.author ?? '', thumbnail: w.thumbnail ?? '' },
-          parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null, ...(w.occluders ? { occluders: w.occluders } : {}) },
+          parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null, ...(w.occluders ? { occluders: w.occluders } : {}), ...(w.zoomOutExit ? { zoomOutExit: true } : {}) },
           hotspots: w.hotspots ?? [],
           blocks,
           contentRest,

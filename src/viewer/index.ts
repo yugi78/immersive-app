@@ -1,6 +1,7 @@
 import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D, type Texture } from 'three';
 import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
-import { buildNavMesh } from './nav/navmesh';
+import { buildNavMesh, type P3 } from './nav/navmesh';
+import { createNavDrop } from './nav/navDrop';
 import { createWalk } from './nav/walk';
 import type { GeoDef, NavigationDef, SplatLodDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
@@ -854,11 +855,29 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let tourUi: TourUi | null = null;
   // Mini-carte : vue de dessus du sol et de la tranche, rendue une fois.
   let minimap: MinimapImage | null = null;
-  try {
-    const roots = rootsWhere((o) => !!o.map?.minimap);
-    if (roots.length) minimap = renderMinimap(renderer, roots, reference.box);
-  } catch (err) {
-    console.warn('[viewer] mini-carte indisponible', err);
+  let minimapInvert = true;
+  /** Cases « Mini-carte » changées à chaud (back-office), par objet. */
+  const minimapFlags = new Map<string, boolean>();
+  /** (Re)dessine la mini-carte : objets cochés « Mini-carte » (outliner), couleurs du design. */
+  function drawMinimap() {
+    minimap = null;
+    try {
+      const roots = rootsWhere((o) => minimapFlags.get(o.id) ?? !!o.map?.minimap);
+      if (roots.length) minimap = renderMinimap(renderer, roots, reference.box, 768, 3, minimapInvert);
+    } catch (err) {
+      console.warn('[viewer] mini-carte indisponible', err);
+    }
+  }
+  minimapInvert = designCfg.minimap.invert;
+  drawMinimap();
+  /** Mini-carte redessinée (objets ou couleurs changés) : l'interface la reprend. */
+  let minimapT = 0;
+  function redrawMinimap() {
+    window.clearTimeout(minimapT);
+    minimapT = window.setTimeout(() => {
+      drawMinimap();
+      tourUi?.minimapChanged();
+    }, 150);
   }
   // Carte interactive : rendu orthogonal en direct de la scène (plan, vues de face).
   // Version mobile selon la largeur du conteneur (même seuil que l'interface).
@@ -970,9 +989,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     pickSurface: (ndc) => pickSurface(camera, ndc, pickTargets),
   });
   const walkAvailable = () => walkCfg().enabled && navMesh.triangles > 0;
-  function enterWalk() {
+  // Bonhomme à déposer : voile, zones en bleu, visée sur les zones.
+  const navDrop = createNavDrop({ scene, camera, dom: renderer.domElement, nav: () => (navMesh.triangles ? navMesh : null) });
+  function enterWalk(at?: P3) {
     if (walk.active || !walkAvailable()) return;
-    const pose = walk.entryPose();
+    const pose = at ? walk.entryPoseAt(at) : walk.entryPose();
     if (!pose) return;
     if (tour.active) tour.cancel();
     scenario.enterWalk(pose, () => walk.start(pose.ground));
@@ -1007,7 +1028,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       hotspotIntervalMs: () => tourCfg.hotspotIntervalMs ?? 6000,
       setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
-      minimap,
+      get minimap() {
+        return minimap;
+      },
       map: mapView,
       cut: cutaway.uniforms,
       hash: opts.urlHash ?? true,
@@ -1047,6 +1070,18 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         active: () => walk.active,
         toggle: () => (walk.active ? leaveWalk() : enterWalk()),
         leave: leaveWalk,
+        drop: {
+          show: (on: boolean) => navDrop.show(on && walkAvailable() && !walk.active),
+          hover: (x: number, y: number) => navDrop.hover(x, y),
+          /** Dépose : descente au sol au point visé ; false si aucune zone sous le pointeur. */
+          at(x: number, y: number) {
+            const p = navDrop.pick(x, y);
+            navDrop.show(false);
+            if (!p) return false;
+            enterWalk(p);
+            return true;
+          },
+        },
       },
     });
     const i = tourUi!.initialIndex();
@@ -1561,6 +1596,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       mapView.render();
       return;
     }
+    navDrop.update(delta);
     if (scenario.driving) {
       // Intro, boucle d'attente ou raccord : le scénario pilote la caméra (figé derrière
       // l'écran de démarrage tant qu'on n'est pas entré).
@@ -1901,7 +1937,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       if (JSON.stringify(d) === JSON.stringify(designCfg)) return;
       designCfg = d;
       designStyle.textContent = designCss(designCfg, withBase('/'));
+      if (d.minimap.invert !== minimapInvert) {
+        minimapInvert = d.minimap.invert;
+        redrawMinimap();
+      }
       tourUi?.applyDesign();
+      tourUi?.minimapChanged();
       tagUi(container, designCfg);
     },
     setStart(next) {
@@ -2100,6 +2141,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       setMap(id, flags) {
         const r = objectRoots.get(id);
         if (!r) return;
+        // Mini-carte : redessinée avec ses nouveaux objets.
+        if (minimapFlags.get(id) !== !!flags?.minimap) {
+          minimapFlags.set(id, !!flags?.minimap);
+          redrawMinimap();
+        }
         // Calques de la carte (plan, vues) : pris en compte dès le prochain rendu de la carte.
         r.traverse((x) => {
           if (flags?.plan) x.layers.enable(LAYER_PLAN);

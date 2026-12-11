@@ -218,6 +218,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
           ...(w.occluders != null ? { occluders: occluderIds(w.occluders, `${p}.occluders`) } : {}),
           cameraPoints: w.cameraPoints.map((c: unknown, j: number) => vec3(c, `${p}.cameraPoints[${j}]`)),
           ...(bounds ? { bounds } : {}),
+          ...(w.zoomOutExit === true ? { zoomOutExit: true } : {}),
           hotspots,
           content: { ...content, blocks: cleanBlocks },
         };
@@ -633,7 +634,7 @@ OBJECT_KEYS.design = {
         top: b.top == null ? null : str(b.top, `${m}.top`, ACT),
       };
     };
-    const SCREENS = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
+    const SCREENS = ['exterior', 'walk', 'motion', 'tour', 'map', 'collection', 'about'];
     for (const k of Object.keys(q)) if (!SCREENS.includes(k)) throw new Error(`${n} : écran inconnu ${k}`);
     return Object.fromEntries(SCREENS.filter((k) => q[k] != null).map((k) => [k, bar(q[k], `${n}.${k}`)]));
   },
@@ -644,7 +645,20 @@ OBJECT_KEYS.design = {
       if (!Array.isArray(x)) throw new Error(`${m} doit être une liste`);
       return [...new Set(x.map((y, i) => str(y, `${m}[${i}]`, re)))];
     };
-    return { minimap: list(q.minimap, `${n}.minimap`, /^(tour|motion)$/), strip: list(q.strip, `${n}.strip`, /^tour$/) };
+    return { minimap: list(q.minimap, `${n}.minimap`, /^(tour|motion|exterior|walk)$/), strip: list(q.strip, `${n}.strip`, /^tour$/) };
+  },
+  minimap: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const flag = (x: unknown, m: string) => {
+      if (typeof x !== 'boolean') throw new Error(`${m} : vrai ou faux attendu`);
+      return x;
+    };
+    return {
+      ...(q.title != null ? { title: str(q.title, `${n}.title`, /^[^<>]{0,60}$/) } : {}),
+      ...(q.expand != null ? { expand: flag(q.expand, `${n}.expand`) } : {}),
+      ...(q.works != null ? { works: flag(q.works, `${n}.works`) } : {}),
+      ...(q.invert != null ? { invert: flag(q.invert, `${n}.invert`) } : {}),
+    };
   },
   buttons: (v, n) =>
     idList(v, n, 32, (q, p) => {

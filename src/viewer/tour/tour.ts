@@ -186,10 +186,15 @@ export function createTour(opts: TourOptions) {
     };
   }
 
+  /** Retour au parcours suspendu (bulle d'un point ouverte en orbite) : temps déjà écoulé. */
+  let held: number | null = null;
   function setUserOrbit(on: boolean) {
+    exitProgress = 0;
+    lastDist = 0;
     orbitWanted = on;
     userOrbit.enabled = on && inputOn;
     user = null;
+    held = null;
     dragging = false;
     cubeMode = false;
   }
@@ -197,6 +202,8 @@ export function createTour(opts: TourOptions) {
   /** Retour en douceur vers le parcours, là où il s'était arrêté. */
   function beginReturn() {
     user = 'return';
+    exitProgress = 0;
+    lastDist = 0;
     cubeMode = false;
     ret = { t: 0, pos: camera.position.clone(), quat: camera.quaternion.clone() };
   }
@@ -276,13 +283,36 @@ export function createTour(opts: TourOptions) {
   const local = new Vector3();
   const half = new Vector3();
   /** Ramène `p` dans la boîte orientée (repère local tourné autour de la verticale). */
-  function clampToBox(p: Vector3, b: TourBounds) {
+  /** Ramène `p` dans la boîte, agrandie de `grow` m de chaque côté. */
+  function clampToBox(p: Vector3, b: TourBounds, grow = 0) {
     const a = MathUtils.degToRad(b.rotationY ?? 0);
     local.set(p.x - b.center[0], p.y - b.center[1], p.z - b.center[2]).applyAxisAngle(UP, -a);
-    half.set(b.size[0] / 2, b.size[1] / 2, b.size[2] / 2);
+    half.set(b.size[0] / 2 + grow, b.size[1] / 2 + grow, b.size[2] / 2 + grow);
     local.clamp(half.clone().negate(), half).applyAxisAngle(UP, a);
     p.set(local.x + b.center[0], local.y + b.center[1], local.z + b.center[2]);
   }
+  /**
+   * Limite adoucie : la caméra peut dépasser un peu la boîte (au plus `soft` m), puis y
+   * revient en douceur, au lieu de s'arrêter net. Renvoie le dépassement (m).
+   */
+  const inBox = new Vector3();
+  function softClamp(p: Vector3, b: TourBounds, dt: number) {
+    const soft = Math.min(4, 0.15 * Math.max(...b.size));
+    clampToBox(p, b, soft);
+    inBox.copy(p);
+    clampToBox(inBox, b);
+    const over = p.distanceTo(inBox);
+    p.lerp(inBox, 1 - Math.exp(-6 * dt));
+    return over;
+  }
+  /**
+   * Sortie par le dézoom (option de l'œuvre) : avancement 0–1. Monte tant qu'on dézoome
+   * contre la limite, redescend sinon ; à 1, retour à la vue extérieure.
+   */
+  let exitProgress = 0;
+  let exitPushAt = 0;
+  const EXIT_PUSH = 0.45; // dézoom cumulé (en part de la distance) pour sortir
+  let lastDist = 0;
 
   /** Point du parcours de la boucle à la distance courante. */
   function loopPoint(p: Phase, out: Vector3) {
@@ -306,11 +336,26 @@ export function createTour(opts: TourOptions) {
         // L'utilisateur a la main : orbite autour du focus, limitée à la boîte de l'œuvre.
         userOrbit.update(dt);
         if (w?.bounds) {
-          clampToBox(camera.position, w.bounds);
+          // Dézoom depuis l'image précédente (molette et pincement agissent entre deux images).
+          const d = camera.position.distanceTo(userOrbit.target);
+          const zoomOut = lastDist > 0 ? d / lastDist - 1 : 0;
+          const over = softClamp(camera.position, w.bounds, dt);
+          lastDist = camera.position.distanceTo(userOrbit.target);
           camera.lookAt(userOrbit.target);
+          const now = performance.now();
+          if (w.zoomOutExit && zoomOut > 1e-4 && over > 0.05) {
+            exitProgress = Math.min(1, exitProgress + zoomOut / EXIT_PUSH);
+            exitPushAt = now;
+            lastInteract = now;
+          } else if (now - exitPushAt > 600) exitProgress = Math.max(0, exitProgress - dt * 0.5);
+          if (exitProgress >= 1) {
+            exitProgress = 0;
+            stop();
+            return false;
+          }
         }
         const delay = cubeMode ? (cfg.cubeResumeMs ?? 5000) : cfg.resumeDelayMs;
-        if (!dragging && performance.now() - lastInteract > delay) {
+        if (!dragging && held === null && performance.now() - lastInteract > delay) {
           beginReturn();
           emit();
         }
@@ -450,12 +495,27 @@ export function createTour(opts: TourOptions) {
       lastInteract = performance.now();
       emit();
     },
+    /**
+     * Orbite libre : suspend (true) ou relance (false) le décompte du retour au parcours,
+     * là où il en était.
+     */
+    holdReturn(on: boolean) {
+      if (on && held === null) held = performance.now() - lastInteract;
+      else if (!on && held !== null) {
+        lastInteract = performance.now() - held;
+        held = null;
+      }
+    },
     /** Bouton retour : reprend tout de suite le parcours après une prise en main. */
     resume() {
       if (user !== 'drag') return;
       beginReturn();
       manualPause = false;
       emit();
+    },
+    /** Sortie par le dézoom en cours : 0–1 (0 : aucune). */
+    get exitProgress() {
+      return exitProgress;
     },
     get hasDragged() {
       return hasDragged;

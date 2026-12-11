@@ -18,7 +18,7 @@ type Item = {
   id: string;
   externalId?: string;
   infos?: { title: string; author: string; thumbnail: string };
-  parcours?: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[] };
+  parcours?: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[]; zoomOutExit?: boolean };
   hotspots?: TourHotspot[];
   blocks?: ContentBlock[];
 };
@@ -189,6 +189,21 @@ function WorkEditor({ name }: { name: string }) {
             />
             <Custom field={cameraPointsField} name={`${base}.parcours.cameraPoints`} value={parcours.cameraPoints} onChange={(cameraPoints) => patch({ parcours: { ...parcours, cameraPoints } })} />
             <Custom field={boundsField} name={`${base}.parcours.bounds`} value={parcours.bounds} onChange={(bounds) => patch({ parcours: { ...parcours, bounds } })} />
+            <label className="bo-check" title={parcours.bounds ? undefined : 'Demande une zone permise à la caméra (boîte ci-dessus)'}>
+              <input
+                type="checkbox"
+                checked={!!parcours.zoomOutExit}
+                disabled={!parcours.bounds}
+                onChange={(e) => {
+                  const { zoomOutExit: _old, ...rest } = parcours;
+                  patch({ parcours: e.currentTarget.checked ? { ...rest, zoomOutExit: true } : rest });
+                }}
+              />
+              <span>
+                Dézoomer pour revenir à la vue extérieure
+                <span className="bo-field__hint"> · en orbite libre, continuer de dézoomer contre la limite de la boîte</span>
+              </span>
+            </label>
           </div>
         )}
 

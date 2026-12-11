@@ -67,6 +67,9 @@ function ImageField({ value, name, onChange, hint }: { value: string; name: stri
   );
 }
 
+/** Surface au sol d'une forme (largeur × profondeur ; ellipse pour la sphère et le cylindre), en m². */
+const footprint = (f: TourZoneShape) => (f.shape === 'box' ? f.scale[0] * f.scale[2] : (Math.PI / 4) * f.scale[0] * f.scale[2]);
+
 const IMAGE_RE = /\.(webp|jpe?g|png|avif)$/i;
 /**
  * Diaporama de la bulle : images importées une à une ou depuis un dossier (triées par nom),
@@ -285,7 +288,9 @@ export function ZoneFields({ h, work, index, latest, patch }: { h: TourHotspot; 
             <div key={f.id} className="bo-item" style={{ padding: '6px 8px' }}>
               <div className="bo-item__head">
                 <span style={row}>
-                  {shapeIcon(f.shape)} {SHAPE_LABEL[f.shape]} <span style={muted}>{f.scale.map((v) => Math.round(v * 10) / 10).join(' × ')} m</span>
+                  {shapeIcon(f.shape)} {SHAPE_LABEL[f.shape]} <span style={muted}>
+                    {f.scale.map((v) => Math.round(v * 10) / 10).join(' × ')} m · {footprint(f).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m² au sol
+                  </span>
                 </span>
                 <span style={row}>
                   <ShapeGizmo markerKey={key} mode="translate" onChange={(t) => patchShape(f.id, { position: t.position })} />

@@ -30,11 +30,7 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
     if (viewer.ui.workIndex !== activeWork) viewer.ui.show('tour', activeWork);
   }, [viewer, screen, activeWork]);
 
-  const tabs: { id: InterfaceScreen | 'walk'; name: string; soon?: boolean }[] = [
-    { id: 'styles', name: 'Styles' },
-    ...SCREENS.map((s) => ({ id: s.id, name: s.name })),
-    { id: 'walk', name: 'Visite à pied', soon: true },
-  ];
+  const tabs: { id: InterfaceScreen; name: string; soon?: boolean }[] = [{ id: 'styles', name: 'Styles' }, ...SCREENS.map((s) => ({ id: s.id, name: s.name }))];
   const hint = screen === 'styles' ? 'Couleurs, arrondis, polices et composants, partagés par tous les écrans' : SCREENS.find((s) => s.id === screen)?.hint;
   const elements = <FieldGroup label="Éléments de l’écran" defaultExpanded>{fields.design}</FieldGroup>;
 
@@ -75,7 +71,17 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
         </>
       )}
 
-      {screen === 'exterior' && elements}
+      {(screen === 'exterior' || screen === 'walk') && elements}
+
+      {screen === 'minimap' && (
+        <>
+          {elements}
+          <FieldGroup label="Rotation du plan">
+            {fields.minimapRotDesktop}
+            {fields.minimapRotMobile}
+          </FieldGroup>
+        </>
+      )}
 
       {screen === 'tour' && (
         <>
@@ -120,10 +126,6 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
           <FieldGroup label="Plan (vue de dessus)">
             {fields.mapPlanRotDesktop}
             {fields.mapPlanRotMobile}
-          </FieldGroup>
-          <FieldGroup label="Mini-carte « Plans » (visite guidée)">
-            {fields.minimapRotDesktop}
-            {fields.minimapRotMobile}
           </FieldGroup>
         </>
       )}

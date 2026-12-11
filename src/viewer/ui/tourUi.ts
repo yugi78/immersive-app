@@ -75,7 +75,14 @@ export interface TourUiOptions {
   /** `occluders` : objets qui peuvent masquer ce point (absent : tous, liste vide : aucun). */
   lineOfSight?: (camera: PerspectiveCamera, to: Vector3, occluders?: readonly string[]) => boolean;
   /** Déplacement au sol (zones de marche) : disponible, en cours, entrer / sortir. */
-  walk?: { available(): boolean; active(): boolean; toggle(): void; leave(): void };
+  walk?: {
+    available(): boolean;
+    active(): boolean;
+    toggle(): void;
+    leave(): void;
+    /** Bonhomme à déposer : voile et zones (show), anneau sous le pointeur (hover), descente (at). */
+    drop?: { show(on: boolean): void; hover(x: number, y: number): boolean; at(x: number, y: number): boolean };
+  };
 }
 
 type Screen = 'exterior' | 'auto' | 'info';
@@ -192,8 +199,9 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
+    <button type="button" class="pv-round pv-round--dark pv-exitring" data-act="stop" aria-label="Revenir à la vue extérieure" tabindex="-1"><svg class="pv-exitring__ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg><span class="pv-exitring__icon">${ICONS.monument}</span></button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__mini"></div><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-tl" aria-label="Timeline">
@@ -374,6 +382,18 @@ export function createTourUi(o: TourUiOptions) {
   /** Parcours animé, regard libre au dernier affichage (l'interface suit leurs changements). */
   let motionShown = false;
   let lookShown = false;
+  /**
+   * Boutons du parcours animé : masqués sans parcours. Œuvre ouverte depuis le parcours :
+   * « Retour à la visite » (reprise là où on l'a quitté) ; depuis la vue extérieure :
+   * « Visite guidée » à la place (menu des zones). Après chaque reconstruction des barres aussi.
+   */
+  function syncMotionButtons() {
+    const avail = !!o.motion?.available();
+    const resumable = avail && !!o.motion?.canResume();
+    root.querySelectorAll<HTMLElement>('[data-act="motion"]').forEach((b) => (b.style.display = avail ? '' : 'none'));
+    root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = resumable ? '' : 'none'));
+    root.querySelectorAll<HTMLElement>('[data-alt="back"]').forEach((b) => (b.style.display = avail && !resumable ? '' : 'none'));
+  }
   function applyScreen() {
     const inTour = screen !== 'exterior';
     // Entrée et sortie (passage extérieur ↔ intérieur) : aucune interface, la
@@ -392,18 +412,15 @@ export function createTourUi(o: TourUiOptions) {
     const sheetOn = sheet !== null;
     root.classList.toggle('is-motion', inMotion);
     root.classList.toggle('is-msheet', sheetOn);
-    root.querySelectorAll<HTMLElement>('[data-act="motion"]').forEach((b) => (b.style.display = o.motion?.available() ? '' : 'none'));
     const free = status.state === 'idle' && !collectionOpen && !mapOpen && !sheetOn;
-    fade(el.start, free && !inMotion);
+    // Au sol : la barre de l'écran « Visite à pied » remplace celle de la vue extérieure.
+    const walkOn = free && !inMotion && !!o.walk?.active();
+    fade(el.start, free && !inMotion && !walkOn);
+    if (xbars.walk) fade(xbars.walk, walkOn);
     const motionUi = free && inMotion && !looking;
     fade(el.mbar, motionUi);
     fade(el.lookResume, free && looking);
-    // Œuvre ouverte depuis le parcours : « Retour à la visite » (reprise là où on l'a quitté) ;
-    // depuis la vue extérieure : « Visite guidée » à la place (menu des zones).
-    const avail = !!o.motion?.available();
-    const resumable = avail && !!o.motion?.canResume();
-    root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = resumable ? '' : 'none'));
-    root.querySelectorAll<HTMLElement>('[data-alt="back"]').forEach((b) => (b.style.display = avail && !resumable ? '' : 'none'));
+    syncMotionButtons();
     // Barres des fenêtres (carte, collection, « À propos ») : la plus haute ouverte.
     const top: BarScreen | null = aboutOpen ? 'about' : collectionOpen ? 'collection' : mapOpen ? 'map' : null;
     for (const sc of ['map', 'collection', 'about'] as BarScreen[]) if (xbars[sc]) fade(xbars[sc]!, top === sc);
@@ -422,12 +439,15 @@ export function createTourUi(o: TourUiOptions) {
     root.classList.toggle('has-strip', stripOn && bottom);
     fade(el.bottom, bottom && stripOn, { y: bottom ? 0 : 16 });
     fade(el.tbar, bottom);
-    const mm = (bottom && !!panels?.minimap.includes('tour')) || (motionUi && !!panels?.minimap.includes('motion'));
+    // Mini-carte : vue au sol et vue extérieure (en bas à gauche), visite et parcours (ligne du bas).
+    const mmWalk = walkOn && !!panels?.minimap.includes('walk');
+    const mmExt = free && !inMotion && !walkOn && !!panels?.minimap.includes('exterior');
+    const mm = (bottom && !!panels?.minimap.includes('tour')) || (motionUi && !!panels?.minimap.includes('motion')) || mmWalk || mmExt;
     // Ligne du bas (boutons, timeline, mini-carte) : celle de la visite ou du parcours.
     const dock = (tour.active ? el.tbar : el.mbar).querySelector<HTMLElement>('.pv-dock')!;
     const tlSlot = dock.querySelector<HTMLElement>('.pv-dock__tl')!;
     if (el.tl.parentElement !== tlSlot) tlSlot.appendChild(el.tl);
-    const mapSlot = dock.querySelector<HTMLElement>('.pv-dock__map')!;
+    const mapSlot = mmWalk && xbars.walk ? xbars.walk.querySelector<HTMLElement>('.pv-bar__mini')! : mmExt ? el.start.querySelector<HTMLElement>('.pv-bar__mini')! : dock.querySelector<HTMLElement>('.pv-dock__map')!;
     if (el.minimap.parentElement !== mapSlot) mapSlot.appendChild(el.minimap);
     fade(el.minimap, mm && !!o.minimap);
     // Masquée : elle ne garde pas sa place dans la ligne du bas.
@@ -448,11 +468,16 @@ export function createTourUi(o: TourUiOptions) {
     fade(el.arrows, show && screen === 'auto');
     // « À propos » : vue extérieure seulement.
     fade(el.aboutBtn, free && !inMotion);
-    // Vue extérieure et parcours animé : points d'œuvre.
-    const ext = free;
+    // Sur une œuvre (parcours ou orbite libre) : ses points d'intérêt et, en noir, les points
+    // des autres œuvres. Vue extérieure et parcours animé : points d'œuvre.
+    const onWork = inTour && screen === 'auto' && status.state === 'loop' && !transition && !mapOpen && (show || status.userControl);
+    extOnWork = onWork;
+    el.extDots.classList.toggle('is-onwork', onWork);
+    el.hotspots.classList.toggle('is-orbit', status.userControl);
+    const ext = free || onWork;
     extShown = ext;
     fade(el.extDots, ext);
-    fade(el.hotspots, show && screen === 'auto' && status.state === 'loop');
+    fade(el.hotspots, onWork);
     if (screen === 'info' && show) {
       revealInfo();
       requestAnimationFrame(() => updateScrollThumb(el.infoScroll, el.infoThumb));
@@ -532,8 +557,30 @@ export function createTourUi(o: TourUiOptions) {
     markMinimap();
   }
 
+  // ---- Sortie par le dézoom (orbite libre) : bouton de la vue extérieure et anneau ----------
+  const exitRing = root.querySelector<HTMLElement>('.pv-exitring')!;
+  const exitArc = exitRing.querySelector<SVGCircleElement>('circle')!;
+  const EXIT_C = 2 * Math.PI * 28;
+  exitArc.style.strokeDasharray = `${EXIT_C}`;
+  let exiting = false;
+  function updateExitRing() {
+    const p = status.userControl && !mapOpen ? tour.exitProgress : 0;
+    const on = p > 0.01;
+    if (on !== exiting) {
+      exiting = on;
+      // Même icône que le bouton de la vue extérieure (design compris).
+      const icon = root.querySelector('.pv-home svg');
+      if (on && icon) exitRing.querySelector('.pv-exitring__icon')!.innerHTML = icon.outerHTML;
+      root.classList.toggle('is-exiting', on);
+      exitRing.tabIndex = on ? 0 : -1;
+    }
+    exitArc.style.strokeDashoffset = `${EXIT_C * (1 - p)}`;
+  }
+
   // ---- Vue extérieure : points d'œuvre ------------------------------------------------
   let extShown = false;
+  /** Points d'œuvre affichés sur une œuvre : celui de l'œuvre en cours est masqué. */
+  let extOnWork = false;
   interface ExtDot {
     btn: HTMLButtonElement;
     pos: Vector3;
@@ -604,7 +651,8 @@ export function createTourUi(o: TourUiOptions) {
       const onScreen = ndc.z < 1 && Math.abs(ndc.x) < 0.95 && Math.abs(ndc.y) < 0.95;
       const cs = cutState(d.pos);
       const seen = cs === 'beyond' || (cs === null && (sight.get(j) ?? true));
-      d.a += ((onScreen && seen ? 1 : 0) - d.a) * k;
+      const own = extOnWork && j === workIndex;
+      d.a += ((onScreen && seen && !own ? 1 : 0) - d.a) * k;
       d.btn.style.opacity = d.a.toFixed(3);
       d.btn.style.visibility = d.a < 0.02 ? 'hidden' : '';
       d.btn.style.transform = `translate(${((ndc.x + 1) / 2) * W}px, ${((1 - ndc.y) / 2) * H}px)`;
@@ -721,6 +769,8 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Points d'intérêt -----------------------------------------------------------
   interface HotspotView {
     pos: Vector3;
+    /** Échelle affichée (orbite libre : points réduits), lissée. */
+    sk?: number;
     /** Durée propre au point (ms), sinon durée générale. */
     durationMs?: number;
     def: TourHotspot;
@@ -776,7 +826,11 @@ export function createTourUi(o: TourUiOptions) {
       dot.dataset.spot = String(k);
       dot.setAttribute('aria-label', `Point d'intérêt ${k + 1}`);
       // Point « zone » déjà actif : 2e clic sur la miniature → bulle.
-      dot.addEventListener('click', () => (h.kind === 'zone' && k === active ? openZoneCard(k) : activate(k)));
+      dot.addEventListener('click', () => {
+        // Orbite libre : le point touché s'affiche (point « zone » : bulle et zone tout de suite).
+        if (status.userControl) return pickInOrbit(k);
+        return h.kind === 'zone' && k === active ? openZoneCard(k) : activate(k);
+      });
       const text = document.createElement('div');
       text.className = 'pv-spot__text';
       text.textContent = h.text;
@@ -831,12 +885,32 @@ export function createTourUi(o: TourUiOptions) {
       gsap.from(textSplit.words, { autoAlpha: 0, y: 8, duration: 0.45, ease: 'power2.out', stagger: 0.02 });
     }
   }
+  /**
+   * Orbite libre autour de l'œuvre : points noirs et plus petits, sans défilement ; seul le
+   * point touché s'affiche (-1 : aucun).
+   */
+  let picked = -1;
+  const current = () => (status.userControl ? picked : active);
+  function pickInOrbit(k: number) {
+    const h = spots[k]?.def;
+    if (!h) return;
+    picked = k;
+    if (h.kind === 'zone') {
+      // Le parcours reprendra sur ce point.
+      active = k;
+      cycle = 0;
+      markSpots();
+      openZoneCard(k);
+    } else activate(k);
+  }
   function markSpots() {
+    const cur = current();
     spots.forEach((s, j) => {
-      s.dot.classList.toggle('is-active', j === active);
-      s.text.classList.toggle('is-active', j === active);
-      s.link?.classList.toggle('is-active', j === active);
-      if (j !== active) s.tinit = false;
+      s.dot.classList.toggle('is-active', j === cur);
+      s.text.classList.toggle('is-active', j === cur);
+      s.link?.classList.toggle('is-active', j === cur);
+      // Point redevenu actif : il repart de sa vraie place (pas d'une ancienne position lissée).
+      if (j !== cur) s.tinit = s.init = false;
     });
   }
 
@@ -903,7 +977,9 @@ export function createTourUi(o: TourUiOptions) {
   function updateHotspots(dt: number) {
     // Zone éclairée : celle du point actif, sur l'œuvre, écran du parcours seulement.
     // Orbite libre autour de l'œuvre (prise en main) : la zone s'efface, et revient avec le parcours.
-    o.setZone?.(spots.length && screen === 'auto' && status.state === 'loop' && !status.userControl ? (spots[active]?.def ?? null) : null);
+    // En orbite libre, seulement celle du point dont la bulle est ouverte.
+    const zoneOf = status.userControl ? (zcard >= 0 ? spots[zcard]?.def : null) : spots[active]?.def;
+    o.setZone?.(spots.length && screen === 'auto' && status.state === 'loop' ? (zoneOf ?? null) : null);
     if (!spots.length || screen !== 'auto' || status.state !== 'loop') {
       if (zcard >= 0) closeZoneCard();
       return;
@@ -913,7 +989,13 @@ export function createTourUi(o: TourUiOptions) {
     const cx = (safe.left + safe.right) / 2;
     const cy = (safe.top + safe.bottom) / 2;
     const k = 1 - Math.exp(-12 * dt);
+    const cur = current();
+    // Orbite libre : points inactifs réduits. Échelle placée APRÈS la position dans la
+    // transformation (une propriété CSS « scale » réduirait aussi la position).
+    const kScale = 1 - Math.exp(-10 * dt);
     spots.forEach((s, j) => {
+      s.sk = (s.sk ?? 1) + ((status.userControl && j !== cur ? 0.75 : 1) - (s.sk ?? 1)) * kScale;
+      const sc = Math.abs(s.sk - 1) > 1e-3 ? ` scale(${s.sk.toFixed(3)})` : '';
       camSpace.copy(s.pos).applyMatrix4(cam().matrixWorldInverse);
       const behind = camSpace.z > 0;
       ndc.copy(s.pos).project(cam());
@@ -925,9 +1007,9 @@ export function createTourUi(o: TourUiOptions) {
         y = cy - (y - cy) * 1e3;
       }
       const inside = !behind && x >= safe.left && x <= safe.right && y >= safe.top && y <= safe.bottom;
-      if (j !== active) {
+      if (j !== cur) {
         s.dot.style.visibility = inside ? '' : 'hidden';
-        s.dot.style.transform = `translate(${x}px, ${y}px)`;
+        s.dot.style.transform = `translate(${x}px, ${y}px)${sc}`;
         return;
       }
       if (!inside) {
@@ -947,7 +1029,7 @@ export function createTourUi(o: TourUiOptions) {
       s.y += (y - s.y) * k;
       s.dot.style.visibility = '';
       s.dot.classList.toggle('is-edge', !inside);
-      s.dot.style.transform = `translate(${s.x}px, ${s.y}px)`;
+      s.dot.style.transform = `translate(${s.x}px, ${s.y}px)${sc}`;
       if (s.hull && placeZoneText(s, k)) return;
       if (s.link) s.link.style.visibility = 'hidden';
       // Texte à droite et au-dessus du point, retourné près des bords.
@@ -1071,6 +1153,8 @@ export function createTourUi(o: TourUiOptions) {
     zc.goText.textContent = c.button || 'Découvrir l’intérieur';
     zc.go.style.display = c.video || c.html ? '' : 'none';
     el.hotspots.classList.add('has-card');
+    // Orbite libre : on y reste tant que la bulle est ouverte.
+    tour.holdReturn(true);
     placeZoneCard();
     gsap.fromTo(el.zcard, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: D(0.35), ease: 'power2.out', overwrite: true });
   }
@@ -1080,6 +1164,11 @@ export function createTourUi(o: TourUiOptions) {
     zcard = -1;
     stopSlides();
     el.hotspots.classList.remove('has-card');
+    tour.holdReturn(false);
+    if (status.userControl && picked >= 0) {
+      picked = -1;
+      markSpots();
+    }
     gsap.to(el.zcard, { autoAlpha: 0, duration: D(0.2), overwrite: true });
   }
   /** Diaporama de la bulle : une image après l'autre, en fondu. */
@@ -1514,6 +1603,15 @@ export function createTourUi(o: TourUiOptions) {
     g.restore();
     planAspect = w / h;
     fitMinimap();
+    // Titre, bouton d'agrandissement, points des œuvres : onglet Interface › Mini-carte.
+    const md = o.design?.().minimap;
+    const title = md?.title ?? 'Plans';
+    const head = el.minimap.querySelector<HTMLElement>('.pv-minimap__head')!;
+    head.querySelector('span')!.textContent = title;
+    const expand = head.querySelector<HTMLElement>('.pv-minimap__expand')!;
+    expand.style.display = md?.expand === false ? 'none' : '';
+    head.style.display = !title && md?.expand === false ? 'none' : '';
+    el.minimapDots.style.display = md?.works === false ? 'none' : '';
     el.minimapDots.innerHTML = o
       .works()
       .map((wk, i) => {
@@ -1750,6 +1848,109 @@ export function createTourUi(o: TourUiOptions) {
     { capture: true, passive: true },
   );
 
+  // ---- Bonhomme à déposer (vue extérieure) -------------------------------------------
+  // On l'attrape dans le bouton « Au sol » et on le lâche sur une zone de marche (en bleu) :
+  // la caméra descend à cet endroit. Un simple clic sur le bouton montre les zones et une
+  // bulle « Posez le bonhomme sur le sol » ; toucher une zone y descend aussi.
+  const peg = document.createElement('div');
+  peg.className = 'pv-peg';
+  peg.setAttribute('aria-hidden', 'true');
+  peg.innerHTML = ICONS.walkGrab;
+  const pegBubble = document.createElement('div');
+  pegBubble.className = 'pv-pegbubble';
+  pegBubble.setAttribute('role', 'status');
+  pegBubble.innerHTML = '<b>Posez le bonhomme sur le sol</b><small></small>';
+  root.append(peg, pegBubble);
+  gsap.set([peg, pegBubble], { autoAlpha: 0 });
+  let pegHelp = false;
+  let pegNoClick = false;
+  let pegDrag: { id: number; x0: number; y0: number; btn: HTMLElement; on: boolean } | null = null;
+  const onCanvas = (e: Event) => (e.target as Element | null)?.tagName === 'CANVAS';
+  /** Le bonhomme peut être posé : vue extérieure, zones de marche, pas déjà au sol. */
+  const canDrop = () =>
+    !!o.walk?.drop && o.walk.available() && !o.walk.active() && status.state === 'idle' && !mapOpen && !collectionOpen && !aboutOpen && !zonesOpen && !o.motion?.active();
+  const walkBtn = () => [...root.querySelectorAll<HTMLElement>('.pv-start [data-act="walk"]')].find((b) => b.offsetParent) ?? null;
+  function pegHelpOn(on: boolean) {
+    pegHelp = on;
+    o.walk?.drop?.show(on || !!pegDrag?.on);
+    root.classList.toggle('is-peghelp', on);
+    if (on) {
+      pegBubble.querySelector('small')!.textContent = COARSE.matches ? 'Glissez-le sur une zone bleue, ou touchez la zone' : 'Glissez-le sur une zone bleue, ou cliquez la zone';
+      placePegBubble();
+    }
+    gsap.to(pegBubble, { autoAlpha: on ? 1 : 0, y: on ? 0 : 6, duration: D(on ? 0.3 : 0.2), ease: on ? 'back.out(2)' : 'power2.in' });
+  }
+  /** Bulle au-dessus du bouton, sa pointe vers le bonhomme. */
+  function placePegBubble() {
+    const b = walkBtn();
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    const rr = root.getBoundingClientRect();
+    const w = pegBubble.offsetWidth;
+    const cx = r.left + r.width / 2 - rr.left;
+    const x = Math.min(Math.max(cx - w / 2, 10), rr.width - w - 10);
+    pegBubble.style.left = `${x}px`;
+    pegBubble.style.top = `${r.top - rr.top - pegBubble.offsetHeight - 14}px`;
+    pegBubble.style.setProperty('--tip', `${cx - x}px`);
+  }
+  function movePeg(x: number, y: number) {
+    const rr = root.getBoundingClientRect();
+    peg.style.left = `${x - rr.left}px`;
+    peg.style.top = `${y - rr.top}px`;
+    peg.classList.toggle('is-ok', !!o.walk?.drop?.hover(x, y));
+  }
+  root.addEventListener('pointerdown', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act="walk"]');
+    if (!b || pegDrag || !canDrop() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    pegDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, btn: b, on: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (pegDrag && e.pointerId === pegDrag.id) {
+      if (!pegDrag.on && Math.hypot(e.clientX - pegDrag.x0, e.clientY - pegDrag.y0) > 6) {
+        // Attrapé : le bonhomme quitte le bouton et suit le pointeur, les zones s'affichent.
+        pegDrag.on = true;
+        pegDrag.btn.classList.add('is-grabbed');
+        root.classList.add('is-pegging');
+        if (pegHelp) gsap.to(pegBubble, { autoAlpha: 0, duration: D(0.15) });
+        o.walk?.drop?.show(true);
+        gsap.killTweensOf(peg);
+        gsap.fromTo(peg, { autoAlpha: 0, scale: 0.6 }, { autoAlpha: 1, scale: 1, duration: D(0.18), ease: 'back.out(2)' });
+      }
+      if (pegDrag.on) {
+        e.preventDefault();
+        movePeg(e.clientX, e.clientY);
+      }
+    } else if (pegHelp && onCanvas(e)) o.walk?.drop?.hover(e.clientX, e.clientY);
+  });
+  const pegUp = (e: PointerEvent) => {
+    if (!pegDrag || e.pointerId !== pegDrag.id) return;
+    const d = pegDrag;
+    pegDrag = null;
+    if (!d.on) return;
+    pegNoClick = true;
+    window.setTimeout(() => (pegNoClick = false), 400);
+    d.btn.classList.remove('is-grabbed');
+    root.classList.remove('is-pegging');
+    gsap.to(peg, { autoAlpha: 0, scale: 0.6, duration: D(0.2) });
+    // Lâché sur une zone : descente ; ailleurs, l'aide reste (ou apparaît) pour recommencer.
+    if (e.type === 'pointerup' && o.walk?.drop?.at(e.clientX, e.clientY)) return pegHelpOn(false);
+    pegHelpOn(true);
+  };
+  window.addEventListener('pointerup', pegUp);
+  window.addEventListener('pointercancel', pegUp);
+  // Aide affichée : toucher une zone y descend ; toucher ailleurs (sans glisser) ferme l'aide.
+  let pegTap: { id: number; x: number; y: number } | null = null;
+  o.container.addEventListener('pointerdown', (e) => {
+    if (pegHelp && onCanvas(e)) pegTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  o.container.addEventListener('pointerup', (e) => {
+    const t = pegTap;
+    pegTap = null;
+    if (!pegHelp || !t || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) return;
+    o.walk?.drop?.at(e.clientX, e.clientY);
+    pegHelpOn(false);
+  });
+
   /** État du déplacement au sol (bouton « Au sol » / « Vue aérienne »). */
   const walkState = () => (o.walk?.available() ? (o.walk.active() ? 2 : 1) : 0);
   let walkShown = walkState();
@@ -1804,8 +2005,8 @@ export function createTourUi(o: TourUiOptions) {
       case 'walk':
         if (!o.walk?.available() || screen === 'tour' || screen === 'motion') return null;
         return o.walk.active()
-          ? { act: 'walk', el: 'walk', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' ? 'text' : 'pill' }
-          : { act: 'walk', el: 'walk', label: 'Au sol', icon: ICONS.walk, shape: screen === 'exterior' ? 'text' : 'pill' };
+          ? { act: 'walk', el: 'walk', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' }
+          : { act: 'walk', el: 'walk', label: 'Au sol', icon: ICONS.walk, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' };
       case 'orbit':
         // Visite : tourner autour de l'œuvre ; parcours : regarder autour (regard libre).
         if (screen === 'tour') return { act: 'orbit', el: 'orbit', label: 'Observer', icon: ICONS.cube, shape: 'pill', cls: 'pv-orbit' };
@@ -1851,7 +2052,7 @@ export function createTourUi(o: TourUiOptions) {
       const h = document.createElement('div');
       h.className = 'pv-bar pv-xbar';
       h.dataset.bar = screen;
-      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
+      h.innerHTML = '<div class="pv-bar__mini"></div><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
       gsap.set(h, { autoAlpha: 0 });
       xbars[screen] = h;
     }
@@ -2188,6 +2389,14 @@ export function createTourUi(o: TourUiOptions) {
     if (s !== 'about' && aboutOpen) openAbout(false);
     if (s !== 'map' && mapOpen) mapUi?.close();
     if (s !== 'motion' && o.motion?.active()) o.motion.stop();
+    // Visite à pied (et sa mini-carte) : l'aperçu descend au sol ; autre écran : il en remonte.
+    const ground = s === 'walk' || s === 'minimap';
+    if (!ground && o.walk?.active()) o.walk.leave();
+    if (ground) {
+      if (tour.active) tour.stop();
+      if (o.walk?.available() && !o.walk.active()) o.walk.toggle();
+      return;
+    }
     if (s === 'motion') {
       if (tour.active) tour.cancel();
       if (!o.motion?.active()) o.motion?.start();
@@ -2229,6 +2438,10 @@ export function createTourUi(o: TourUiOptions) {
     },
     // Au sol ↔ vue aérienne.
     walk: () => {
+      // Juste après un glisser-déposer : le clic qui suit ne compte pas.
+      if (pegNoClick) return void (pegNoClick = false);
+      // Vue extérieure : un clic montre où poser le bonhomme (voile, zones en bleu, bulle).
+      if (!o.walk?.active() && canDrop()) return pegHelpOn(!pegHelp);
       closeOverlays();
       o.walk?.toggle();
     },
@@ -2321,7 +2534,8 @@ export function createTourUi(o: TourUiOptions) {
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Escape') {
-      if (panelOpen) closeZonePanel();
+      if (pegHelp) pegHelpOn(false);
+      else if (panelOpen) closeZonePanel();
       else if (zcard >= 0) closeZoneCard();
       else if (lightOpen) closeLightbox();
       else if (sheet !== null) closeSheet();
@@ -2374,6 +2588,12 @@ export function createTourUi(o: TourUiOptions) {
     // Entrée dans la visite : l'en-tête reprend l'œuvre (le parcours a pu y afficher une autre).
     if (s.index >= 0 && (s.index !== workIndex || prev.state === 'idle')) setWork(s.index);
     hidden = s.userControl;
+    // Entrée ou sortie de l'orbite libre : plus de point touché, bulle refermée.
+    if (s.userControl !== prev.userControl) {
+      picked = -1;
+      if (zcard >= 0) closeZoneCard();
+      markSpots();
+    }
     // Nouvelle entrée depuis l'extérieur : la main d'arrivée pourra s'afficher.
     if (s.state === 'enter' && prev.state !== 'enter') arrivalHand = false;
     // Glisser pendant la main : elle disparaît (le geste est compris).
@@ -2392,6 +2612,7 @@ export function createTourUi(o: TourUiOptions) {
   function applyDesign() {
     if (!o.design) return;
     buildBars();
+    syncMotionButtons();
     tagUi(root, o.design());
   }
 
@@ -2427,10 +2648,16 @@ export function createTourUi(o: TourUiOptions) {
     /** Chaque image, après la mise à jour de la caméra. */
     update(dt: number) {
       // Marche commencée ou finie, zones ajoutées : le bouton « Au sol » change.
+      // Aide du bonhomme : suit le bouton ; fermée si l'écran change.
+      if (pegHelp) {
+        if (!canDrop()) pegHelpOn(false);
+        else placePegBubble();
+      }
       if (walkState() !== walkShown) {
         const was = walkShown;
         walkShown = walkState();
         applyDesign();
+        applyScreen();
         // Arrivée au sol : aide aux gestes ; départ : effacée.
         if (walkShown === 2 && was !== 2) walkHint(true);
         else if (walkShown !== 2) walkHint(false);
@@ -2455,6 +2682,7 @@ export function createTourUi(o: TourUiOptions) {
       }
       updateHotspots(dt);
       updateExtDots(dt);
+      updateExitRing();
       mapUi?.update(dt);
     },
     /** Œuvres ou réglages d'interface modifiés (back-office). */
@@ -2472,7 +2700,12 @@ export function createTourUi(o: TourUiOptions) {
     },
     /** Écran affiché (back-office). */
     currentScreen: (): ScreenId =>
-      zonesOpen ? 'zones' : collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : 'exterior',
+      zonesOpen ? 'zones' : collectionOpen ? 'collection' : aboutOpen ? 'about' : mapOpen ? 'map' : tour.active ? 'tour' : o.motion?.active() ? 'motion' : o.walk?.active() ? 'walk' : 'exterior',
+    /** Mini-carte redessinée (objets, couleurs) ou réglages changés : reprise. */
+    minimapChanged() {
+      layoutMinimap();
+      applyScreen();
+    },
     closeMap: () => mapUi?.close(),
     initialIndex: () => (o.hash ? workFromHash() : -1),
     dispose() {

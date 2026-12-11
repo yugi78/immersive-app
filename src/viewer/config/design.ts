@@ -77,18 +77,18 @@ export interface DesignIcon {
 /** Boutons d'une barre d'écran : actions disponibles. */
 export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit' | 'back' | 'walk';
 export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?: BarScreen[] }[] = [
-  { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée', screens: ['exterior', 'motion', 'map', 'collection', 'about'] },
-  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior', 'tour', 'map', 'collection', 'about'] },
-  { id: 'map', name: 'Carte', hint: 'Ouvre la carte interactive (visite guidée : sur mobile, l’écran large a la mini-carte)', screens: ['exterior', 'motion', 'tour', 'collection', 'about'] },
-  { id: 'collection', name: 'Collection', hint: 'Ouvre la collection', screens: ['exterior', 'motion', 'tour', 'map', 'about'] },
-  { id: 'about', name: 'À propos', hint: 'Ouvre les crédits', screens: ['exterior', 'motion', 'tour', 'map', 'collection'] },
+  { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée', screens: ['exterior', 'walk', 'motion', 'map', 'collection', 'about'] },
+  { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior', 'walk', 'tour', 'map', 'collection', 'about'] },
+  { id: 'map', name: 'Carte', hint: 'Ouvre la carte interactive (la mini-carte, elle, se coche dans « Panneaux »)', screens: ['exterior', 'walk', 'motion', 'tour', 'collection', 'about'] },
+  { id: 'collection', name: 'Collection', hint: 'Ouvre la collection', screens: ['exterior', 'walk', 'motion', 'tour', 'map', 'about'] },
+  { id: 'about', name: 'À propos', hint: 'Ouvre les crédits', screens: ['exterior', 'walk', 'motion', 'tour', 'map', 'collection'] },
   { id: 'exit', name: 'Sortie (monument)', hint: 'Revient à la vue extérieure', screens: ['motion', 'tour', 'map', 'collection', 'about'] },
   { id: 'pause', name: 'Pause / lecture du parcours', hint: 'Met en pause le parcours animé, ou le relance', screens: ['motion'] },
   { id: 'tourpause', name: 'Pause / lecture de la visite', hint: 'Met en pause la visite guidée', screens: ['tour'] },
   { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
   { id: 'orbit', name: 'Observer', hint: 'Visite : tourner autour de l’œuvre ; parcours : regarder autour (le parcours s’arrête)', screens: ['tour', 'motion'] },
   { id: 'back', name: 'Retour au parcours', hint: 'Revient au parcours animé, là où on l’avait quitté pour l’œuvre', screens: ['tour'] },
-  { id: 'walk', name: 'Au sol', hint: 'Déplacement au sol dans les zones de marche (affiché s’il y en a) ; pendant la marche : retour à la vue aérienne', screens: ['exterior', 'map', 'collection', 'about'] },
+  { id: 'walk', name: 'Au sol / Vue aérienne', hint: 'Déplacement au sol dans les zones de marche (affiché s’il y en a) ; pendant la marche : retour à la vue aérienne', screens: ['exterior', 'walk', 'map', 'collection', 'about'] },
 ];
 /** Groupes d'une barre (de gauche à droite), et placement libre (n'importe où à l'écran). */
 export type BarGroup = 'left' | 'center' | 'right' | 'free';
@@ -121,11 +121,25 @@ const DEFAULT_POS: Record<string, { desktop: [number, number]; mobile: [number, 
 /** Position libre d'un élément : la sienne, sinon celle d'origine, sinon le centre de l'écran. */
 export const freePosOf = (d: Pick<DesignConfig, 'elements'>, elementId: string, device: 'desktop' | 'mobile'): [number, number] =>
   d.elements[elementId]?.pos?.[device] ?? DEFAULT_POS[elementId]?.[device] ?? DEFAULT_FREE_POS;
+/** Écrans où la mini-carte peut s'afficher. */
+export type MinimapScreen = 'tour' | 'motion' | 'exterior' | 'walk';
 /** Panneaux de l'interface, par écran : mini-carte « Plans », bandeau des œuvres (réintroductible). */
 export interface DesignPanels {
-  minimap: ('tour' | 'motion')[];
+  minimap: MinimapScreen[];
   strip: 'tour'[];
 }
+/** Mini-carte : titre, bouton d'agrandissement (ouvre la carte), points des œuvres, couleurs. */
+export interface MinimapDesign {
+  /** Texte au-dessus du plan ; vide : pas de titre. */
+  title: string;
+  /** Bouton d'agrandissement (ouvre la carte) ; son icône : élément « mapexpand ». */
+  expand: boolean;
+  /** Points des œuvres sur le plan (sinon la position de la caméra seule). */
+  works: boolean;
+  /** Plan en négatif (effet « rayon X ») ; sinon couleurs d'origine. */
+  invert: boolean;
+}
+export const DEFAULT_MINIMAP: MinimapDesign = { title: 'Plans', expand: true, works: true, invert: true };
 export const elementBarItem = (elementId: string): BarItem | null =>
   elementId.startsWith('btn-') ? (`btn:${elementId.slice(4)}` as BarItem) : (ELEMENT_ITEM[elementId] ?? null);
 /** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
@@ -175,8 +189,8 @@ export interface CustomButton {
 /** Adresse autorisée pour un bouton (pas de javascript:). */
 export const safeLink = (u: string | undefined) => (u && /^(https?:\/\/|mailto:|tel:|\/)[^\s"'<>]{0,500}$/i.test(u) ? u : '');
 /** Écrans dont la barre se compose dans le back-office (tous ceux de l'expérience). */
-export type BarScreen = 'exterior' | 'motion' | 'tour' | 'map' | 'collection' | 'about';
-export const BAR_SCREENS: BarScreen[] = ['exterior', 'motion', 'tour', 'map', 'collection', 'about'];
+export type BarScreen = 'exterior' | 'walk' | 'motion' | 'tour' | 'map' | 'collection' | 'about';
+export const BAR_SCREENS: BarScreen[] = ['exterior', 'walk', 'motion', 'tour', 'map', 'collection', 'about'];
 export const isBarScreen = (s: string): s is BarScreen => (BAR_SCREENS as string[]).includes(s);
 /** Boutons d'une barre, tous groupes confondus (angle compris). */
 export const barItems = (b: Partial<BarConfig>) => [...(b.left ?? []), ...(b.center ?? []), ...(b.right ?? []), ...(b.free ?? []), ...(b.corner ? [b.corner] : []), ...(b.top ? [b.top] : [])];
@@ -196,19 +210,23 @@ export interface DesignConfig {
   buttons: CustomButton[];
   /** Panneaux affichés (mini-carte, bandeau) selon l'écran. */
   panels: DesignPanels;
+  /** Contenu de la mini-carte. */
+  minimap: MinimapDesign;
 }
 
 /** Écrans de l'interface publique (onglets de l'onglet Interface). */
-export type ScreenId = 'start' | 'exterior' | 'tour' | 'motion' | 'zones' | 'map' | 'collection' | 'about';
+export type ScreenId = 'start' | 'exterior' | 'walk' | 'tour' | 'motion' | 'zones' | 'map' | 'collection' | 'about' | 'minimap';
 export const SCREENS: { id: ScreenId; name: string; hint: string }[] = [
   { id: 'start', name: 'Démarrage', hint: 'Écran affiché avant l’expérience : titre, description, bouton' },
   { id: 'exterior', name: 'Vue extérieure', hint: 'Orbite autour du monument : barre de départ, points des œuvres' },
+  { id: 'walk', name: 'Visite à pied', hint: 'Vue au sol : boutons et mini-carte (l’aperçu passe au sol)' },
   { id: 'tour', name: 'Visite guidée', hint: 'Œuvres, points d’intérêt, bandeau, commandes' },
   { id: 'motion', name: 'Parcours animé', hint: 'Plans de caméra enchaînés (réglés dans Expérience › Modes)' },
   { id: 'zones', name: 'Parcours de visite', hint: 'Menu des zones du parcours (au moins deux zones)' },
   { id: 'map', name: 'Carte', hint: 'Carte interactive, points de vue, mini-carte' },
   { id: 'collection', name: 'Collection', hint: 'Grille de toutes les œuvres' },
   { id: 'about', name: 'À propos', hint: 'Crédits' },
+  { id: 'minimap', name: 'Mini-carte', hint: 'Plan vu de dessus et position de la caméra : objets dessinés, titre, bouton d’agrandissement' },
 ];
 
 /**
@@ -255,7 +273,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
   { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], label: 'Pause', shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
-  { id: 'walk', name: 'Bouton « Au sol »', kind: 'button', component: 'bouton-sombre', label: 'Au sol', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché s’il y a des zones de marche (onglet Scène) ; pendant la marche, il devient « Vue aérienne »' },
+  { id: 'walk', name: 'Bouton « Au sol »', kind: 'button', component: 'bouton-sombre', label: 'Au sol', screens: ['exterior', 'walk'], icon: true, shape: true, hint: 'Affiché s’il y a des zones de marche (onglet Scène) ; pendant la marche, il devient « Vue aérienne »' },
   { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'back', name: 'Bouton « Retour à la visite » (vers le parcours)', kind: 'button', component: 'bouton-clair', label: 'Retour à la visite', screens: ['tour'], icon: true, shape: true, hint: 'Revient au parcours animé, là où on l’avait quitté' },
   { id: 'zonesbtn', name: 'Bouton des zones (timeline)', kind: 'button', component: 'bouton-sombre', screens: ['motion', 'tour'], icon: true, hint: 'À gauche de la timeline : ouvre le menu « Parcours de visite » (au moins deux zones ; sur une œuvre, seulement si on vient du parcours)' },
@@ -276,7 +294,8 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair', screens: ['tour'], icon: true },
   { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
   { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette', screens: ['tour'], work: 'index', workTab: 'infos' },
-  { id: 'minimap', name: 'Mini-carte « Plans »', kind: 'panel', component: 'bandeau', screens: ['tour', 'map'] },
+  { id: 'minimap', name: 'Mini-carte', kind: 'panel', component: 'bandeau', screens: ['tour', 'map', 'walk', 'minimap'] },
+  { id: 'mapexpand', name: 'Bouton d’agrandissement de la mini-carte', kind: 'button', component: 'bouton-sombre', screens: ['minimap'], icon: true, hint: 'Ouvre la carte ; il s’affiche ou se retire plus haut' },
   { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair', screens: ['tour', 'zones', 'collection', 'about'], icon: true },
   // Carte
   { id: 'maptitle', name: 'Titre et consigne', kind: 'text', component: 'legende', screens: ['map'] },
@@ -333,6 +352,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     // La visite commence par le parcours ; les œuvres s'ouvrent depuis ses points et pastilles.
     // « Au sol » : seulement si le projet a des zones de marche.
     exterior: { left: [], center: ['map', 'motion', 'walk', 'collection'], right: [], free: [], corner: null, top: null },
+    // Au sol : retour à la vue aérienne.
+    walk: { left: [], center: ['walk'], right: [], free: [], corner: null, top: null },
     // Parcours et visite : boutons de part et d'autre de la timeline / frise, monument en haut
     // à droite (place de « à propos »). La carte : mini-carte (écran large), bouton (mobile).
     motion: { left: [], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },
@@ -343,6 +364,7 @@ export const DEFAULT_DESIGN: DesignConfig = {
   },
   buttons: [],
   panels: { minimap: ['motion'], strip: [] },
+  minimap: DEFAULT_MINIMAP,
 };
 
 /** Élément d'un bouton créé dans le back-office. */
@@ -399,6 +421,7 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
       }),
     ) as Record<BarScreen, BarConfig>,
     panels: { minimap: raw?.panels?.minimap ?? d.panels.minimap, strip: raw?.panels?.strip ?? d.panels.strip },
+    minimap: { ...DEFAULT_MINIMAP, ...raw?.minimap },
     buttons: (raw?.buttons ?? []).filter((x) => x && x.id).map((x) => ({ id: x.id, label: x.label ?? '', shape: x.shape === 'round' ? 'round' : 'pill', target: { ...x.target, kind: x.target?.kind ?? 'tour' } })),
   };
 }
@@ -468,7 +491,8 @@ export const UI_SELECTORS: Record<string, string> = {
   splashbtn: '.pv-splash__btn',
   go: '[data-el="go"]',
   motiongo: '[data-el="motiongo"]',
-  map: '[data-el="map"], .pv-minimap__expand',
+  map: '[data-el="map"]',
+  mapexpand: '.pv-minimap__expand',
   collection: '[data-el="collection"]',
   timeline: '.pv-tl',
   tlmarker: '.pv-tl__marker',

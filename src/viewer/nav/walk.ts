@@ -256,6 +256,10 @@ export function createWalk(o: WalkOptions) {
       const target = camera.position.clone().add(camera.getWorldDirection(new Vector3()).multiplyScalar(30));
       return poseNear(target, camera.getWorldDirection(new Vector3()), o.settings().start ?? undefined);
     },
+    /** Pose d'arrivée en un point des zones (bonhomme déposé) : regard dans l'axe de la caméra. */
+    entryPoseAt(p: P3) {
+      return poseNear(new Vector3(...p), camera.getWorldDirection(new Vector3()));
+    },
     /** Prise en main à la pose atteinte (fin de la transition d'entrée). */
     start(groundPoint: P3) {
       ground.set(...groundPoint);
