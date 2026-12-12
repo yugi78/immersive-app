@@ -13,14 +13,26 @@ import {
   type WebGLRenderer,
 } from 'three';
 
-/** Plan de la mini-carte : image en vue de dessus et emprise au sol (x, z) en mètres. */
+/** Plan de la mini-carte : son image et le passage d'un point de la scène à l'image. */
 export interface MinimapImage {
-  /** Image du plan (+x vers la droite, +z vers le bas), couleurs inversées (effet « rayon X »). */
-  canvas: HTMLCanvasElement;
-  minX: number;
-  minZ: number;
-  sizeX: number;
-  sizeZ: number;
+  /** Image du plan. */
+  canvas: HTMLCanvasElement | HTMLImageElement;
+  /** Point de la scène → position dans l'image (0–1, depuis le coin haut gauche). */
+  uv(x: number, y: number, z: number): [number, number];
+}
+
+/** Calage d'une image capturée : matrice vue × projection de la caméra de capture (16 nombres). */
+export function capturedMinimap(img: HTMLImageElement, matrix: number[]): MinimapImage {
+  const m = matrix;
+  return {
+    canvas: img,
+    uv(x, y, z) {
+      // Projection orthogonale (w = 1) : coordonnées normalisées −1…1 → image.
+      const nx = m[0] * x + m[4] * y + m[8] * z + m[12];
+      const ny = m[1] * x + m[5] * y + m[9] * z + m[13];
+      return [(nx + 1) / 2, (1 - ny) / 2];
+    },
+  };
 }
 
 /**
@@ -96,5 +108,5 @@ export function renderMinimap(renderer: WebGLRenderer, roots: Object3D[], area: 
   g.fillStyle = '#000';
   g.fillRect(0, 0, w, h);
 
-  return { canvas, minX: box.min.x, minZ: box.min.z, sizeX, sizeZ };
+  return { canvas, uv: (x, _y, z) => [(x - box.min.x) / sizeX, (z - box.min.z) / sizeZ] };
 }

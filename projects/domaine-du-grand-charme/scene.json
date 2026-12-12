@@ -151,7 +151,7 @@
   },
   "lighting": {
     "environment": {
-      "mode": "color",
+      "mode": "sky",
       "color": "#b9cff3",
       "sky": {
         "sunColor": true
@@ -190,22 +190,22 @@
             "id": "etat-hvx9mf",
             "name": "12 h 00",
             "hour": 12,
-            "values": {}
-          },
-          {
-            "id": "etat-arll3j",
-            "name": "12 h 15",
-            "hour": 12.25,
             "values": {
               "render": {
                 "exposure": 1,
                 "bloomStrength": 0.4,
                 "bloomThreshold": 1,
                 "mistColor": "#ffffff",
-                "mistStart": 375.679,
-                "mistEnd": 1807.9554
+                "mistStart": 1370,
+                "mistEnd": 2040
               }
             }
+          },
+          {
+            "id": "etat-arll3j",
+            "name": "12 h 15",
+            "hour": 12.25,
+            "values": {}
           }
         ],
         "targets": [

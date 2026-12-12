@@ -129,6 +129,7 @@ type SceneProps = {
   tourZoneDim: number;
   tourZoneMargin: number;
   tourZoneFade: number;
+  tourExtSpotDist: number;
   tourHub: Vec3;
   tourViaHub: boolean;
   tourWorks: TourWorkItem[];
@@ -242,6 +243,7 @@ const SCENE_KEYS = [
   'tourZoneDim',
   'tourZoneMargin',
   'tourZoneFade',
+  'tourExtSpotDist',
   'aboutHtml',
   'minimapRotDesktop',
   'minimapRotMobile',
@@ -355,6 +357,8 @@ function tourFromProps(p: SceneProps): TourConfig {
     ...((p.tourZoneDim ?? 0.5) !== 0.5 || (p.tourZoneMargin ?? 2) !== 2 || (p.tourZoneFade ?? 4) !== 4
       ? { zone: { dim: p.tourZoneDim ?? 0.5, margin: p.tourZoneMargin ?? 2, fade: p.tourZoneFade ?? 4 } }
       : {}),
+    // Toujours écrit : la publication fusionne les réglages (une valeur absente garderait l'ancienne).
+    extSpotDistance: p.tourExtSpotDist ?? 0,
     viaHub: !!p.tourViaHub,
     hub: { position: p.tourHub },
     works: works.map((w, i) => ({
@@ -601,6 +605,7 @@ const config: Config<{}, Record<string, unknown>> = {
       tourZoneDim: slider('Points « zone » : assombrissement hors des zones', 0, 1, 0.05, null),
       tourZoneMargin: slider('Points « zone » : marge éclairée autour des tracés', 0, 50, 0.5, 'm'),
       tourZoneFade: slider('Points « zone » : largeur du dégradé', 0, 100, 0.5, 'm'),
+      tourExtSpotDist: slider('Vue extérieure : points d’intérêt visibles à moins de (0 : jamais)', 0, 500, 5, 'm'),
       aboutHtml: { type: 'richtext', label: '« À propos » : crédits' },
       minimapRotDesktop: {
         type: 'select',
@@ -858,6 +863,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       tourZoneDim: tour.zone?.dim ?? 0.5,
       tourZoneMargin: tour.zone?.margin ?? 2,
       tourZoneFade: tour.zone?.fade ?? 4,
+      tourExtSpotDist: tour.extSpotDistance ?? 0,
       tourHub: tour.hub.position,
       tourViaHub: !!tour.viaHub,
       tourWorks: tour.works.map((w): TourWorkItem => {

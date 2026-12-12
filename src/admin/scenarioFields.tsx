@@ -693,6 +693,35 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           />
           {o.idle.action !== 'none' && <Slider label="Après" min={1} max={120} step={0.5} unit="s" value={sec(o.idle.afterMs)} readOnly={readOnly} onChange={(v) => patch('orbit', { idle: { ...o.idle, afterMs: ms(v) } })} />}
           {o.idle.action === 'rotate' && <Slider label="Vitesse de rotation" min={0.05} max={5} step={0.05} unit={null} value={o.autoRotateSpeed} readOnly={readOnly} onChange={(autoRotateSpeed) => patch('orbit', { autoRotateSpeed })} />}
+          <div className="bo-scn__sub">
+            <b>Clic sur la scène</b>
+            <small>Le point de focus glisse à l’endroit cliqué (à sa hauteur), la caméra avec lui.</small>
+          </div>
+          <label className="bo-check">
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={o.clickMove?.enabled ?? true}
+              onChange={(e) => patch('orbit', { clickMove: { ...(o.clickMove ?? { durationMs: 1200, ease: 'inOut' }), enabled: e.currentTarget.checked } })}
+            />{' '}
+            Déplacer le point de focus au clic
+          </label>
+          {(o.clickMove?.enabled ?? true) && (
+            <>
+              <Slider label="Durée du déplacement" min={0.2} max={6} step={0.1} unit="s" value={sec(o.clickMove?.durationMs ?? 1200)} readOnly={readOnly} onChange={(v) => patch('orbit', { clickMove: { enabled: true, ease: o.clickMove?.ease ?? 'inOut', durationMs: ms(v) } })} />
+              <Seg
+                value={o.clickMove?.ease ?? 'inOut'}
+                readOnly={readOnly}
+                onChange={(ease) => patch('orbit', { clickMove: { enabled: true, durationMs: o.clickMove?.durationMs ?? 1200, ease } })}
+                options={[
+                  { value: 'inOut', label: 'Douce' },
+                  { value: 'out', label: 'Freinée' },
+                  { value: 'in', label: 'Accélérée' },
+                  { value: 'linear', label: 'Constante' },
+                ]}
+              />
+            </>
+          )}
           <CutPicker label="Découpe" value={o.cut} presets={presets} readOnly={readOnly} onChange={(cut) => patch('orbit', { cut })} />
         </Card>
         <Card icon={<Icon.route size={15} />} tone="tour" title={modeLabel('tour')} summary={`Bouton « Visite guidée » · ${works.length} œuvre${works.length > 1 ? 's' : ''}`}>

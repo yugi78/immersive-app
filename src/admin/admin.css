@@ -2117,10 +2117,25 @@ select.bo-input {
 .bo-ds__offset {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
+/* X et Y passent à la ligne quand le panneau est étroit, sans jamais déborder. */
 .bo-ds__offset .bo-ds__row {
-  grid-template-columns: auto auto auto auto;
-  justify-content: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.bo-ds__offset .bo-ds__offlabel {
+  flex-basis: 100%;
+}
+/* Ligne « Position » : titre au-dessus, champs sur toute la largeur. */
+.bo-cut__row--stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.bo-cut__row--stack > span:first-child {
+  padding-top: 0;
 }
 .bo-ds__offlabel {
   font-size: 12px;
@@ -3671,3 +3686,27 @@ button.bo-section__title {
 .bo-files__name { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bo-files__confirm { display: flex; align-items: center; gap: 2px; }
 .bo-files__trash { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
+
+/* Onglet Interface › Mini-carte : préréglages de la caméra, curseurs avec valeur. */
+.bo-mmcap__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.bo-mmcap__slider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.bo-mmcap__slider input[type='range'] {
+  flex: 1;
+  min-width: 60px;
+}
+.bo-mmcap__slider .bo-input {
+  width: 64px;
+}
+.bo-scn__hint.is-error {
+  color: #c0392b;
+}

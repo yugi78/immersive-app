@@ -314,6 +314,14 @@
   border: 3px solid var(--pv-white);
   box-shadow: 0 4px 18px rgb(0 0 0 / 0.45);
 }
+/* Vue extérieure : points d'intérêt blancs (noirs seulement en visite guidée). */
+.pv-hotspots.is-ext .pv-spot {
+  background: var(--pv-white);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.25), 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.pv-hotspots.is-ext .pv-spot--zone {
+  border-color: var(--pv-white);
+}
 .pv-spot__img {
   position: absolute;
   inset: 0;
@@ -453,6 +461,10 @@
   min-height: 0;
   display: grid;
   place-items: center;
+  /* Zoom : le plan agrandi déborde, seule la partie autour de la caméra se voit. */
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
 }
 .pv-minimap__plan {
   position: relative;
@@ -956,7 +968,6 @@
   .pv-mobile {
     display: grid !important;
   }
-  .pv-minimap,
   .pv-home--corner {
     display: none;
   }
@@ -3452,36 +3463,22 @@
   padding: 0;
 }
 
-/* Mini-carte en bas à gauche (vue au sol, vue extérieure) : les boutons « en bas à gauche » se décalent à sa droite. */
-.pv-bar__mini {
-  position: absolute;
-  left: 24px;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  pointer-events: none;
+/* Mini-carte : le bouton carte en forme « Mini-carte » (place du bouton dans sa barre). */
+.pv-mapslot {
+  display: contents;
 }
-.pv-bar__mini:not(:has(.pv-minimap:not(.is-off))) {
-  display: none;
-}
-.pv-bar__mini .pv-minimap {
+.pv-mapslot .pv-minimap {
   position: relative;
   left: auto;
   bottom: auto;
-}
-.pv-bar:has(.pv-bar__mini .pv-minimap:not(.is-off)) .pv-bar__left {
-  left: 172px;
+  flex: none;
+  align-self: flex-end;
 }
 @container pv (max-width: 719px) {
-  .pv-ui .pv-bar__mini .pv-minimap {
+  .pv-ui .pv-mapslot .pv-minimap {
     display: flex;
     width: 104px;
     height: 124px;
-  }
-  .pv-bar__mini {
-    left: 14px;
-    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 58px);
-  }
-  .pv-bar:has(.pv-bar__mini .pv-minimap:not(.is-off)) .pv-bar__left {
-    left: 128px;
   }
 }
 
@@ -3582,8 +3579,42 @@
   border-width: 8px;
   border-top-color: #fff;
 }
+/* Sans contour : bulle et pointe blanches. */
+.pv-pegbubble.is-plain {
+  border-color: transparent;
+}
+.pv-pegbubble.is-plain::before {
+  display: none;
+}
+.pv-pegbubble.is-plain::after {
+  border-width: 10px;
+  translate: -50% -2px;
+}
 @media (prefers-reduced-motion: reduce) {
   .pv-ui.is-peghelp .pv-start [data-act='walk'] {
     animation: none;
+  }
+}
+
+/* Écran « Mini-carte » du back-office : la mini-carte seule, en bas à gauche. */
+.pv-mmpreview {
+  position: absolute;
+  left: 24px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 5;
+}
+.pv-mmpreview .pv-minimap {
+  position: relative;
+  left: auto;
+  bottom: auto;
+}
+@container pv (max-width: 719px) {
+  .pv-mmpreview {
+    left: 14px;
+  }
+  .pv-ui .pv-mmpreview .pv-minimap {
+    display: flex;
+    width: 104px;
+    height: 124px;
   }
 }

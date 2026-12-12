@@ -34,7 +34,7 @@ const focusField = pointField('Point de focus', { key: (name) => `focus:${workIn
 
 /**
  * « Point masqué par » : liste déroulante des objets qui peuvent cacher le point de l'œuvre
- * pendant le parcours animé (nuages de splats et maillages pointables). Absent : tous ; vide : aucun.
+ * (nuages de splats et maillages pointables). Absent : les maillages seulement ; vide : aucun.
  */
 function OccludersField({ value, onChange }: { value: string[] | undefined; onChange: (v: string[] | undefined) => void }) {
   const { state } = useStructure();
@@ -49,10 +49,13 @@ function OccludersField({ value, onChange }: { value: string[] | undefined; onCh
   }, [open]);
   if (!candidates.length) return null;
   const ids = candidates.map((o) => o.id);
-  const chosen = value ? ids.filter((id) => value.includes(id)) : ids;
+  // Par défaut (rien d'enregistré) : les maillages seulement, pour toutes les œuvres.
+  const meshes = candidates.filter((o) => !isSplat(o)).map((o) => o.id);
+  const chosen = value ? ids.filter((id) => value.includes(id)) : meshes;
   const name = (id: string) => candidates.find((o) => o.id === id)?.name ?? id;
-  const summary = chosen.length === ids.length ? 'Tous les objets' : chosen.length ? chosen.map(name).join(', ') : 'Aucun (toujours affiché)';
-  const set = (next: string[]) => onChange(next.length === ids.length ? undefined : next);
+  const isDefault = (l: string[]) => l.length === meshes.length && meshes.every((id) => l.includes(id));
+  const summary = isDefault(chosen) ? `${chosen.map(name).join(', ') || 'Aucun'} (par défaut)` : chosen.length === ids.length ? 'Tous les objets' : chosen.length ? chosen.map(name).join(', ') : 'Aucun (toujours affiché)';
+  const set = (next: string[]) => onChange(isDefault(next) ? undefined : next);
   const list: CSSProperties = { position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, marginTop: 4, padding: 6, display: 'grid', gap: 2, background: 'var(--bo-surface)', border: '1px solid var(--bo-line-strong)', borderRadius: 10, boxShadow: '0 6px 20px rgba(0,0,0,.15)' };
   return (
     <div className="bo-field">

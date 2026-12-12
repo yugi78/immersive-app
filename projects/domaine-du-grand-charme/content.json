@@ -12,9 +12,9 @@
       "enabled": true,
       "style": "sky",
       "durationMs": 4500,
-      "startHeightAboveGround": 469.5988,
-      "startDistance": 821.7979,
-      "sweepDeg": 70,
+      "startHeightAboveGround": 1000,
+      "startDistance": 840,
+      "sweepDeg": 93,
       "waypoints": [],
       "look": null,
       "cut": [
@@ -24,7 +24,7 @@
       "endAtNext": true
     },
     "loop": {
-      "enabled": true,
+      "enabled": false,
       "shots": [
         {
           "id": "p-l11zuv",
@@ -133,22 +133,27 @@
     "firstMode": "orbit",
     "orbit": {
       "start": {
-        "distance": 446.1189,
+        "distance": 132,
         "azimuthDeg": 200,
-        "elevationDeg": 25
+        "elevationDeg": 58
       },
-      "minDistance": 35.2199,
-      "maxDistance": 1408.7964,
+      "minDistance": 16,
+      "maxDistance": 2675,
       "dampingFactor": 0.08,
       "groundMargin": 3.522,
       "autoRotateSpeed": 0.4,
       "idle": {
-        "action": "loop",
+        "action": "rotate",
         "afterMs": 4000
       },
       "cut": [
         "oeuvre"
-      ]
+      ],
+      "clickMove": {
+        "enabled": true,
+        "durationMs": 500,
+        "ease": "inOut"
+      }
     },
     "tour": {
       "startWork": 0,
@@ -440,10 +445,10 @@
     "works": [
       {
         "id": "w-jay3pbxy4",
-        "title": "Série d'appartement A",
+        "title": "Série d'appartements A",
         "author": "",
         "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-mxeyjw7k.webp",
-        "slug": "serie-d-appartement-a",
+        "slug": "serie-d-appartements-a",
         "focus": [
           -9.56,
           11.96,
@@ -487,6 +492,7 @@
           ],
           "rotationY": 15.1
         },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-074tcx",
@@ -495,17 +501,17 @@
               7.19,
               -4.48
             ],
-            "text": "Série d'appartement locatifs",
+            "text": "Série de 5 Duplex locatifs",
             "kind": "zone",
-            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-mxi1zdfk.jpg",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-mxi618cx.jpg",
             "shapes": [
               {
                 "id": "forme-1",
                 "shape": "box",
                 "position": [
-                  -8.62,
-                  6.66,
-                  -1.99
+                  -9.13,
+                  7.33,
+                  -3.82
                 ],
                 "rotation": [
                   0,
@@ -513,14 +519,19 @@
                   0
                 ],
                 "scale": [
-                  28.115,
-                  6,
-                  12.824
+                  29.48,
+                  7.348,
+                  9.442
                 ]
               }
             ],
             "card": {
-              "title": "5 Duplex mitoyens ",
+              "title": "5 Duplex à louer",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-diapo-mxi61g1e-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-diapo-mxi61g3u-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-diapo-mxi61g65-3.jpg"
+              ],
               "subtitle": "Appartements T3 ",
               "button": "Visites virtuelles",
               "video": "https://www.youtube.com/watch?v=FXTrR3HmfOs",
@@ -533,23 +544,1000 @@
         }
       },
       {
-        "id": "w-i43jym7nj",
-        "title": "Hangar",
+        "id": "w-qhlwne1lb",
+        "title": "Maison A",
         "author": "",
-        "thumbnail": "",
-        "slug": "hangar",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-mxi6gl9e.webp",
+        "slug": "maison-a",
         "focus": [
-          -49.67,
-          8.93,
-          -54.16
+          12.16,
+          14.6,
+          18.91
         ],
-        "cameraPoints": [],
-        "hotspots": [],
+        "cameraPoints": [
+          [
+            32.88,
+            41.13,
+            35.22
+          ],
+          [
+            32.91,
+            40.42,
+            -3.43
+          ],
+          [
+            -4.19,
+            48.2,
+            0.58
+          ],
+          [
+            -17.13,
+            33.79,
+            39.31
+          ]
+        ],
+        "bounds": {
+          "center": [
+            11.32,
+            31.4,
+            18.87
+          ],
+          "size": [
+            60.26,
+            37.6,
+            59.04
+          ],
+          "rotationY": 0
+        },
+        "hotspots": [
+          {
+            "id": "h-mr62q2",
+            "position": [
+              12.48,
+              13.38,
+              20
+            ],
+            "text": "Studio (2eme) - 12 x 9 x 11 m",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-1-mxj2ydgz.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  12.15,
+                  12.73,
+                  19.01
+                ],
+                "rotation": [
+                  -0.03,
+                  6.75,
+                  -0.08
+                ],
+                "scale": [
+                  11.821,
+                  4.135,
+                  11.223
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-1-diapo-mxj2y8tr-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-1-diapo-mxj2y8w7-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-1-diapo-mxj2y8zw-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=20tPjsRKO6U"
+            }
+          },
+          {
+            "id": "h-54jwab",
+            "position": [
+              14.49,
+              8.39,
+              18.04
+            ],
+            "text": "Studio T3 - 12 x 2.5 x 11 m",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-2-mxja4gkl.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  12.15,
+                  9.25,
+                  18.94
+                ],
+                "rotation": [
+                  0,
+                  7.06,
+                  0
+                ],
+                "scale": [
+                  11.797,
+                  2.607,
+                  11.397
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-2-diapo-mxja4b3i-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-2-diapo-mxja4b69-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-2-diapo-mxja4b9b-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=-5O5L1wmtZg"
+            }
+          },
+          {
+            "id": "h-sq7idh",
+            "position": [
+              12.49,
+              11.6,
+              10.4
+            ],
+            "text": "Studio T3 avec mezzanine",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-3-mxjakqo8.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  12.62,
+                  10.44,
+                  10.81
+                ],
+                "rotation": [
+                  0,
+                  6.17,
+                  0
+                ],
+                "scale": [
+                  9.027,
+                  5.136,
+                  5.164
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-3-diapo-mxjakg4i-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-3-diapo-mxjakg7p-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-3-point-3-diapo-mxjakgae-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=FpGPEFUyryE"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-3w5uz3i68",
+        "title": "Série d'appartements B",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-4-mxi6nmsg.webp",
+        "slug": "serie-d-appartements-b",
+        "focus": [
+          26.11,
+          10.78,
+          -6.93
+        ],
+        "cameraPoints": [
+          [
+            42.32,
+            12.05,
+            -1.3
+          ],
+          [
+            38.67,
+            17.42,
+            -13.76
+          ],
+          [
+            31.92,
+            25.59,
+            -19.84
+          ],
+          [
+            20.05,
+            28.5,
+            -10.67
+          ],
+          [
+            21.33,
+            23.03,
+            6.24
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-2gfsxa",
+            "position": [
+              27.43,
+              7.69,
+              -3.37
+            ],
+            "text": "Duplex T3",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-4-point-1-mxjbox9f.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  26.79,
+                  8.33,
+                  -4.8
+                ],
+                "rotation": [
+                  0,
+                  19.88,
+                  0
+                ],
+                "scale": [
+                  8.36,
+                  5.433,
+                  9.948
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-1-diapo-mxjbosnp-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-1-diapo-mxjbost0-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-1-diapo-mxjbosw5-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=OXaTrh_LkgY"
+            }
+          },
+          {
+            "id": "h-sdbthl",
+            "position": [
+              24.25,
+              7.67,
+              -12.1
+            ],
+            "text": "Duplex T3",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-4-point-2-mxjbmk1c.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  23.76,
+                  7.88,
+                  -12.62
+                ],
+                "rotation": [
+                  0,
+                  20.37,
+                  0
+                ],
+                "scale": [
+                  8.652,
+                  6.375,
+                  6.905
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-2-diapo-mxjbm62q-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-2-diapo-mxjbm68l-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-4-point-2-diapo-mxjbm6b4-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=VOKDElbI3ME"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-uth1iokmd",
+        "title": "Maison d'assistance maternelle",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-5-mxi6tyxq.webp",
+        "slug": "maison-d-assistance-maternelle",
+        "focus": [
+          10.73,
+          10.85,
+          -23.43
+        ],
+        "cameraPoints": [
+          [
+            4.35,
+            25.53,
+            -16.11
+          ],
+          [
+            0.46,
+            27.08,
+            -5.16
+          ],
+          [
+            -7.49,
+            34.65,
+            -31.58
+          ],
+          [
+            32.47,
+            34.1,
+            -32.37
+          ],
+          [
+            20.82,
+            45.58,
+            -16.63
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-qn9fmu",
+            "position": [
+              10.58,
+              9.32,
+              -23.51
+            ],
+            "text": "Maison de l'assistance maternelle",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-5-point-1-mxjkphif.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  10.4,
+                  7.15,
+                  -23.33
+                ],
+                "rotation": [
+                  0,
+                  -43.55,
+                  0
+                ],
+                "scale": [
+                  12.581,
+                  8.145,
+                  9.295
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-5-point-1-diapo-mxjkpd4y-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-5-point-1-diapo-mxjkpd88-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-5-point-1-diapo-mxjkpdbe-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=9188WV3ITRk"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-sub8qwg3r",
+        "title": "Série d'appartements C",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-mxi74aw5.webp",
+        "slug": "serie-d-appartements-c",
+        "focus": [
+          14.36,
+          9.68,
+          -42.14
+        ],
+        "cameraPoints": [
+          [
+            0.47,
+            20.36,
+            -25.64
+          ],
+          [
+            42.76,
+            33.1,
+            -22.93
+          ],
+          [
+            17.94,
+            28.95,
+            -44.96
+          ],
+          [
+            -6.76,
+            19.86,
+            -48.5
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-w0vtez",
+            "position": [
+              12.45,
+              4.76,
+              -47.37
+            ],
+            "text": "Deux Duplex T3",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-1-mxjl327p.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  11.84,
+                  6.09,
+                  -47.38
+                ],
+                "rotation": [
+                  0,
+                  19.74,
+                  0
+                ],
+                "scale": [
+                  6.675,
+                  6.544,
+                  10.175
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-1-diapo-mxjl2uwz-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-1-diapo-mxjl2v3e-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-1-diapo-mxjl2v6f-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=DwpJMpEE-YI"
+            }
+          },
+          {
+            "id": "h-0p8ia5",
+            "position": [
+              15.29,
+              4.33,
+              -37.71
+            ],
+            "text": "Studio (RDC) - 8 x 3 x 10 m",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-2-mxj3sv8b.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  14.74,
+                  4.56,
+                  -37.65
+                ],
+                "rotation": [
+                  0,
+                  18.86,
+                  0
+                ],
+                "scale": [
+                  8.12,
+                  2.93,
+                  9.999
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-2-diapo-mxj3so7c-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-2-diapo-mxj3sobi-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-2-diapo-mxj3sofb-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=1vH7y6fHahE"
+            }
+          },
+          {
+            "id": "h-wctj94",
+            "position": [
+              15.39,
+              9.71,
+              -37.8
+            ],
+            "text": "Studio (1ER) - 8 x 4 x 10 m",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-3-mxj2qotc.png",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  14.76,
+                  7.96,
+                  -37.63
+                ],
+                "rotation": [
+                  0,
+                  18.9,
+                  0
+                ],
+                "scale": [
+                  7.884,
+                  3.705,
+                  10.076
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-3-diapo-mxj2qecr-1.png",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-3-diapo-mxj2qejg-2.png",
+                "/projects/domaine-du-grand-charme/media/oeuvre-6-point-3-diapo-mxj2qenc-3.png"
+              ],
+              "video": "https://www.youtube.com/watch?v=6vh8XeVFWpY"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-gzbmw7mfo",
+        "title": "Maison B",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-7-mxi7ba1a.webp",
+        "slug": "maison-b",
+        "focus": [
+          1.83,
+          7.69,
+          -33.25
+        ],
+        "cameraPoints": [
+          [
+            -4.15,
+            17.62,
+            -7.94
+          ],
+          [
+            9.34,
+            23.78,
+            -13.08
+          ],
+          [
+            24.29,
+            33.21,
+            -35.29
+          ],
+          [
+            14.11,
+            22.43,
+            -60.41
+          ],
+          [
+            -3.18,
+            27.57,
+            -59.94
+          ],
+          [
+            -21.56,
+            33.91,
+            -41.21
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-2fk958",
+            "position": [
+              2.45,
+              7.68,
+              -32.74
+            ],
+            "text": "Deux studio T3 avec mezzanine",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-7-point-1-mxj3lwhx.png",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  2.18,
+                  5.2,
+                  -33.06
+                ],
+                "rotation": [
+                  0,
+                  -42.17,
+                  0
+                ],
+                "scale": [
+                  12.663,
+                  5.135,
+                  6.121
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-7-point-1-diapo-mxj3lo5p-1.png",
+                "/projects/domaine-du-grand-charme/media/oeuvre-7-point-1-diapo-mxj3lodh-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-7-point-1-diapo-mxj3lofj-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=Dy5I7nn79Ak"
+            }
+          }
+        ],
+        "content": {
+          "blocks": []
+        }
+      },
+      {
+        "id": "w-q037s5koa",
+        "title": "Série d'appartements D",
+        "author": "",
+        "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-mxi7tdi8.webp",
+        "slug": "serie-d-appartements-d",
+        "focus": [
+          72.45,
+          15.52,
+          4.12
+        ],
+        "cameraPoints": [
+          [
+            37.38,
+            26.39,
+            -19.46
+          ],
+          [
+            38.82,
+            25.59,
+            13.86
+          ],
+          [
+            56.73,
+            35.26,
+            40.03
+          ],
+          [
+            106.33,
+            34.32,
+            21.55
+          ],
+          [
+            74.57,
+            39.21,
+            -47.74
+          ]
+        ],
+        "hotspots": [
+          {
+            "id": "h-u31zf7",
+            "position": [
+              66.05,
+              11.03,
+              -18.75
+            ],
+            "text": "Duplex - F3",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-1-mxjlxcz1.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  68.45,
+                  10.54,
+                  -19.78
+                ],
+                "rotation": [
+                  0,
+                  14.69,
+                  0
+                ],
+                "scale": [
+                  5.54,
+                  7.854,
+                  7.484
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-1-diapo-mxjlx8da-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-1-diapo-mxjlx8gu-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-1-diapo-mxjlx8kr-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=bHIeGK8OUgA"
+            }
+          },
+          {
+            "id": "h-bdsrkl",
+            "position": [
+              71.21,
+              10.2,
+              2.99
+            ],
+            "text": "Duplex - F4",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-2-mxjnpqem.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  72.22,
+                  11.13,
+                  2.69
+                ],
+                "rotation": [
+                  0,
+                  16.4,
+                  0
+                ],
+                "scale": [
+                  11.284,
+                  9.546,
+                  4.469
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-2-diapo-mxjnpkb3-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-2-diapo-mxjnpket-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-2-diapo-mxjnpkif-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=HRo_BCVTluU"
+            }
+          },
+          {
+            "id": "h-twwh7k",
+            "position": [
+              72.55,
+              10.43,
+              7.87
+            ],
+            "text": "Duplex - F6",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-3-mxjn2lvd.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  73.45,
+                  11.91,
+                  8.17
+                ],
+                "rotation": [
+                  0,
+                  15.4,
+                  0
+                ],
+                "scale": [
+                  10.46,
+                  8.747,
+                  6.698
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-3-diapo-mxjn2erk-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-3-diapo-mxjn2euw-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-3-diapo-mxjn2ezx-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=fytxpmfg9GM"
+            }
+          },
+          {
+            "id": "h-1jfq1g",
+            "position": [
+              76.58,
+              11.26,
+              25.18
+            ],
+            "text": "Duplex - F6",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-4-mxjnfq4e.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  76.52,
+                  11.76,
+                  25
+                ],
+                "rotation": [
+                  0,
+                  17.26,
+                  0
+                ],
+                "scale": [
+                  9.933,
+                  8.872,
+                  5.823
+                ]
+              },
+              {
+                "id": "forme-2",
+                "shape": "box",
+                "position": [
+                  80.81,
+                  9.47,
+                  30.66
+                ],
+                "rotation": [
+                  0,
+                  16.61,
+                  0
+                ],
+                "scale": [
+                  4.879,
+                  4.369,
+                  6.891
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-4-diapo-mxjnfiq1-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-4-diapo-mxjnfita-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-4-diapo-mxjnfiw7-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=0PofDw8vRxg"
+            }
+          },
+          {
+            "id": "h-bj8fdk",
+            "position": [
+              70.69,
+              10.05,
+              -1.89
+            ],
+            "text": "Duplex - F4",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-5-mxjo4069.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  70.78,
+                  11.26,
+                  -1.88
+                ],
+                "rotation": [
+                  0,
+                  15.58,
+                  0
+                ],
+                "scale": [
+                  11.049,
+                  9.009,
+                  5.162
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-5-diapo-mxjo3taj-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-5-diapo-mxjo3te1-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-5-diapo-mxjo3thf-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=v1nTPb8KFsY"
+            }
+          },
+          {
+            "id": "h-g5bx3e",
+            "position": [
+              68.52,
+              10.42,
+              -7.03
+            ],
+            "text": "Duplex - F4",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-6-mxjomzid.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  69.37,
+                  11.21,
+                  -7.12
+                ],
+                "rotation": [
+                  0,
+                  15.72,
+                  0
+                ],
+                "scale": [
+                  10.998,
+                  9.113,
+                  5.734
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-6-diapo-mxjomqoi-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-6-diapo-mxjomqrw-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-6-diapo-mxjomqvc-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=t9lU-u1aMhw"
+            }
+          },
+          {
+            "id": "h-55b5km",
+            "position": [
+              67.4,
+              10.82,
+              -12.89
+            ],
+            "text": "Duplex - F5",
+            "kind": "zone",
+            "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-7-mxjosvak.jpg",
+            "shapes": [
+              {
+                "id": "forme-1",
+                "shape": "box",
+                "position": [
+                  67.69,
+                  11.27,
+                  -12.65
+                ],
+                "rotation": [
+                  0,
+                  15.41,
+                  0
+                ],
+                "scale": [
+                  10.84,
+                  9.09,
+                  5.813
+                ]
+              }
+            ],
+            "card": {
+              "title": "",
+              "images": [
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-7-diapo-mxjoso5e-1.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-7-diapo-mxjosoab-2.jpg",
+                "/projects/domaine-du-grand-charme/media/oeuvre-8-point-7-diapo-mxjosoej-3.jpg"
+              ],
+              "video": "https://www.youtube.com/watch?v=4VQUn2h0lH4"
+            }
+          }
+        ],
         "content": {
           "blocks": []
         }
       }
-    ]
+    ],
+    "zone": {
+      "dim": 0.5,
+      "margin": 2,
+      "fade": 1
+    },
+    "extSpotDistance": 55
   },
   "ui": {
     "aboutHtml": "<p>Domaine du Grand Charme</p><p>Crédits à compléter.</p>",
@@ -732,20 +1720,36 @@
       "map": {
         "shape": {
           "desktop": "round"
+        },
+        "shapeBy": {
+          "motion": {
+            "desktop": "minimap",
+            "mobile": "round"
+          },
+          "walk": {
+            "desktop": "minimap"
+          }
         }
       },
       "walk": {
+        "grabIcon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 8v6\"/><path d=\"m15 21-.578-1.734A26.6 26.6 0 0 0 12 14a26.6 26.6 0 0 0-2.422 5.266L9 21\"/><path d=\"M7 13s2.415-5 5-5 5 5 5 5\"/><circle cx=\"12\" cy=\"4\" r=\"1\" fill=\"currentColor\"/></svg>",
+        "bubbleTitle": "Posez le personnage sur le sol",
+        "bubbleBorder": false,
         "component": "bouton-sombre",
-        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 17.5a2.5 2.5 0 1 1-4 2.03V12\"/><path d=\"M6 12H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><path d=\"M6 8h12\"/><path d=\"M6.6 15.572A2 2 0 1 0 10 17v-5\"/></svg>",
+        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m17 21-1.774-4.119a2 2 0 0 0-.694-.85l-2.275-1.584a2 2 0 0 1-.74-2.317L13 8\"/><path d=\"m6 21 2.429-1.62a2 2 0 0 0 .788-1.031l.442-1.325\"/><path d=\"m7 12 1.16-2.32a2 2 0 0 1 1.046-.962l1.436-.575A2 2 0 0 1 11.385 8h2.174a2 2 0 0 1 1.897 1.367l.282.847a2 2 0 0 0 1.003 1.156L18 12\"/><circle cx=\"14\" cy=\"4\" r=\"1\" fill=\"currentColor\"/></svg>",
         "offset": {
           "desktop": [
-            45,
-            -24
+            0,
+            0
           ]
         },
         "shape": {
-          "desktop": "round"
+          "desktop": "round",
+          "mobile": "round"
         }
+      },
+      "home": {
+        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.5 18C10 15 9 12 9 9a3 7 0 0 1 6 0c0 3-1 6-2.5 9\"/><path d=\"M15 18c3-3 5-5 5-9A8 7 0 0 0 4 9c0 4 2 6 5 9\"/><path d=\"M15 18H9v3a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1z\"/></svg>"
       }
     },
     "fonts": [
@@ -763,8 +1767,20 @@
         "left": [],
         "center": [
           "map",
-          "collection",
           "tour",
+          "collection",
+          "walk"
+        ],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "walk": {
+        "left": [
+          "map"
+        ],
+        "center": [
           "walk"
         ],
         "right": [],
@@ -773,7 +1789,9 @@
         "top": null
       },
       "motion": {
-        "left": [],
+        "left": [
+          "map"
+        ],
         "center": [],
         "right": [
           "collection",
@@ -823,10 +1841,49 @@
     },
     "buttons": [],
     "panels": {
-      "minimap": [
-        "motion"
-      ],
+      "minimap": [],
       "strip": []
+    },
+    "minimap": {
+      "title": "Plans",
+      "expand": true,
+      "works": true,
+      "invert": false,
+      "zoom": 0.145,
+      "camera": {
+        "target": [
+          7.993471718861185,
+          -7.944346295192017,
+          -35.414510787327146
+        ],
+        "azimuth": -56.2,
+        "elevation": 90,
+        "width": 368
+      },
+      "objects": [
+        "terrain",
+        "arbres",
+        "ign"
+      ],
+      "image": "/projects/domaine-du-grand-charme/media/minimap-mxjk7vrh.webp",
+      "matrix": [
+        0.0030257,
+        0.0062821,
+        1e-7,
+        0,
+        0,
+        8e-7,
+        -0.0012508,
+        0,
+        0.0045146,
+        -0.0042102,
+        -1e-7,
+        0,
+        0.1356982,
+        -0.1993125,
+        -0.510878,
+        1
+      ]
     }
   },
   "post": {

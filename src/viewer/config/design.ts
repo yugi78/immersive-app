@@ -53,15 +53,25 @@ export interface DesignElement {
   label?: string;
   /** Icône (balisage SVG) ; absente : celle d'origine. */
   icon?: string;
+  /** Bouton « Au sol » : icône du bonhomme attrapé, titre et consigne de sa bulle d'aide. */
+  grabIcon?: string;
+  bubbleTitle?: string;
+  bubbleHint?: string;
+  /** false : bulle d'aide sans contour noir. */
+  bubbleBorder?: boolean;
   /** Décalage en écran large et en mobile. */
   offset?: { desktop?: Offset; mobile?: Offset };
   /** Forme d'un bouton de barre, en écran large et en mobile ; absente : celle d'origine. */
   shape?: { desktop?: ButtonShape; mobile?: ButtonShape };
+  /** Bouton carte : forme propre à un écran (mini-carte possible) ; prime sur `shape`. */
+  shapeBy?: Partial<Record<BarScreen, { desktop?: MapShape; mobile?: MapShape }>>;
   /** Bouton en placement libre : centre du bouton en % de l'écran [x, y], par appareil. */
   pos?: { desktop?: [number, number]; mobile?: [number, number] };
 }
 /** Forme d'un bouton : pilule (texte et icône), texte seul, ou rond (icône seule). */
 export type ButtonShape = 'pill' | 'text' | 'round';
+/** Formes du bouton carte : celles d'un bouton, ou la mini-carte elle-même. */
+export type MapShape = ButtonShape | 'minimap';
 export const BUTTON_SHAPES: { id: ButtonShape; name: string }[] = [
   { id: 'pill', name: 'Pilule : texte et icône' },
   { id: 'text', name: 'Texte seul' },
@@ -110,6 +120,7 @@ const ELEMENT_ITEM: Record<string, BarAction> = {
   orbit: 'orbit',
   back: 'back',
   walk: 'walk',
+  walkback: 'walk',
 };
 /**
  * Placement libre d'origine de certains boutons (centre en % [x, y]) : le monument en haut
@@ -128,6 +139,16 @@ export interface DesignPanels {
   minimap: MinimapScreen[];
   strip: 'tour'[];
 }
+/** Caméra de capture de la mini-carte (orthogonale) : point visé, orientation, largeur cadrée. */
+export interface MinimapCamera {
+  target: [number, number, number];
+  /** Orientation autour de la verticale (degrés). */
+  azimuth: number;
+  /** Hauteur du regard (degrés) : 90 vue de dessus, ~35 isométrique. */
+  elevation: number;
+  /** Largeur cadrée (m). */
+  width: number;
+}
 /** Mini-carte : titre, bouton d'agrandissement (ouvre la carte), points des œuvres, couleurs. */
 export interface MinimapDesign {
   /** Texte au-dessus du plan ; vide : pas de titre. */
@@ -138,8 +159,17 @@ export interface MinimapDesign {
   works: boolean;
   /** Plan en négatif (effet « rayon X ») ; sinon couleurs d'origine. */
   invert: boolean;
+  /** Part de l'image montrée autour de la caméra (1 : toute l'image ; 0,25 : un quart de sa largeur). */
+  zoom: number;
+  /** Caméra de la capture (onglet Mini-carte). */
+  camera?: MinimapCamera;
+  /** Objets de l'outliner dans la capture (absent : tous) ; « ign » : la carte IGN. */
+  objects?: string[];
+  /** Image capturée et son calage (matrice vue × projection de la caméra de capture). */
+  image?: string;
+  matrix?: number[];
 }
-export const DEFAULT_MINIMAP: MinimapDesign = { title: 'Plans', expand: true, works: true, invert: true };
+export const DEFAULT_MINIMAP: MinimapDesign = { title: 'Plans', expand: true, works: true, invert: true, zoom: 1 };
 export const elementBarItem = (elementId: string): BarItem | null =>
   elementId.startsWith('btn-') ? (`btn:${elementId.slice(4)}` as BarItem) : (ELEMENT_ITEM[elementId] ?? null);
 /** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
@@ -226,7 +256,7 @@ export const SCREENS: { id: ScreenId; name: string; hint: string }[] = [
   { id: 'map', name: 'Carte', hint: 'Carte interactive, points de vue, mini-carte' },
   { id: 'collection', name: 'Collection', hint: 'Grille de toutes les œuvres' },
   { id: 'about', name: 'À propos', hint: 'Crédits' },
-  { id: 'minimap', name: 'Mini-carte', hint: 'Plan vu de dessus et position de la caméra : objets dessinés, titre, bouton d’agrandissement' },
+  { id: 'minimap', name: 'Mini-carte', hint: 'Image de la mini-carte, capturée par sa caméra (de dessus ou isométrique) : l’aperçu montre sa vue' },
 ];
 
 /**
@@ -264,7 +294,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'splashbtn', name: 'Bouton « Entrer »', kind: 'button', component: 'bouton-clair', screens: ['start'], hint: 'Son texte se règle plus haut' },
   // Vue extérieure
   { id: 'go', name: 'Bouton « Visite guidée »', kind: 'button', component: 'bouton-sombre', label: 'Visite guidée', screens: ['exterior', 'motion'], icon: true, shape: true },
-  { id: 'map', name: 'Bouton carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'tour', 'motion'], icon: true, shape: true },
+  { id: 'map', name: 'Bouton carte / mini-carte', kind: 'button', component: 'bouton-sombre', screens: ['exterior', 'walk', 'tour', 'motion'], icon: true, shape: true, hint: 'Sa forme, par écran : un bouton, ou la mini-carte (onglet Mini-carte pour son image)' },
   { id: 'collection', name: 'Bouton collection', kind: 'button', component: 'bouton-sombre', label: 'Collection', screens: ['exterior', 'tour', 'motion', 'map', 'about'], icon: true, shape: true },
   { id: 'about', name: 'Lien « à propos »', kind: 'button', component: 'texte', label: 'à propos', screens: ['exterior'] },
   { id: 'motiongo', name: 'Bouton « Parcours animé »', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['exterior', 'tour'], icon: true, shape: true, hint: 'Affiché si le parcours animé est activé ; avec plusieurs zones, ouvre le menu des zones. Sur une œuvre ouverte depuis la vue extérieure, il remplace « Retour à la visite »' },
@@ -273,7 +303,8 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'lookresume', name: 'Bouton reprendre le parcours', kind: 'button', component: 'bouton-clair', screens: ['motion'], icon: true, hint: 'Après un geste (regard libre) ; reprise auto au bout du délai' },
   { id: 'mpause', name: 'Bouton pause (barre)', kind: 'button', component: 'bouton-sombre', screens: ['motion'], label: 'Pause', shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'aboutgo', name: 'Bouton « À propos » (barre)', kind: 'button', component: 'bouton-sombre', label: 'À propos', screens: ['exterior', 'motion', 'tour', 'map', 'collection', 'about'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
-  { id: 'walk', name: 'Bouton « Au sol »', kind: 'button', component: 'bouton-sombre', label: 'Au sol', screens: ['exterior', 'walk'], icon: true, shape: true, hint: 'Affiché s’il y a des zones de marche (onglet Scène) ; pendant la marche, il devient « Vue aérienne »' },
+  { id: 'walk', name: 'Bouton « Au sol »', kind: 'button', component: 'bouton-sombre', label: 'Au sol', screens: ['exterior'], icon: true, shape: true, hint: 'Affiché s’il y a des zones de marche (onglet Scène) ; on peut aussi en glisser le bonhomme sur le sol' },
+  { id: 'walkback', name: 'Bouton « Vue aérienne »', kind: 'button', component: 'bouton-sombre', label: 'Vue aérienne', screens: ['walk'], icon: true, shape: true, hint: 'Pendant la marche : remonte à la vue aérienne' },
   { id: 'motiongo2', name: 'Bouton « Parcours animé » (visite)', kind: 'button', component: 'bouton-sombre', label: 'Parcours animé', screens: ['tour'], icon: true, shape: true, hint: 'Si vous l’ajoutez aux boutons de l’écran' },
   { id: 'back', name: 'Bouton « Retour à la visite » (vers le parcours)', kind: 'button', component: 'bouton-clair', label: 'Retour à la visite', screens: ['tour'], icon: true, shape: true, hint: 'Revient au parcours animé, là où on l’avait quitté' },
   { id: 'zonesbtn', name: 'Bouton des zones (timeline)', kind: 'button', component: 'bouton-sombre', screens: ['motion', 'tour'], icon: true, hint: 'À gauche de la timeline : ouvre le menu « Parcours de visite » (au moins deux zones ; sur une œuvre, seulement si on vient du parcours)' },
@@ -294,7 +325,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'resume', name: 'Bouton reprendre la visite', kind: 'button', component: 'bouton-clair', screens: ['tour'], icon: true },
   { id: 'strip', name: 'Bandeau des œuvres', kind: 'panel', component: 'bandeau', screens: ['tour'] },
   { id: 'thumb', name: 'Vignettes du bandeau', kind: 'thumb', component: 'vignette', screens: ['tour'], work: 'index', workTab: 'infos' },
-  { id: 'minimap', name: 'Mini-carte', kind: 'panel', component: 'bandeau', screens: ['tour', 'map', 'walk', 'minimap'] },
+  { id: 'minimap', name: 'Cadre de la mini-carte', kind: 'panel', component: 'bandeau', screens: ['minimap'], hint: 'Fond et arrondi de la mini-carte, sur tous les écrans (sur un écran, elle se sélectionne comme le bouton carte)' },
   { id: 'mapexpand', name: 'Bouton d’agrandissement de la mini-carte', kind: 'button', component: 'bouton-sombre', screens: ['minimap'], icon: true, hint: 'Ouvre la carte ; il s’affiche ou se retire plus haut' },
   { id: 'close', name: 'Boutons fermer', kind: 'button', component: 'bouton-clair', screens: ['tour', 'zones', 'collection', 'about'], icon: true },
   // Carte
@@ -391,6 +422,20 @@ export function uiElements(d: Pick<DesignConfig, 'buttons' | 'bars'> | undefined
 
 /** Design complet : celui du projet complété par les valeurs d'origine. */
 export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignConfig {
+  const out = normalizeDesignBase(raw);
+  const legacy = raw?.panels?.minimap ?? ['motion'];
+  for (const sc of legacy) {
+    if (!isBarScreen(sc)) continue;
+    const map = { ...out.elements.map };
+    if (map.shapeBy?.[sc]) continue;
+    map.shapeBy = { ...map.shapeBy, [sc]: { desktop: 'minimap', mobile: 'round' } };
+    out.elements = { ...out.elements, map };
+    const b = out.bars[sc];
+    if (!barItems(b).includes('map')) out.bars = { ...out.bars, [sc]: { ...b, left: ['map', ...b.left] } };
+  }
+  return out;
+}
+function normalizeDesignBase(raw: Partial<DesignConfig> | undefined): DesignConfig {
   const d = DEFAULT_DESIGN;
   const colors = raw?.colors?.length ? raw.colors : d.colors;
   const radii = raw?.radii?.length ? raw.radii : d.radii;
@@ -420,7 +465,9 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
         return [sc, b];
       }),
     ) as Record<BarScreen, BarConfig>,
-    panels: { minimap: raw?.panels?.minimap ?? d.panels.minimap, strip: raw?.panels?.strip ?? d.panels.strip },
+    // Mini-carte : c'est une forme du bouton carte (par écran). L'ancien réglage « Panneaux »
+    // est repris une fois (écran large : mini-carte ; mobile : bouton rond), puis vidé.
+    panels: { minimap: [], strip: raw?.panels?.strip ?? d.panels.strip },
     minimap: { ...DEFAULT_MINIMAP, ...raw?.minimap },
     buttons: (raw?.buttons ?? []).filter((x) => x && x.id).map((x) => ({ id: x.id, label: x.label ?? '', shape: x.shape === 'round' ? 'round' : 'pill', target: { ...x.target, kind: x.target?.kind ?? 'tour' } })),
   };
@@ -491,8 +538,9 @@ export const UI_SELECTORS: Record<string, string> = {
   splashbtn: '.pv-splash__btn',
   go: '[data-el="go"]',
   motiongo: '[data-el="motiongo"]',
-  map: '[data-el="map"]',
-  mapexpand: '.pv-minimap__expand',
+  // La mini-carte posée à la place du bouton carte : c'est le bouton carte (même élément).
+  map: '[data-el="map"], .pv-mapslot > .pv-minimap',
+  mapexpand: '.pv-mmpreview .pv-minimap__expand',
   collection: '[data-el="collection"]',
   timeline: '.pv-tl',
   tlmarker: '.pv-tl__marker',
@@ -518,7 +566,7 @@ export const UI_SELECTORS: Record<string, string> = {
   resume: '.pv-resume',
   strip: '.pv-strip',
   thumb: '.pv-thumb',
-  minimap: '.pv-minimap',
+  minimap: '.pv-mmpreview > .pv-minimap',
   close: '.pv-info-close, .pv-info-close--bottom, .pv-overlay__close, .pv-zones__close',
   maptitle: '.pv-map__head',
   mapcard: '.pv-map__card',
@@ -532,6 +580,8 @@ export const UI_SELECTORS: Record<string, string> = {
   zonetitle: '.pv-zones__title',
   zonecard: '.pv-zcard',
   abouttext: '.pv-about__text',
+  walk: '[data-el="walk"]',
+  walkback: '[data-el="walkback"]',
 };
 
 /** Icônes d'origine (remises quand l'icône choisie est retirée). */
@@ -558,7 +608,8 @@ export function tagUi(root: ParentNode, d: DesignConfig) {
     const conf = d.elements[def.id];
     root.querySelectorAll<HTMLElement>(sel).forEach((el) => {
       el.dataset.ui = def.id;
-      el.dataset.cmp = componentOf(d, def.id);
+      // Mini-carte (bouton carte en forme « Mini-carte ») : son cadre garde son propre composant.
+      el.dataset.cmp = componentOf(d, el.classList.contains('pv-minimap') ? 'minimap' : def.id);
       if (def.icon) {
         // Pilule : icône dans <i> ; bouton rond : le <svg> lui-même.
         const holder = el.querySelector<HTMLElement>(':scope > i') ?? el;

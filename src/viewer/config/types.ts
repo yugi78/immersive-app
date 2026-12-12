@@ -172,6 +172,8 @@ export interface TourConfig {
   cutFadeStart: number;
   /** Durée d'affichage d'un point d'intérêt avant le suivant (ms). */
   hotspotIntervalMs: number;
+  /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 ou absent : jamais. */
+  extSpotDistance?: number;
   /** Points d'intérêt « zone » : assombrissement, marge, dégradé. Absent : valeurs par défaut. */
   zone?: TourZoneConfig;
   /** Reprise du parcours après une prise en main de la caméra (orbite sur l'œuvre). */
@@ -382,6 +384,8 @@ export interface OrbitMode {
   /** Inactivité : rien, rotation automatique, ou retour à la boucle d'attente. */
   idle: { action: 'none' | 'rotate' | 'loop'; afterMs: number };
   cut: string[];
+  /** Clic sur la scène : le point de focus y glisse (à sa hauteur), la caméra avec lui. Absent : activé, 1,2 s, accéléré puis ralenti. */
+  clickMove?: { enabled: boolean; durationMs: number; ease: 'linear' | 'in' | 'out' | 'inOut' };
 }
 
 /** Passage d'un mode à l'autre. */

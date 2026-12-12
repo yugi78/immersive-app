@@ -37,7 +37,7 @@ import { createScenario, homePose, type CutMix } from './scene/scenario';
 import { playableZones, zoneOf, zoneWorks } from './config/motion';
 import { DEFAULT_FADE, defaultRanges } from './config/scenario';
 import { easeInOut } from './tour/path';
-import { designCss, normalizeDesign, tagUi, type DesignConfig, type ScreenId } from './config/design';
+import { designCss, normalizeDesign, tagUi, type DesignConfig, type MinimapCamera, type ScreenId } from './config/design';
 import { createCamera, createOrbit } from './scene/orbit';
 import { computeReference, type SceneReference } from './scene/reference';
 import { prepareAsset } from './scene/prepare';
@@ -46,7 +46,8 @@ import { createProgress } from './ui/progress';
 import { createStartScreen } from './ui/startScreen';
 import { createTour, type Tour } from './tour/tour';
 import { createTourUi, type TourUi } from './ui/tourUi';
-import { renderMinimap, type MinimapImage } from './ui/minimap';
+import { capturedMinimap, renderMinimap, type MinimapImage } from './ui/minimap';
+import { createMinimapCapture } from './ui/minimapCapture';
 import { createMapView, enableLayer, LAYER_PLAN, LAYER_WALLS } from './map/mapView';
 import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
@@ -108,6 +109,15 @@ export interface Viewer {
   setLens(fov: number): void;
   /** Remplace le design de l'interface à chaud (back-office). */
   setDesign(design: DesignConfig): void;
+  /** Back-office (onglet Mini-carte) : aperçu par la caméra de capture, et capture de l'image. */
+  minimapCapture: {
+    /** Cadrage de départ : vue de dessus de toute la scène. */
+    defaultCamera(): MinimapCamera;
+    start(c: MinimapCamera, objects: string[] | undefined, onChange: (c: MinimapCamera) => void): void;
+    set(c: MinimapCamera, objects: string[] | undefined): void;
+    stop(): void;
+    capture(px?: number): Promise<{ blob: Blob; matrix: number[]; width: number; height: number }>;
+  };
   /** Remplace les réglages de l'écran de démarrage à chaud (back-office). */
   setStart(start: StartConfig): void;
   /** Affiche l'écran de démarrage (aperçu du back-office) ; au clic, le scénario est rejoué. */
@@ -733,6 +743,44 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     camera.lookAt(h.target);
   }
   const orbit = createOrbit(camera, renderer.domElement, scenarioCfg.orbit, reference);
+  /**
+   * Vue extérieure : un clic (sans glisser) sur la scène y amène le point de focus, à sa
+   * hauteur (comme le déplacement au clic droit), et la caméra le suit ; durée et courbe
+   * réglables (Expérience › Vue extérieure).
+   */
+  let focusMove: { from: Vector3; to: Vector3; cam: Vector3; t: number; dur: number; ease: (x: number) => number } | null = null;
+  const EASES: Record<string, (x: number) => number> = {
+    linear: (x) => x,
+    in: (x) => x * x * x,
+    out: (x) => 1 - (1 - x) ** 3,
+    inOut: (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2),
+  };
+  let clickDown: { id: number; x: number; y: number; t: number } | null = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    // Geste pris par un outil du back-office (pointage, dessin) : arrêté avant nous.
+    clickDown = !e.cancelBubble && e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null;
+    // Nouveau geste : le glissement en cours s'arrête là où il est.
+    focusMove = null;
+  });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const d = clickDown;
+    clickDown = null;
+    if (!d || e.pointerId !== d.id || e.defaultPrevented || e.cancelBubble) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 400) return;
+    const cm = scenarioCfg.orbit.clickMove;
+    if (cm && !cm.enabled) return;
+    if (!orbit.controls.enabled || tour.active || walk.active || scenario.driving || scenario.state !== 'control') return;
+    // Aide du bonhomme ouverte : le clic sert à descendre au sol.
+    if (container.querySelector('.is-peghelp, .is-pegging')) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    const ndc = new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const hit = pickSurface(camera, ndc, pickTargets);
+    if (!hit) return;
+    const from = orbit.controls.target.clone();
+    const to = new Vector3(hit.x, from.y, hit.z);
+    if (to.distanceTo(from) < 0.05) return;
+    focusMove = { from, to, cam: camera.position.clone(), t: 0, dur: Math.max(0.1, (cm?.durationMs ?? 1200) / 1000), ease: EASES[cm?.ease ?? 'inOut'] ?? EASES.inOut };
+  });
 
   let scan: Awaited<typeof scanPromise>;
   try {
@@ -770,6 +818,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const objectRoots = new Map<string, Object3D>(assets.map((a) => [objOf(a).id, a.root]));
   if (scan && tiled) objectRoots.set(tiled.id, scan.root);
   for (const [id, r] of splats.roots) objectRoots.set(id, r);
+  // Caméra de capture de la mini-carte (back-office, onglet Interface › Mini-carte).
+  const mmCapture = createMinimapCapture({
+    renderer,
+    scene,
+    dom: renderer.domElement,
+    roots: () => objectRoots,
+    ign: () => (visitorMap?.group.parent ? visitorMap.group : geoMap?.group.parent ? geoMap.group : null),
+  });
+  let mmOrbitWas: boolean | null = null;
   /** Racine 3D de chaque objet (pour le pointage, la mini-carte…). */
   const rootsWhere = (pred: (o: SceneObject) => boolean) => [
     ...assets.filter((a) => pred(objOf(a))).map((a) => a.root),
@@ -858,8 +915,31 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   let minimapInvert = true;
   /** Cases « Mini-carte » changées à chaud (back-office), par objet. */
   const minimapFlags = new Map<string, boolean>();
-  /** (Re)dessine la mini-carte : objets cochés « Mini-carte » (outliner), couleurs du design. */
+  /** Image capturée chargée (adresse), pour ne la recharger qu'au changement. */
+  let minimapSrc = '';
+  /**
+   * Mini-carte : l'image capturée (onglet Interface › Mini-carte) et son calage ; sans
+   * capture, l'ancien plan dessiné au chargement depuis les maillages cochés « Mini-carte ».
+   */
   function drawMinimap() {
+    const md = designCfg.minimap;
+    if (md.image && md.matrix?.length === 16) {
+      const src = md.image;
+      const matrix = md.matrix;
+      if (src === minimapSrc && minimap) return;
+      minimapSrc = src;
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (minimapSrc !== src) return;
+        minimap = capturedMinimap(img, matrix);
+        tourUi?.minimapChanged();
+      };
+      img.onerror = () => console.warn('[viewer] image de la mini-carte introuvable', src);
+      img.src = withBase(src);
+      return;
+    }
+    minimapSrc = '';
     minimap = null;
     try {
       const roots = rootsWhere((o) => minimapFlags.get(o.id) ?? !!o.map?.minimap);
@@ -944,7 +1024,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       ray.set(from, dir.normalize());
       ray.near = 0.1;
       ray.far = d - 0.6;
-      // Objets retenus pour cette œuvre (Parcours › « Masqué par ») ; absents : tous.
+      // Objets retenus pour cette œuvre (Parcours › « Masqué par ») ; absents : les
+      // maillages seulement (les splats du sol cachaient les points sans raison).
       let tested = targets;
       if (occluders) {
         shownTargets.length = 0;
@@ -957,7 +1038,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       // Grille par objet (le rayon de three.js parcourait les 570 000 triangles du scan :
       // ≈ 80 ms à chaque image).
       for (const r of tested) if (gridOf(r).blocked(from, dir, ray.near, ray.far)) return false;
-      const key = `${to.x},${to.y},${to.z}|${occluders?.join(',') ?? '*'}`;
+      if (!occluders) return true;
+      const key = `${to.x},${to.y},${to.z}|${occluders.join(',')}`;
       const now = performance.now();
       ndc.copy(to).project(cam);
       if (!busy && now - last > 250 && ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) {
@@ -1026,6 +1108,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       camera,
       works: () => tourCfg.works,
       hotspotIntervalMs: () => tourCfg.hotspotIntervalMs ?? 6000,
+      extSpotDistance: () => tourCfg.extSpotDistance ?? 0,
       setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
       get minimap() {
@@ -1610,6 +1693,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     } else {
       // Vue extérieure (l'expérience continue aussi en vue de contrôle du back-office).
       scenario.update(delta);
+      if (focusMove) {
+        // Point de focus et caméra glissent ensemble (même décalage).
+        const m = focusMove;
+        m.t = Math.min(m.t + delta, m.dur);
+        const k = m.ease(m.t / m.dur);
+        orbit.controls.target.lerpVectors(m.from, m.to, k);
+        camera.position.copy(m.cam).add(orbit.controls.target).sub(m.from);
+        if (m.t >= m.dur) focusMove = null;
+      }
       orbit.update(delta);
     }
     editorTools?.update(delta);
@@ -1729,7 +1821,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // Vue de contrôle du back-office : rendu par sa caméra, avec sa propre découpe ; la
     // caméra de l'expérience est dessinée en filaire.
     const observing = !!editorTools?.observing;
-    const viewCam = editorTools?.viewCamera ?? camera;
+    const viewCam = mmCapture.active ? mmCapture.camera : (editorTools?.viewCamera ?? camera);
     if (observing) {
       const ids = editorTools!.viewMode === 'fly' ? observerCut.fly : observerCut.orbit;
       const list = ids.map((id) => cc.presets.find((x) => x.id === id)).filter((x): x is CutPreset => !!x);
@@ -1787,8 +1879,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // (espacée pendant un trajet de la visite, sur mobile).
     shadows.setMoving(tour.active || scenario.driving || walk.moving);
     shadows.beforeRender();
+    // Caméra de la mini-carte (onglet Mini-carte) : sa vue, objets cochés seulement.
+    if (mmCapture.active) mmCapture.render();
     // Vue de contrôle : rendu net (pas de flou de profondeur, inutile pour régler).
-    if (observing) renderer.render(scene, viewCam);
+    else if (observing) renderer.render(scene, viewCam);
     // Mise au point automatique : sur le point regardé.
     else {
       // Parcours animé : flou de profondeur selon son réglage, qui s'éteint / revient en douceur.
@@ -1796,7 +1890,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       dofAmount += (wantDof - dofAmount) * (1 - Math.exp(-4 * delta));
       if (Math.abs(dofAmount - wantDof) < 0.002) dofAmount = wantDof;
       syncAtmoLight();
-      post.render(scene, viewCam, viewCam.position.distanceTo(lookPoint), dofAmount);
+      const postCam = editorTools?.viewCamera ?? camera;
+      post.render(scene, postCam, postCam.position.distanceTo(lookPoint), dofAmount);
     }
   }
 
@@ -1932,12 +2027,34 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     setScanGrade(patch) {
       scanGrade.set(patch);
     },
+    minimapCapture: {
+      defaultCamera() {
+        const b = reference.box;
+        const c = b.getCenter(new Vector3());
+        const sz = b.getSize(new Vector3());
+        return { target: [c.x, b.min.y, c.z], azimuth: 0, elevation: 90, width: Math.round(Math.max(sz.x, sz.z) * 1.1) };
+      },
+      start(c, objects, onChange) {
+        // L'orbite de l'expérience ne répond plus : les gestes pilotent la caméra de capture.
+        mmOrbitWas ??= orbit.controls.enabled;
+        orbit.controls.enabled = false;
+        mmCapture.start(c, objects, onChange);
+      },
+      set: (c, objects) => mmCapture.set(c, objects),
+      stop() {
+        mmCapture.stop();
+        if (mmOrbitWas !== null) orbit.controls.enabled = mmOrbitWas;
+        mmOrbitWas = null;
+      },
+      capture: (px) => mmCapture.capture(px),
+    },
     setDesign(next) {
       const d = normalizeDesign(next);
       if (JSON.stringify(d) === JSON.stringify(designCfg)) return;
+      const prevMap = designCfg.minimap;
       designCfg = d;
       designStyle.textContent = designCss(designCfg, withBase('/'));
-      if (d.minimap.invert !== minimapInvert) {
+      if (d.minimap.invert !== minimapInvert || d.minimap.image !== prevMap.image || JSON.stringify(d.minimap.matrix) !== JSON.stringify(prevMap.matrix)) {
         minimapInvert = d.minimap.invert;
         redrawMinimap();
       }

@@ -9,7 +9,7 @@ import { ICONS } from './icons';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapTimeControls, type MapUi } from './mapUi';
-import { BAR_SCREENS, barItems, buttonElementId, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, barItems, buttonElementId, cleanSvg, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -33,6 +33,8 @@ export interface TourUiOptions {
   works: () => TourWork[];
   /** Durée d'affichage d'un point d'intérêt (ms). */
   hotspotIntervalMs: () => number;
+  /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 : jamais. */
+  extSpotDistance?: () => number;
   /** Point d'intérêt actif (ou null) : zone éclairée des points « zone ». Appelé à chaque image. */
   setZone?: (h: TourHotspot | null) => void;
   ui: () => UiConfig;
@@ -72,7 +74,7 @@ export interface TourUiOptions {
     observe(): void;
   };
   /** Ligne de vue libre entre deux points (points d'œuvre du parcours animé). */
-  /** `occluders` : objets qui peuvent masquer ce point (absent : tous, liste vide : aucun). */
+  /** `occluders` : objets qui peuvent masquer ce point (absent : les maillages, liste vide : aucun). */
   lineOfSight?: (camera: PerspectiveCamera, to: Vector3, occluders?: readonly string[]) => boolean;
   /** Déplacement au sol (zones de marche) : disponible, en cours, entrer / sortir. */
   walk?: {
@@ -201,7 +203,7 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
     <button type="button" class="pv-round pv-round--dark pv-exitring" data-act="stop" aria-label="Revenir à la vue extérieure" tabindex="-1"><svg class="pv-exitring__ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg><span class="pv-exitring__icon">${ICONS.monument}</span></button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__mini"></div><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-tl" aria-label="Timeline">
@@ -394,6 +396,11 @@ export function createTourUi(o: TourUiOptions) {
     root.querySelectorAll<HTMLElement>('[data-act="back-motion"]').forEach((b) => (b.style.display = resumable ? '' : 'none'));
     root.querySelectorAll<HTMLElement>('[data-alt="back"]').forEach((b) => (b.style.display = avail && !resumable ? '' : 'none'));
   }
+  /** Écran « Mini-carte » du back-office : la mini-carte seule, en bas à gauche. */
+  let minimapScreen = false;
+  const mmPreview = document.createElement('div');
+  mmPreview.className = 'pv-mmpreview';
+  root.appendChild(mmPreview);
   function applyScreen() {
     const inTour = screen !== 'exterior';
     // Entrée et sortie (passage extérieur ↔ intérieur) : aucune interface, la
@@ -412,7 +419,7 @@ export function createTourUi(o: TourUiOptions) {
     const sheetOn = sheet !== null;
     root.classList.toggle('is-motion', inMotion);
     root.classList.toggle('is-msheet', sheetOn);
-    const free = status.state === 'idle' && !collectionOpen && !mapOpen && !sheetOn;
+    const free = status.state === 'idle' && !collectionOpen && !mapOpen && !sheetOn && !minimapScreen;
     // Au sol : la barre de l'écran « Visite à pied » remplace celle de la vue extérieure.
     const walkOn = free && !inMotion && !!o.walk?.active();
     fade(el.start, free && !inMotion && !walkOn);
@@ -439,16 +446,23 @@ export function createTourUi(o: TourUiOptions) {
     root.classList.toggle('has-strip', stripOn && bottom);
     fade(el.bottom, bottom && stripOn, { y: bottom ? 0 : 16 });
     fade(el.tbar, bottom);
-    // Mini-carte : vue au sol et vue extérieure (en bas à gauche), visite et parcours (ligne du bas).
-    const mmWalk = walkOn && !!panels?.minimap.includes('walk');
-    const mmExt = free && !inMotion && !walkOn && !!panels?.minimap.includes('exterior');
-    const mm = (bottom && !!panels?.minimap.includes('tour')) || (motionUi && !!panels?.minimap.includes('motion')) || mmWalk || mmExt;
-    // Ligne du bas (boutons, timeline, mini-carte) : celle de la visite ou du parcours.
+    // Ligne du bas (boutons, timeline) : celle de la visite ou du parcours.
     const dock = (tour.active ? el.tbar : el.mbar).querySelector<HTMLElement>('.pv-dock')!;
     const tlSlot = dock.querySelector<HTMLElement>('.pv-dock__tl')!;
     if (el.tl.parentElement !== tlSlot) tlSlot.appendChild(el.tl);
-    const mapSlot = mmWalk && xbars.walk ? xbars.walk.querySelector<HTMLElement>('.pv-bar__mini')! : mmExt ? el.start.querySelector<HTMLElement>('.pv-bar__mini')! : dock.querySelector<HTMLElement>('.pv-dock__map')!;
-    if (el.minimap.parentElement !== mapSlot) mapSlot.appendChild(el.minimap);
+    // Mini-carte : c'est le bouton carte en forme « Mini-carte » de la barre affichée ; elle
+    // prend sa place.
+    const barOn: BarScreen | null = top === 'collection' || top === 'about' ? top : top ? null : walkOn ? 'walk' : free && !inMotion ? 'exterior' : motionUi ? 'motion' : bottom ? 'tour' : null;
+    const barHost = barOn === 'exterior' ? el.start : barOn === 'motion' ? el.mbar : barOn === 'tour' ? el.tbar : barOn ? (xbars[barOn] ?? null) : null;
+    const mapSlot = minimapScreen ? mmPreview : (barHost?.querySelector<HTMLElement>('.pv-mapslot') ?? null);
+    const mm = !!mapSlot;
+    if (mapSlot && el.minimap.parentElement !== mapSlot) {
+      mapSlot.appendChild(el.minimap);
+      // Nouvelle place : l'élément d'interface change (bouton carte, ou cadre sur l'écran Mini-carte).
+      el.minimap.querySelectorAll<HTMLElement>('[data-ui]').forEach((x) => delete x.dataset.ui);
+      delete el.minimap.dataset.ui;
+      if (o.design) tagUi(root, o.design());
+    }
     fade(el.minimap, mm && !!o.minimap);
     // Masquée : elle ne garde pas sa place dans la ligne du bas.
     el.minimap.classList.toggle('is-off', !(mm && !!o.minimap));
@@ -477,7 +491,11 @@ export function createTourUi(o: TourUiOptions) {
     const ext = free || onWork;
     extShown = ext;
     fade(el.extDots, ext);
-    fade(el.hotspots, onWork);
+    // Vue extérieure : points d'intérêt des œuvres, de près (réglage de la visite guidée).
+    extSpotsOn = free && !inMotion && !walkOn && (o.extSpotDistance?.() ?? 0) > 0;
+    if (extSpotsOn && spotMode !== 'ext') buildExtSpots();
+    else if (!extSpotsOn && spotMode === 'ext' && status.state === 'idle') clearExtSpots();
+    fade(el.hotspots, onWork || extSpotsOn);
     if (screen === 'info' && show) {
       revealInfo();
       requestAnimationFrame(() => updateScrollThumb(el.infoScroll, el.infoThumb));
@@ -652,7 +670,9 @@ export function createTourUi(o: TourUiOptions) {
       const cs = cutState(d.pos);
       const seen = cs === 'beyond' || (cs === null && (sight.get(j) ?? true));
       const own = extOnWork && j === workIndex;
-      d.a += ((onScreen && seen && !own ? 1 : 0) - d.a) * k;
+      // Vue extérieure : ses points d'intérêt affichés de près, le point d'œuvre s'efface.
+      const near = spotMode === 'ext' && extSpotsOn ? (extNear.get(j) ?? 0) : 0;
+      d.a += ((onScreen && seen && !own ? 1 - near : 0) - d.a) * k;
       d.btn.style.opacity = d.a.toFixed(3);
       d.btn.style.visibility = d.a < 0.02 ? 'hidden' : '';
       d.btn.style.transform = `translate(${((ndc.x + 1) / 2) * W}px, ${((1 - ndc.y) / 2) * H}px)`;
@@ -745,9 +765,14 @@ export function createTourUi(o: TourUiOptions) {
    * La fiche commence juste sous l'auteur (« Découvrir » n'y est plus) : un titre sur deux
    * lignes la repousse d'autant. Écran large : jamais plus haut que sa place d'origine.
    */
+  /** Pixels à l'écran → pixels de la vue (aperçu du back-office réduit pour tenir dans la fenêtre). */
+  function viewScale(rr = root.getBoundingClientRect()) {
+    return rr.width > 0 && root.clientWidth > 0 ? root.clientWidth / rr.width : 1;
+  }
   function placeInfo() {
     const mobile = MOBILE.matches;
-    const top = el.author.getBoundingClientRect().bottom - root.getBoundingClientRect().top + (mobile ? 22 : 28);
+    const rr = root.getBoundingClientRect();
+    const top = (el.author.getBoundingClientRect().bottom - rr.top) * viewScale(rr) + (mobile ? 22 : 28);
     el.info.style.top = `${Math.round(mobile ? top : Math.max(top, 170))}px`;
   }
   function revealInfo() {
@@ -786,8 +811,15 @@ export function createTourUi(o: TourUiOptions) {
     tx: number;
     ty: number;
     tinit: boolean;
+    /** Vue extérieure : opacité lissée et œuvre du point. */
+    a?: number;
+    work?: number;
   }
   let spots: HotspotView[] = [];
+  /** Points de l'œuvre en cours, ou ceux de toutes les œuvres en vue extérieure (de près). */
+  let spotMode: 'work' | 'ext' = 'work';
+  /** Vue extérieure : points d'intérêt affichés (réglage et écran). */
+  let extSpotsOn = false;
   /** Œuvre à points « zone » : défilement automatique aussi sur mobile, encart sans fermeture auto. */
   let zoneWork = false;
 
@@ -817,9 +849,29 @@ export function createTourUi(o: TourUiOptions) {
   let cycle = 0;
   let textSplit: SplitText | null = null;
 
-  function buildHotspots(w: TourWork) {
+  /** Vue extérieure : les points d'intérêt de toutes les œuvres, sans défilement. */
+  function buildExtSpots() {
+    buildHotspots(null);
+  }
+  /** Vue extérieure : proximité (0–1) de chaque œuvre dont les points d'intérêt s'affichent. */
+  const extNear = new Map<number, number>();
+  function clearExtSpots() {
+    if (spotMode !== 'ext') return;
+    extNear.clear();
+    el.hotspots.classList.remove('is-ext');
+    closeZoneCard();
     el.hotspots.innerHTML = '';
-    spots = (w.hotspots ?? []).map((h, k) => {
+    spots = [];
+    active = -1;
+    spotMode = 'work';
+    o.setZone?.(null);
+  }
+  function buildHotspots(w: TourWork | null) {
+    el.hotspots.innerHTML = '';
+    spotMode = w ? 'work' : 'ext';
+    const list = w ? (w.hotspots ?? []).map((h) => ({ h, wi: -1 })) : o.works().flatMap((x, wi) => (x.hotspots ?? []).map((h) => ({ h, wi })));
+    el.hotspots.classList.toggle('is-ext', !w);
+    spots = list.map(({ h, wi }, k) => {
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'pv-spot';
@@ -827,6 +879,11 @@ export function createTourUi(o: TourUiOptions) {
       dot.setAttribute('aria-label', `Point d'intérêt ${k + 1}`);
       // Point « zone » déjà actif : 2e clic sur la miniature → bulle.
       dot.addEventListener('click', () => {
+        // Vue extérieure : même comportement, sans visite guidée ; un point texte retouché se ferme.
+        if (spotMode === 'ext') {
+          if (k === active && h.kind !== 'zone') return deactivate();
+          return h.kind === 'zone' && k === active ? openZoneCard(k) : activate(k);
+        }
         // Orbite libre : le point touché s'affiche (point « zone » : bulle et zone tout de suite).
         if (status.userControl) return pickInOrbit(k);
         return h.kind === 'zone' && k === active ? openZoneCard(k) : activate(k);
@@ -854,8 +911,18 @@ export function createTourUi(o: TourUiOptions) {
         el.hotspots.append(link);
       }
       el.hotspots.append(dot, text);
-      return { pos: new Vector3(...h.position), durationMs: h.durationMs, def: h, dot, text, x: 0, y: 0, init: false, hull: zoneHull(h), link, tx: 0, ty: 0, tinit: false };
+      return { pos: new Vector3(...h.position), durationMs: h.durationMs, def: h, dot, text, x: 0, y: 0, init: false, hull: zoneHull(h), link, tx: 0, ty: 0, tinit: false, a: 0, work: wi };
     });
+    if (!w) {
+      // Vue extérieure : aucun point actif d'emblée, ni défilement.
+      zoneWork = true;
+      closeZoneCard();
+      active = -1;
+      cycle = 0;
+      markSpots();
+      applyDesign();
+      return;
+    }
     zoneWork = spots.some((s) => s.hull);
     closeZoneCard();
     active = -1;
@@ -877,7 +944,7 @@ export function createTourUi(o: TourUiOptions) {
     markSpots();
     // Mobile : le texte passe dans l'encart, sauf pour les points « zone » (à côté de la zone,
     // comme sur écran large).
-    if (MOBILE.matches && !zoneWork) return openSpotCard(spots[active].text.textContent ?? '');
+    if (MOBILE.matches && !zoneWork && spotMode === 'work') return openSpotCard(spots[active].text.textContent ?? '');
     textSplit?.revert();
     const t = spots[active].text;
     if (animate && !REDUCED && t.textContent) {
@@ -890,7 +957,15 @@ export function createTourUi(o: TourUiOptions) {
    * point touché s'affiche (-1 : aucun).
    */
   let picked = -1;
-  const current = () => (status.userControl ? picked : active);
+  const current = () => (status.userControl && spotMode === 'work' ? picked : active);
+  /** Vue extérieure : plus de point actif (texte, zone et bulle refermés). */
+  function deactivate() {
+    closeZoneCard();
+    textSplit?.revert();
+    textSplit = null;
+    active = -1;
+    markSpots();
+  }
   function pickInOrbit(k: number) {
     const h = spots[k]?.def;
     if (!h) return;
@@ -948,7 +1023,7 @@ export function createTourUi(o: TourUiOptions) {
     if (workIndex >= 0) {
       const w = o.works()[workIndex];
       if (w) buildHotspots(w);
-    }
+    } else if (spotMode === 'ext') buildExtSpots();
     applyScreen();
   }
 
@@ -961,11 +1036,16 @@ export function createTourUi(o: TourUiOptions) {
     const head = el.head.getBoundingClientRect();
     const tlr = el.tl.getBoundingClientRect();
     const ctrl = tlr.height ? tlr : el.tbar.getBoundingClientRect();
+    // Vue réduite (aperçu du back-office « ajusté à la fenêtre ») : les mesures à l'écran
+    // sont réduites, les positions des points non ; tout est ramené en pixels de la vue.
+    const W = o.container.clientWidth;
+    const H = o.container.clientHeight;
+    const f = r.width > 0 && W > 0 ? W / r.width : 1;
     safe = {
       left: 16,
-      right: r.width - 16,
-      top: Math.max(head.bottom - r.top + 12, 80),
-      bottom: Math.min(ctrl.top - r.top - 12, r.height - 80),
+      right: W - 16,
+      top: Math.max((head.bottom - r.top) * f + 12, 80),
+      bottom: Math.min((ctrl.top - r.top) * f - 12, H - 80),
     };
   }
 
@@ -975,6 +1055,7 @@ export function createTourUi(o: TourUiOptions) {
    * la zone libre, dans la direction du point (comme un indicateur de cible).
    */
   function updateHotspots(dt: number) {
+    if (spotMode === 'ext') return updateExtSpots(dt);
     // Zone éclairée : celle du point actif, sur l'œuvre, écran du parcours seulement.
     // Orbite libre autour de l'œuvre (prise en main) : la zone s'efface, et revient avec le parcours.
     // En orbite libre, seulement celle du point dont la bulle est ouverte.
@@ -1050,6 +1131,68 @@ export function createTourUi(o: TourUiOptions) {
       cycle += dt * 1000;
       if (cycle >= (spots[active]?.durationMs ?? o.hotspotIntervalMs())) activate(active + 1);
     }
+  }
+
+  /**
+   * Vue extérieure : les points d'intérêt proches de la caméra (moins que la distance
+   * réglée) s'affichent en fondu. Comme sur l'œuvre, ils restent visibles à travers les
+   * objets (posés au ras des surfaces, le terrain les recouvre souvent de quelques
+   * centimètres). Un clic les active comme sur l'œuvre, sans entrer dans la visite.
+   */
+  function updateExtSpots(dt: number) {
+    const cur = active >= 0 ? spots[active] : undefined;
+    o.setZone?.(extSpotsOn && cur?.def.kind === 'zone' && (cur.a ?? 0) > 0.5 ? cur.def : null);
+    if (!extSpotsOn || !spots.length) {
+      if (zcard >= 0) closeZoneCard();
+      return;
+    }
+    const W = o.container.clientWidth;
+    const H = o.container.clientHeight;
+    const k = 1 - Math.exp(-12 * dt);
+    const kA = 1 - Math.exp(-8 * dt);
+    const c = cam();
+    const dist = o.extSpotDistance?.() ?? 0;
+    // Fondu sur les derniers 15 % de la distance. Par œuvre : le point le plus proche
+    // fait apparaître tous ceux de l'œuvre (et cache son point d'œuvre).
+    const ramp = Math.max(dist * 0.15, 1);
+    extNear.clear();
+    for (const s of spots) {
+      const n = Math.min(1, Math.max(0, (dist - c.position.distanceTo(s.pos)) / ramp));
+      extNear.set(s.work ?? -1, Math.max(extNear.get(s.work ?? -1) ?? 0, n));
+    }
+    spots.forEach((s, j) => {
+      camSpace.copy(s.pos).applyMatrix4(c.matrixWorldInverse);
+      ndc.copy(s.pos).project(c);
+      const x = ((ndc.x + 1) / 2) * W;
+      const y = ((1 - ndc.y) / 2) * H;
+      const onScreen = camSpace.z < 0 && x >= 0 && x <= W && y >= 0 && y <= H;
+      const near = extNear.get(s.work ?? -1) ?? 0;
+      s.a = (s.a ?? 0) + ((onScreen ? near : 0) - (s.a ?? 0)) * kA;
+      // Trop loin ou hors champ : le point actif se ferme.
+      if (j === active && (near <= 0 || !onScreen)) deactivate();
+      s.dot.style.opacity = s.a.toFixed(3);
+      s.dot.style.visibility = s.a < 0.02 ? 'hidden' : '';
+      if (!s.init) {
+        s.x = x;
+        s.y = y;
+        s.init = true;
+      }
+      s.x = x;
+      s.y = y;
+      s.dot.style.transform = `translate(${x}px, ${y}px)`;
+      if (j !== active) return;
+      s.dot.classList.remove('is-edge');
+      if (s.hull && placeZoneText(s, k)) return;
+      if (s.link) s.link.style.visibility = 'hidden';
+      const tw = s.text.offsetWidth;
+      const th = s.text.offsetHeight;
+      const flipX = x + 14 + tw > W - 16;
+      const flipY = y - 10 - th < 16;
+      const tx = flipX ? x - 14 - tw : x + 14;
+      const ty = flipY ? y + 12 : y - 10 - th;
+      s.text.style.transform = `translate(${Math.max(16, tx)}px, ${ty}px)`;
+    });
+    placeZoneCard();
   }
 
   /**
@@ -1599,7 +1742,10 @@ export function createTourUi(o: TourUiOptions) {
     g.save();
     g.translate(w / 2, h / 2);
     g.rotate((mapRot * Math.PI) / 180);
+    // Image capturée : négatif au choix (l'ancien plan l'est déjà, à son rendu).
+    if (m.canvas instanceof HTMLImageElement && o.design?.().minimap.invert) g.filter = 'grayscale(1) invert(1) brightness(0.7) contrast(2.2)';
     g.drawImage(m.canvas, -m.canvas.width / 2, -m.canvas.height / 2);
+    g.filter = 'none';
     g.restore();
     planAspect = w / h;
     fitMinimap();
@@ -1615,29 +1761,37 @@ export function createTourUi(o: TourUiOptions) {
     el.minimapDots.innerHTML = o
       .works()
       .map((wk, i) => {
-        const [u, v] = mapUv(wk.focus[0], wk.focus[2]);
+        const [u, v] = mapUv(wk.focus[0], wk.focus[1], wk.focus[2]);
         return `<button type="button" class="pv-minimap__dot" data-work="${i}" style="left:${u * 100}%;top:${v * 100}%" aria-label="${esc(wk.title)}"></button>`;
       })
       .join('');
     markMinimap();
   }
   let planAspect = 1;
-  /** Plan inscrit dans la zone sous « Plans », proportions conservées (les points suivent). */
+  /**
+   * Plan inscrit dans la zone sous « Plans », proportions conservées (les points suivent).
+   * Zoom < 1 : le plan est agrandi et seule la partie autour de la caméra se voit.
+   */
+  let planW = 0;
+  let planH = 0;
   function fitMinimap() {
     const aw = el.minimapArea.clientWidth;
     const ah = el.minimapArea.clientHeight;
     if (!aw || !ah) return;
-    const w = Math.min(aw, ah * planAspect);
-    el.minimapPlan.style.width = `${w}px`;
-    el.minimapPlan.style.height = `${w / planAspect}px`;
+    const zoom = Math.min(Math.max(o.design?.().minimap.zoom ?? 1, 0.05), 1);
+    planW = Math.min(aw, ah * planAspect) / zoom;
+    planH = planW / planAspect;
+    el.minimapPlan.style.width = `${planW}px`;
+    el.minimapPlan.style.height = `${planH}px`;
+    // Zoom : plan agrandi, placé à la main (centré sur la caméra) ; sinon centré par la grille.
+    el.minimapPlan.style.position = zoom < 1 ? 'absolute' : '';
+    if (zoom >= 1) el.minimapPlan.style.left = el.minimapPlan.style.top = '';
   }
   const minimapObserver = new ResizeObserver(fitMinimap);
   minimapObserver.observe(el.minimapArea);
-  /** Position (x, z) monde → coordonnées (0–1) dans la mini-carte tournée. */
-  function mapUv(x: number, z: number): [number, number] {
-    const m = o.minimap!;
-    const u = (x - m.minX) / m.sizeX;
-    const v = (z - m.minZ) / m.sizeZ;
+  /** Position monde → coordonnées (0–1) dans la mini-carte tournée. */
+  function mapUv(x: number, y: number, z: number): [number, number] {
+    const [u, v] = o.minimap!.uv(x, y, z);
     if (mapRot === 90) return [1 - v, u];
     if (mapRot === 180) return [1 - u, 1 - v];
     if (mapRot === 270) return [v, 1 - u];
@@ -1650,10 +1804,22 @@ export function createTourUi(o: TourUiOptions) {
   function updateMinimapMe() {
     if (!minimapShown || !o.minimap) return;
     const c = o.camera;
-    const [u, v] = mapUv(c.position.x, c.position.z);
+    // Au sol : la caméra est à hauteur d'yeux ; en l'air, sa position projetée sur l'image.
+    const [u, v] = mapUv(c.position.x, c.position.y, c.position.z);
     c.getWorldDirection(fwd);
-    const [u2, v2] = mapUv(c.position.x + fwd.x, c.position.z + fwd.z);
+    fwd.y = 0;
+    fwd.normalize();
+    const [u2, v2] = mapUv(c.position.x + fwd.x, c.position.y, c.position.z + fwd.z);
     const a = Math.atan2(v2 - v, (u2 - u) * planAspect);
+    // Zoom : le plan glisse pour garder la caméra au centre (sans montrer au-delà de l'image).
+    if ((o.design?.().minimap.zoom ?? 1) < 1 && planW) {
+      const aw = el.minimapArea.clientWidth;
+      const ah = el.minimapArea.clientHeight;
+      // Coin du plan : la caméra au centre de la zone, sans laisser de vide au bord.
+      const fit = (c: number, size: number, box: number) => (size <= box ? (box - size) / 2 : Math.min(0, Math.max(box - size, box / 2 - c * size)));
+      el.minimapPlan.style.left = `${fit(Math.min(Math.max(u, 0), 1), planW, aw)}px`;
+      el.minimapPlan.style.top = `${fit(Math.min(Math.max(v, 0), 1), planH, ah)}px`;
+    }
     const inside = u >= -0.05 && u <= 1.05 && v >= -0.05 && v <= 1.05;
     el.minimapMe.style.visibility = inside ? '' : 'hidden';
     el.minimapMe.style.left = `${Math.min(Math.max(u, 0), 1) * 100}%`;
@@ -1875,7 +2041,10 @@ export function createTourUi(o: TourUiOptions) {
     o.walk?.drop?.show(on || !!pegDrag?.on);
     root.classList.toggle('is-peghelp', on);
     if (on) {
-      pegBubble.querySelector('small')!.textContent = COARSE.matches ? 'Glissez-le sur une zone bleue, ou touchez la zone' : 'Glissez-le sur une zone bleue, ou cliquez la zone';
+      const wb = o.design?.().elements.walk;
+      pegBubble.querySelector('b')!.textContent = wb?.bubbleTitle || 'Posez le bonhomme sur le sol';
+      pegBubble.classList.toggle('is-plain', wb?.bubbleBorder === false);
+      pegBubble.querySelector('small')!.textContent = wb?.bubbleHint || (COARSE.matches ? 'Glissez-le sur une zone bleue, ou touchez la zone' : 'Glissez-le sur une zone bleue, ou cliquez la zone');
       placePegBubble();
     }
     gsap.to(pegBubble, { autoAlpha: on ? 1 : 0, y: on ? 0 : 6, duration: D(on ? 0.3 : 0.2), ease: on ? 'back.out(2)' : 'power2.in' });
@@ -1886,17 +2055,19 @@ export function createTourUi(o: TourUiOptions) {
     if (!b) return;
     const r = b.getBoundingClientRect();
     const rr = root.getBoundingClientRect();
+    const f = viewScale(rr);
     const w = pegBubble.offsetWidth;
-    const cx = r.left + r.width / 2 - rr.left;
-    const x = Math.min(Math.max(cx - w / 2, 10), rr.width - w - 10);
+    const cx = (r.left + r.width / 2 - rr.left) * f;
+    const x = Math.min(Math.max(cx - w / 2, 10), root.clientWidth - w - 10);
     pegBubble.style.left = `${x}px`;
-    pegBubble.style.top = `${r.top - rr.top - pegBubble.offsetHeight - 14}px`;
+    pegBubble.style.top = `${(r.top - rr.top) * f - pegBubble.offsetHeight - 14}px`;
     pegBubble.style.setProperty('--tip', `${cx - x}px`);
   }
   function movePeg(x: number, y: number) {
     const rr = root.getBoundingClientRect();
-    peg.style.left = `${x - rr.left}px`;
-    peg.style.top = `${y - rr.top}px`;
+    const f = viewScale(rr);
+    peg.style.left = `${(x - rr.left) * f}px`;
+    peg.style.top = `${(y - rr.top) * f}px`;
     peg.classList.toggle('is-ok', !!o.walk?.drop?.hover(x, y));
   }
   root.addEventListener('pointerdown', (e) => {
@@ -1909,6 +2080,10 @@ export function createTourUi(o: TourUiOptions) {
       if (!pegDrag.on && Math.hypot(e.clientX - pegDrag.x0, e.clientY - pegDrag.y0) > 6) {
         // Attrapé : le bonhomme quitte le bouton et suit le pointeur, les zones s'affichent.
         pegDrag.on = true;
+        // Icône du bonhomme attrapé : celle choisie dans le bouton « Au sol », sinon d'origine.
+        const g = o.design?.().elements.walk?.grabIcon;
+        const want = (g && cleanSvg(g)) || ICONS.walkGrab;
+        if (peg.innerHTML !== want) peg.innerHTML = want;
         pegDrag.btn.classList.add('is-grabbed');
         root.classList.add('is-pegging');
         if (pegHelp) gsap.to(pegBubble, { autoAlpha: 0, duration: D(0.15) });
@@ -2005,7 +2180,7 @@ export function createTourUi(o: TourUiOptions) {
       case 'walk':
         if (!o.walk?.available() || screen === 'tour' || screen === 'motion') return null;
         return o.walk.active()
-          ? { act: 'walk', el: 'walk', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' }
+          ? { act: 'walk', el: 'walkback', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' }
           : { act: 'walk', el: 'walk', label: 'Au sol', icon: ICONS.walk, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' };
       case 'orbit':
         // Visite : tourner autour de l'œuvre ; parcours : regarder autour (regard libre).
@@ -2015,9 +2190,11 @@ export function createTourUi(o: TourUiOptions) {
     return null;
   }
   /** Forme d'un bouton sur l'appareil courant : choisie dans le design, sinon d'origine. */
-  function shapeOf(s: ButtonSpec) {
+  function shapeOf(s: ButtonSpec, screen?: BarScreen) {
     const dev = MOBILE.matches ? 'mobile' : 'desktop';
-    const chosen = o.design?.().elements[s.el]?.shape?.[dev];
+    const e = o.design?.().elements[s.el];
+    // Bouton carte : forme propre à l'écran (mini-carte comprise), sinon celle de tous les écrans.
+    const chosen = (screen && e?.shapeBy?.[screen]?.[dev]) || e?.shape?.[dev];
     const base = Array.isArray(s.shape) ? s.shape[dev === 'mobile' ? 1 : 0] : s.shape;
     return { shape: chosen ?? base, chosen: !!chosen };
   }
@@ -2030,10 +2207,17 @@ export function createTourUi(o: TourUiOptions) {
       const alt: ButtonSpec = { act: 'motion', el: 'motiongo', label: 'Visite guidée', icon: ICONS.zones, shape: 'pill', attrs: 'data-alt="back"' };
       return makeFromSpec(s, extra, free) + makeFromSpec(alt, extra, free);
     }
-    return makeFromSpec(s, extra, free);
+    return makeFromSpec(s, extra, free, screen);
   }
-  function makeFromSpec(s: ButtonSpec, extra = '', free = false) {
-    const { shape, chosen } = shapeOf(s);
+  function makeFromSpec(s: ButtonSpec, extra = '', free = false, screen?: BarScreen): string {
+    const got = shapeOf(s, screen);
+    const chosen = got.chosen;
+    let shape = got.shape;
+    // Bouton carte en forme « Mini-carte » : la mini-carte vient se loger ici (sans image : un rond).
+    if (shape === 'minimap') {
+      if (o.minimap) return '<div class="pv-mapslot"></div>';
+      shape = 'round';
+    }
     const def = o.design?.().elements[s.el]?.label;
     const label = esc(s.act === 'custom' ? s.label : (def ?? s.label));
     const tone = s.light ? '' : shape === 'round' ? ' pv-round--dark' : ' pv-pill--dark';
@@ -2052,7 +2236,7 @@ export function createTourUi(o: TourUiOptions) {
       const h = document.createElement('div');
       h.className = 'pv-bar pv-xbar';
       h.dataset.bar = screen;
-      h.innerHTML = '<div class="pv-bar__mini"></div><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
+      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
       gsap.set(h, { autoAlpha: 0 });
       xbars[screen] = h;
     }
@@ -2072,17 +2256,7 @@ export function createTourUi(o: TourUiOptions) {
       if (!b) continue;
 
       const host = screen === 'exterior' || screen === 'motion' || screen === 'tour' ? root.querySelector<HTMLElement>(`.pv-bar[data-bar="${screen}"]`)! : xbar(screen);
-      // Carte : la mini-carte (écran large) en tient lieu ; sur mobile, un bouton rond
-      // à gauche, même si la barre n'en a pas.
-      const docked = screen === 'tour' || screen === 'motion';
-      const mapPanel = docked && !!o.design?.().panels.minimap.includes(screen) && !!o.minimap;
-      const items = (g: 'left' | 'center' | 'right') => {
-        let list = b[g];
-        if (mapPanel && !MOBILE.matches) list = list.filter((a) => a !== 'map');
-        if (mapPanel && MOBILE.matches && g === 'left' && !barItems(b).includes('map')) list = ['map', ...list];
-        return list;
-      };
-      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = items(g).map((a) => makeButton(a, screen)).join('');
+      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
       host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
       host.querySelector('.pv-bar__top')!.innerHTML = b.top ? makeButton(b.top, screen) : '';
       host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
@@ -2389,12 +2563,17 @@ export function createTourUi(o: TourUiOptions) {
     if (s !== 'about' && aboutOpen) openAbout(false);
     if (s !== 'map' && mapOpen) mapUi?.close();
     if (s !== 'motion' && o.motion?.active()) o.motion.stop();
-    // Visite à pied (et sa mini-carte) : l'aperçu descend au sol ; autre écran : il en remonte.
-    const ground = s === 'walk' || s === 'minimap';
-    if (!ground && o.walk?.active()) o.walk.leave();
-    if (ground) {
+    // Visite à pied : l'aperçu descend au sol ; autre écran : il en remonte.
+    if (s !== 'walk' && o.walk?.active()) o.walk.leave();
+    // Mini-carte : la vue est celle de la caméra de capture (pilotée par le back-office) ;
+    // la mini-carte s'affiche seule, en bas à gauche.
+    if (minimapScreen !== (s === 'minimap')) {
+      minimapScreen = s === 'minimap';
+      applyScreen();
+    }
+    if (s === 'walk' || s === 'minimap') {
       if (tour.active) tour.stop();
-      if (o.walk?.available() && !o.walk.active()) o.walk.toggle();
+      if (s === 'walk' && o.walk?.available() && !o.walk.active()) o.walk.toggle();
       return;
     }
     if (s === 'motion') {
@@ -2638,7 +2817,8 @@ export function createTourUi(o: TourUiOptions) {
         renderInfo(w);
         buildHotspots(w);
       }
-    }
+    } else if (spotMode === 'ext') buildExtSpots();
+    applyScreen();
   }
   refresh();
   onStatus(tour.status());

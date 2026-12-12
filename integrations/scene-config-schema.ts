@@ -168,6 +168,8 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
       const z = (v ?? {}) as Record<string, unknown>;
       return { dim: within(z.dim ?? 0.5, `${n}.dim`, 0, 1), margin: within(z.margin ?? 2, `${n}.margin`, 0, 50), fade: within(z.fade ?? 4, `${n}.fade`, 0, 100) };
     },
+    /** Vue extérieure : distance d'apparition des points d'intérêt (0 : jamais). */
+    extSpotDistance: (v, n) => within(v, n, 0, 500),
     works: (v, n) => {
       if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
       const ids = new Set<string>();
@@ -489,6 +491,18 @@ OBJECT_KEYS.scenario = {
       autoRotateSpeed: num(q.autoRotateSpeed, `${n}.autoRotateSpeed`),
       idle: { action: str(idle.action, `${n}.idle.action`, /^(none|rotate|loop)$/), afterMs: positive(idle.afterMs, `${n}.idle.afterMs`) },
       cut: cutIds(q.cut, `${n}.cut`),
+      ...(() => {
+        const c = q.clickMove as Record<string, unknown> | undefined;
+        if (c == null) return {};
+        if (typeof c.enabled !== 'boolean') throw new Error(`${n}.clickMove.enabled doit être vrai/faux`);
+        return {
+          clickMove: {
+            enabled: c.enabled,
+            durationMs: within(c.durationMs, `${n}.clickMove.durationMs`, 100, 10000),
+            ease: str(c.ease, `${n}.clickMove.ease`, /^(linear|in|out|inOut)$/),
+          },
+        };
+      })(),
     };
   },
   tour: (v, n) => {
@@ -649,6 +663,11 @@ OBJECT_KEYS.design = {
   },
   minimap: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
+    const range = (x: unknown, m: string, lo: number, hi: number) => {
+      const y = num(x, m);
+      if (y < lo || y > hi) throw new Error(`${m} : entre ${lo} et ${hi}`);
+      return y;
+    };
     const flag = (x: unknown, m: string) => {
       if (typeof x !== 'boolean') throw new Error(`${m} : vrai ou faux attendu`);
       return x;
@@ -658,6 +677,35 @@ OBJECT_KEYS.design = {
       ...(q.expand != null ? { expand: flag(q.expand, `${n}.expand`) } : {}),
       ...(q.works != null ? { works: flag(q.works, `${n}.works`) } : {}),
       ...(q.invert != null ? { invert: flag(q.invert, `${n}.invert`) } : {}),
+      ...(q.zoom != null ? { zoom: range(q.zoom, `${n}.zoom`, 0.05, 1) } : {}),
+      ...(q.camera != null
+        ? (() => {
+            const c = q.camera as Record<string, unknown>;
+            const t = c.target;
+            if (!Array.isArray(t) || t.length !== 3) throw new Error(`${n}.camera.target : 3 nombres attendus`);
+            return {
+              camera: {
+                target: t.map((x, i) => range(x, `${n}.camera.target[${i}]`, -1e5, 1e5)),
+                azimuth: range(c.azimuth, `${n}.camera.azimuth`, -720, 720),
+                elevation: range(c.elevation, `${n}.camera.elevation`, 1, 90),
+                width: range(c.width, `${n}.camera.width`, 1, 20000),
+              },
+            };
+          })()
+        : {}),
+      ...(q.objects != null
+        ? (() => {
+            if (!Array.isArray(q.objects) || q.objects.length > 200) throw new Error(`${n}.objects : liste de 200 au plus`);
+            return { objects: [...new Set(q.objects.map((x, i) => str(x, `${n}.objects[${i}]`, /^[\w-]{1,80}$/)))] };
+          })()
+        : {}),
+      ...(q.image != null && q.image !== '' ? { image: str(q.image, `${n}.image`, /^\/projects\/[\w-]{1,80}\/media\/[\w-]{1,80}\.(webp|jpe?g|png)$/) } : {}),
+      ...(q.matrix != null
+        ? (() => {
+            if (!Array.isArray(q.matrix) || q.matrix.length !== 16) throw new Error(`${n}.matrix : 16 nombres attendus`);
+            return { matrix: q.matrix.map((x, i) => range(x, `${n}.matrix[${i}]`, -1e6, 1e6)) };
+          })()
+        : {}),
     };
   },
   buttons: (v, n) =>
@@ -692,7 +740,20 @@ OBJECT_KEYS.design = {
         // SVG seul, sans script ni gestionnaire d'évènement (le site l'insère tel quel, nettoyé).
         if (icon.length > 20000 || !/^\s*<svg[\s>]/i.test(icon) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(icon)) throw new Error(`${p}.icon : SVG invalide`);
       }
+      // Bouton « Au sol » : icône du bonhomme attrapé, textes de la bulle d'aide.
+      let grabIcon: string | undefined;
+      if (q.grabIcon != null && q.grabIcon !== '') {
+        grabIcon = str(q.grabIcon, `${p}.grabIcon`);
+        if (grabIcon.length > 20000 || !/^\s*<svg[\s>]/i.test(grabIcon) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(grabIcon)) throw new Error(`${p}.grabIcon : SVG invalide`);
+      }
+      const short = (x: unknown, m: string) => (x == null || x === '' ? undefined : str(x, m).slice(0, 200));
+      const bubbleTitle = short(q.bubbleTitle, `${p}.bubbleTitle`);
+      const bubbleHint = short(q.bubbleHint, `${p}.bubbleHint`);
       return {
+        ...(grabIcon ? { grabIcon } : {}),
+        ...(bubbleTitle ? { bubbleTitle } : {}),
+        ...(bubbleHint ? { bubbleHint } : {}),
+        ...(q.bubbleBorder === false ? { bubbleBorder: false } : {}),
         ...(q.component != null ? { component: refId(q.component, `${p}.component`) } : {}),
         ...(q.label != null ? { label: str(q.label, `${p}.label`) } : {}),
         ...(icon ? { icon } : {}),
@@ -704,6 +765,21 @@ OBJECT_KEYS.design = {
           const d = one(sh.desktop, `${p}.shape.desktop`);
           const mo = one(sh.mobile, `${p}.shape.mobile`);
           return d || mo ? { shape: { ...(d ? { desktop: d } : {}), ...(mo ? { mobile: mo } : {}) } } : {};
+        })(),
+        // Bouton carte : forme par écran (mini-carte comprise).
+        ...(() => {
+          const by = (q.shapeBy ?? null) as Record<string, Record<string, unknown> | null> | null;
+          if (!by) return {};
+          const out: Record<string, Record<string, string>> = {};
+          for (const [sc, sh] of Object.entries(by)) {
+            if (!/^(exterior|walk|motion|tour|map|collection|about)$/.test(sc)) throw new Error(`${p}.shapeBy : écran inconnu ${sc}`);
+            if (!sh) continue;
+            const one = (x: unknown, m: string) => (x == null ? undefined : str(x, m, /^(pill|text|round|minimap)$/));
+            const d = one(sh.desktop, `${p}.shapeBy.${sc}.desktop`);
+            const mo = one(sh.mobile, `${p}.shapeBy.${sc}.mobile`);
+            if (d || mo) out[sc] = { ...(d ? { desktop: d } : {}), ...(mo ? { mobile: mo } : {}) };
+          }
+          return Object.keys(out).length ? { shapeBy: out } : {};
         })(),
         ...(() => {
           const ps = (q.pos ?? null) as Record<string, unknown> | null;
