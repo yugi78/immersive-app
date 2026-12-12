@@ -186,6 +186,19 @@ export function MinimapPanel({ design, onChange, readOnly }: { design: DesignCon
         {check('Bouton d’agrandissement', 'ouvre la carte ; son icône se règle plus bas', m.expand, (expand) => set({ expand }))}
         {check('Points des œuvres', 'sinon la position de la caméra seule', m.works, (works) => set({ works }))}
         {check('Image en négatif', 'effet « rayon X »', m.invert, (invert) => set({ invert }))}
+        {check('Carte qui tourne avec la caméra', 'style GPS : la direction regardée toujours vers le haut, le nord tourne autour', m.rotate !== false, (rotate) => set({ rotate: rotate ? undefined : false }))}
+        {check('Indicateur du nord', 'rond « N » au bord, dans la direction du nord', m.north !== false, (north) => set({ north: north ? undefined : false }))}
+        {check('Coordonnées GPS', 'position de la caméra en direct ; un clic les copie', m.coords !== false, (coords) => set({ coords: coords ? undefined : false }))}
+        {m.coords !== false && (
+          <label className="bo-cut__row">
+            <span>Couleur des coordonnées</span>
+            <span className="bo-mmcap__slider">
+              <input type="color" value={m.coordsColor ?? '#d9d9d9'} disabled={readOnly} onChange={(e) => set({ coordsColor: e.currentTarget.value })} />
+              {m.coordsColor && <Button variant="ghost" disabled={readOnly} onClick={() => set({ coordsColor: undefined })}>Par défaut</Button>}
+            </span>
+          </label>
+        )}
+        <small className="bo-scn__hint">Titre vide : pas de bandeau en haut, la mini-carte est plus basse. Toute la boîte ouvre la carte.</small>
       </div>
     </div>
   );

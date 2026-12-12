@@ -3710,3 +3710,241 @@ button.bo-section__title {
 .bo-scn__hint.is-error {
   color: #c0392b;
 }
+
+/* =====================================================================================
+   REPÈRES DE DISPOSITION (bouton « Disposition », onglet Interface) : façon outils de
+   développement. Marges de l'écran en orange, zones encadrées et nommées, compartiments en
+   pointillés violets numérotés avec leur alignement, écarts hachurés. Back-office seulement.
+   ===================================================================================== */
+.bo-stage.is-guides .pv-bar:not(.pv-bar--dock)::before {
+  /* Marges de l'écran (celles de la ligne du bas) : bandes orange, sur la barre affichée. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  border-style: solid;
+  border-color: rgb(249 115 22 / 0.32);
+  border-width: 0 44px max(24px, env(safe-area-inset-bottom)) 44px;
+}
+@container pv (max-width: 719px) {
+  .bo-stage.is-guides .pv-bar:not(.pv-bar--dock)::before {
+    border-left-width: 14px;
+    border-right-width: 14px;
+  }
+}
+.bo-stage.is-guides :is(.pv-zone, .pv-dock) {
+  counter-reset: pv-cmp;
+  outline: 1.5px solid #a855f7;
+  outline-offset: 0;
+  background: repeating-linear-gradient(45deg, rgb(168 85 247 / 0.28) 0 2px, transparent 2px 7px);
+  z-index: 61;
+}
+.bo-stage.is-guides :is(.pv-zone, .pv-dock)::after {
+  content: 'Zone · bas';
+  position: absolute;
+  left: -1.5px;
+  bottom: 100%;
+  padding: 1px 6px;
+  border-radius: 4px 4px 0 0;
+  background: #a855f7;
+  color: #fff;
+  font: 600 10px/16px system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bo-stage.is-guides .pv-dock::after {
+  content: 'Zone · bas (dock et frise)';
+}
+/* Colonnes de la mise en page : sans numéro (seuls les vrais compartiments en ont un). */
+.bo-stage.is-guides .pv-dock__tl {
+  position: relative;
+  outline: 1.5px dashed rgb(255 255 255 / 0.55);
+  outline-offset: 2px;
+}
+.bo-stage.is-guides .pv-dock__tl::before {
+  content: 'Frise';
+  position: absolute;
+  left: 2px;
+  top: -16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.85);
+  color: #374151;
+  font: 700 9px/14px system-ui, sans-serif;
+  pointer-events: none;
+}
+/* Haut à droite, et boutons hors grille. */
+.bo-stage.is-guides .pv-bar__top:not(:empty) {
+  outline: 1.5px dashed #a855f7;
+  outline-offset: 4px;
+  z-index: 61;
+}
+.bo-stage.is-guides .pv-bar__top:not(:empty)::after {
+  content: 'Zone · haut ▶';
+  position: absolute;
+  right: -5px;
+  top: calc(100% + 6px);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #a855f7;
+  color: #fff;
+  font: 600 10px/16px system-ui, sans-serif;
+  white-space: nowrap;
+}
+.bo-stage.is-guides .pv-bar__free > button {
+  outline: 1.5px dashed #ef4444;
+  outline-offset: 4px;
+}
+
+/* Compartiments (ceux du panneau, même numéro) : pointillés violets, numéro et alignement. */
+.bo-stage.is-guides .pv-bar [data-cell] {
+  position: relative;
+  display: flex;
+  outline: 1.5px dashed rgb(196 181 253 / 0.95);
+  outline-offset: 2px;
+  background: rgb(76 29 149 / 0.22);
+}
+.bo-stage.is-guides .pv-bar :is(.pv-bar__left, .pv-bar__center, .pv-bar__right, .pv-bar__corner):has(> .pv-cell) {
+  display: flex;
+}
+.bo-stage.is-guides .pv-bar [data-cell]:empty {
+  min-height: 40px;
+  min-width: 40px;
+}
+.bo-stage.is-guides .pv-bar [data-cell]::before {
+  content: attr(data-cell) ' ◀';
+  position: absolute;
+  top: -17px;
+  left: -2px;
+  z-index: 3;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #ede9fe;
+  color: #4c1d95;
+  font: 700 9px/14px system-ui, sans-serif;
+  pointer-events: none;
+}
+.bo-stage.is-guides .pv-bar [data-cell][data-align='center']::before {
+  content: attr(data-cell) ' ●';
+}
+.bo-stage.is-guides .pv-bar [data-cell][data-align='end']::before {
+  content: attr(data-cell) ' ▶';
+}
+/* L'angle et la droite forment un seul compartiment : un seul numéro. */
+.bo-stage.is-guides .pv-bar .pv-bar__corner[data-cell]::before {
+  content: none;
+}
+.bo-stage.is-guides .pv-bar .pv-bar__corner[data-cell]:empty {
+  display: none;
+}
+.bo-stage.is-guides [data-cell].is-target {
+  outline: 2px solid #facc15;
+  background: rgb(250 204 21 / 0.25);
+}
+
+/* Compartiments de la zone du bas (Interface › Boutons de l'écran). */
+.bo-cells__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+.bo-cells__presets > span {
+  margin-right: 4px;
+  color: var(--bo-muted, #6b7280);
+  font-size: 12px;
+}
+.bo-cell {
+  margin: 0 0 8px;
+  padding: 6px 8px 4px;
+  border: 1.5px dashed #c4b5fd;
+  border-radius: 8px;
+  background: rgb(237 233 254 / 0.35);
+}
+.bo-cell__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.bo-cell__num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.bo-cell__head > :last-child {
+  margin-left: auto;
+}
+.bo-cell .bo-seg button {
+  min-width: 28px;
+  padding: 2px 7px;
+}
+
+/* Glisser-déposer des boutons (mode Disposition). */
+.bo-stage.is-guides .pv-zone [data-item] {
+  cursor: grab;
+}
+.bo-stage.is-guides .pv-zone .bo-dragging {
+  position: relative;
+  z-index: 80;
+  opacity: 0.85;
+  cursor: grabbing;
+  pointer-events: none;
+  transition: none !important;
+}
+.bo-stage.is-guides .bo-drop-target {
+  outline: 2px solid #facc15 !important;
+  background: rgb(250 204 21 / 0.25) !important;
+}
+.bo-drop-line {
+  position: fixed;
+  z-index: 10000;
+  width: 3px;
+  border-radius: 2px;
+  background: #facc15;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+/* Zone partielle et rangées dans les repères. */
+.bo-stage.is-guides .pv-line {
+  outline: 1px dotted rgb(196 181 253 / 0.8);
+  outline-offset: 3px;
+}
+.bo-stage.is-guides .pv-zone--part::after {
+  content: 'Zone · bas (partielle)';
+}
+
+.bo-cells__dev {
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bo-cells__dev.is-mobile {
+  background: #fff1e6;
+  color: #9a3412;
+}
+.bo-cells__w {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bo-cells__w output {
+  min-width: 42px;
+  font-size: 12px;
+  text-align: right;
+}

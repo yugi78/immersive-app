@@ -260,10 +260,11 @@
   transition: background 0.3s ease, box-shadow 0.3s ease;
 }
 .pv-spot::after {
-  /* Zone de clic agrandie (tactile). */
+  /* Zone de clic agrandie (tactile), sans agrandir le point. */
   content: '';
   position: absolute;
-  inset: -12px;
+  inset: -16px;
+  border-radius: 50%;
 }
 .pv-spot.is-active {
   background: var(--cmp-fg, var(--pv-white));
@@ -299,14 +300,15 @@
   width: var(--pv-spot-size);
   height: var(--pv-spot-size);
   margin: calc(var(--pv-spot-size) / -2) 0 0 calc(var(--pv-spot-size) / -2);
-  overflow: hidden;
+  /* Pas de « overflow: hidden » : il rognait la zone de clic agrandie (::after) ; la
+     miniature est arrondie elle-même. */
   background: var(--cmp-bg, #111);
   border: 2px solid rgb(255 255 255 / 0.35);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
   transition: width 0.35s ease, height 0.35s ease, margin 0.35s ease, background 0.3s ease, border-color 0.3s ease;
 }
 .pv-spot--zone::after {
-  inset: -10px;
+  inset: -16px;
 }
 .pv-spot--zone.is-active {
   --pv-spot-size: 60px;
@@ -473,6 +475,69 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+/* Toute la boîte ouvre la carte. */
+.pv-minimap[data-act] {
+  cursor: pointer;
+}
+/* Sans titre : pas de bandeau ; le bouton d'agrandissement passe sur le plan, boîte plus basse. */
+.pv-minimap.is-notitle {
+  height: 126px;
+}
+.pv-minimap.is-notitle .pv-minimap__head {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  height: auto;
+}
+.pv-minimap.is-notitle .pv-minimap__expand {
+  width: 24px;
+  height: 24px;
+  background: rgb(0 0 0 / 0.6);
+}
+.pv-minimap.is-notitle .pv-minimap__expand svg {
+  width: 13px;
+  height: 13px;
+}
+/* Rond « N » au bord, vers le nord. */
+.pv-minimap__north {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #111;
+  color: #fff;
+  font: 700 7px/1 system-ui, sans-serif;
+  font-style: normal;
+  pointer-events: none;
+  visibility: hidden;
+}
+/* Coordonnées GPS : une ligne en tout petit sous le plan ; un clic les copie. */
+.pv-ui .pv-minimap__coords,
+.pv-minimap__coords {
+  display: none;
+  flex: none;
+  margin: 3px 0 -3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(255 255 255 / 0.72);
+  font: 500 8px/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: copy;
+}
+.pv-ui .pv-minimap.has-coords .pv-minimap__coords,
+.pv-minimap.has-coords .pv-minimap__coords {
+  display: block;
 }
 .pv-minimap__dots {
   position: absolute;
@@ -3480,6 +3545,9 @@
     width: 104px;
     height: 124px;
   }
+  .pv-ui .pv-mapslot .pv-minimap.is-notitle {
+    height: 98px;
+  }
 }
 
 /* Bonhomme à déposer : il suit le pointeur, les pieds sur le point visé. */
@@ -3616,5 +3684,206 @@
     display: flex;
     width: 104px;
     height: 124px;
+  }
+  .pv-ui .pv-mmpreview .pv-minimap.is-notitle {
+    height: 98px;
+  }
+}
+
+/* =====================================================================================
+   ZONE DU BAS (vue extérieure, au sol, fenêtres) : une seule grille au lieu de blocs posés
+   chacun à distance fixe des bords. [gauche] [centre] [droite + coin] : le centre reste au
+   vrai centre tant que ses voisins lui laissent la place, sinon il se décale juste assez ;
+   rien ne peut passer sous un autre bouton. Le parcours et la visite gardent leur dock
+   (même principe, avec la frise au milieu).
+   ===================================================================================== */
+.pv-zone {
+  position: absolute;
+  left: 44px;
+  right: 44px;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  align-items: end;
+  column-gap: 10px;
+  pointer-events: none;
+}
+.pv-zone__side,
+.pv-zone__mid {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.pv-zone__side--r {
+  justify-content: flex-end;
+}
+.pv-zone .pv-bar__left,
+.pv-zone .pv-bar__center,
+.pv-zone .pv-bar__right,
+.pv-zone .pv-bar__corner {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* Une mini-carte (plus haute que les boutons) se pose sur la même ligne de base. */
+.pv-zone .pv-bar__left:has(.pv-mapslot),
+.pv-zone .pv-bar__right:has(.pv-mapslot),
+.pv-zone .pv-bar__center:has(.pv-mapslot) {
+  align-items: flex-end;
+}
+.pv-zone .pv-bar__left:empty,
+.pv-zone .pv-bar__center:empty,
+.pv-zone .pv-bar__right:empty,
+.pv-zone .pv-bar__corner:empty {
+  display: none;
+}
+.pv-xbar[data-bar='map'] .pv-zone {
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 64px);
+}
+@container pv (max-width: 719px) {
+  .pv-zone {
+    left: 14px;
+    right: 14px;
+  }
+}
+
+/* ---- Manque de place (classes posées par fitZones, seulement si la zone déborde) ---- */
+.pv-ui :is(.pv-zone, .pv-dock).is-fit-icons .pv-pill:has(> i) {
+  width: var(--fit-h, 44px);
+  padding: 0 !important;
+  justify-content: center;
+}
+.pv-ui :is(.pv-zone, .pv-dock).is-fit-icons .pv-pill:has(> i) > span {
+  display: none;
+}
+.pv-ui :is(.pv-zone, .pv-dock).is-fit-small :is(.pv-zone__side, .pv-zone__mid, .pv-dock__side) {
+  zoom: 0.84;
+}
+.pv-zone.is-fit-wrap {
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas: 'mid mid' 'l r';
+  row-gap: 10px;
+}
+.pv-zone.is-fit-wrap > .pv-zone__mid {
+  grid-area: mid;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.pv-zone.is-fit-wrap > .pv-zone__side--l {
+  grid-area: l;
+}
+.pv-zone.is-fit-wrap > .pv-zone__side--r {
+  grid-area: r;
+}
+.pv-zone.is-fit-wrap .pv-bar__center {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ---- Compartiments de la zone du bas (Interface › Disposition) ---- */
+.pv-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-end;
+}
+.pv-cell--middle {
+  align-self: center;
+}
+.pv-cell--top {
+  align-self: flex-start;
+}
+.pv-cell:has(.pv-mapslot) {
+  align-items: flex-end;
+}
+.pv-cell:empty {
+  display: none;
+}
+.pv-zone.is-fit-wrap .pv-zone__mid > .pv-cell {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ---- Deux rangées dans une colonne, zone partielle (Interface › Boutons de l'écran) ---- */
+.pv-zone__col--rows {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pv-zone__mid.pv-zone__col--rows {
+  align-items: center;
+}
+.pv-zone__side--r.pv-zone__col--rows {
+  align-items: flex-end;
+}
+.pv-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.pv-line:empty {
+  display: none;
+}
+.pv-zone {
+  --zm: 44px;
+}
+.pv-zone--part {
+  right: auto;
+  width: calc((100% - 2 * var(--zm)) * var(--zw, 100) / 100);
+}
+.pv-zone--part[data-zx='end'] {
+  left: auto;
+  right: var(--zm);
+}
+.pv-zone--part[data-zx='center'] {
+  left: 50%;
+  translate: -50% 0;
+}
+@container pv (max-width: 719px) {
+  .pv-zone {
+    --zm: 14px;
+  }
+}
+
+/* Groupe dont tous les compartiments sont vides : rien à montrer (pas d'écart en trop). */
+.pv-bar :is(.pv-bar__left, .pv-bar__center, .pv-bar__right):has(> .pv-cell):not(:has(> .pv-cell:not(:empty))) {
+  display: none;
+}
+
+/* ---- Parcours et visite sans frise : pas de place vide, le centre rejoint la ligne ---- */
+.pv-dock.is-notl > .pv-dock__tl {
+  display: none;
+}
+.pv-dock > .pv-bar__center {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pv-dock > .pv-bar__center:empty {
+  display: none;
+}
+@container pv (max-width: 719px) {
+  .pv-dock.is-notl {
+    grid-template-columns: 1fr auto 1fr;
+    justify-content: stretch;
+  }
+  .pv-dock.is-notl > .pv-bar__center {
+    grid-area: 1 / 2;
+    gap: 6px;
+  }
+  .pv-dock.is-notl > .pv-dock__side--r {
+    grid-area: 1 / 3;
   }
 }

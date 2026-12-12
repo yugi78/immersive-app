@@ -33,6 +33,12 @@ export interface TourUiOptions {
   works: () => TourWork[];
   /** Durée d'affichage d'un point d'intérêt (ms). */
   hotspotIntervalMs: () => number;
+  /** Sortie d'une œuvre sur place (anneau du dézoom) ; absente : sortie animée. */
+  leaveHere?: () => void;
+  /** Point de la scène → coordonnées GPS (WGS84) ; null sans géoréférencement. */
+  geoAt?: (p: Vector3) => { lat: number; lon: number; alt: number } | null;
+  /** Direction du nord dans la scène (horizontale) ; null sans géoréférencement. */
+  northDir?: () => Vector3 | null;
   /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 : jamais. */
   extSpotDistance?: () => number;
   /** Point d'intérêt actif (ou null) : zone éclairée des points « zone ». Appelé à chaque image. */
@@ -174,9 +180,10 @@ export function createTourUi(o: TourUiOptions) {
         <div class="pv-strip__bar"><i></i></div>
       </div>
     </div>
-    <div class="pv-minimap">
+    <div class="pv-minimap" data-act="map" title="Ouvrir la carte">
       <div class="pv-minimap__head"><span>Plans</span><button type="button" class="pv-minimap__expand" data-act="map" aria-label="Ouvrir la carte">${ICONS.expand}</button></div>
-      <div class="pv-minimap__area"><div class="pv-minimap__plan" aria-label="Plan du Panthéon"><canvas></canvas><div class="pv-minimap__dots"></div><i class="pv-minimap__me" aria-hidden="true"></i></div></div>
+      <div class="pv-minimap__area"><div class="pv-minimap__plan" aria-label="Plan du Panthéon"><canvas></canvas><div class="pv-minimap__dots"></div><i class="pv-minimap__me" aria-hidden="true"></i></div><i class="pv-minimap__north" aria-hidden="true">N</i></div>
+      <button type="button" class="pv-minimap__coords" title="Copier les coordonnées"></button>
     </div>
     <div class="pv-spotcard" role="status" aria-live="polite">
       <p class="pv-spotcard__text"></p>
@@ -201,9 +208,9 @@ export function createTourUi(o: TourUiOptions) {
     <button type="button" class="pv-round pv-info-close--bottom" data-act="info-close" aria-label="Fermer la fiche">${ICONS.close}</button>
     <div class="pv-hand" aria-hidden="true"><div class="pv-hand__icon">${ICONS.hand}</div><p class="pv-hand__text">Déplacez-vous librement</p></div>
     <button type="button" class="pv-round pv-resume" data-act="resume" aria-label="Reprendre la visite">${ICONS.back}</button>
-    <button type="button" class="pv-round pv-round--dark pv-exitring" data-act="stop" aria-label="Revenir à la vue extérieure" tabindex="-1"><svg class="pv-exitring__ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg><span class="pv-exitring__icon">${ICONS.monument}</span></button>
+    <button type="button" class="pv-round pv-round--dark pv-exitring" data-act="stop-here" aria-label="Revenir à la vue extérieure" tabindex="-1"><svg class="pv-exitring__ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/></svg><span class="pv-exitring__icon">${ICONS.monument}</span></button>
 
-    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
+    <div class="pv-bar pv-start" data-bar="exterior"><div class="pv-zone"><div class="pv-zone__side pv-zone__side--l"><div class="pv-bar__left"></div></div><div class="pv-zone__mid"><div class="pv-bar__center"></div></div><div class="pv-zone__side pv-zone__side--r"><div class="pv-bar__right"></div><div class="pv-bar__corner"></div></div></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-mbar" data-bar="motion"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-bar pv-bar--dock pv-tbar" data-bar="tour"><div class="pv-dock"><div class="pv-dock__side pv-dock__side--l"><div class="pv-dock__map"></div><div class="pv-bar__left"></div></div><div class="pv-dock__tl"></div><div class="pv-dock__side pv-dock__side--r"><div class="pv-bar__right"></div></div></div><div class="pv-bar__center"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div></div>
     <div class="pv-tl" aria-label="Timeline">
@@ -291,6 +298,8 @@ export function createTourUi(o: TourUiOptions) {
     minimapPlan: $('.pv-minimap__plan'),
     minimapCanvas: $<HTMLCanvasElement>('.pv-minimap canvas'),
     minimapDots: $('.pv-minimap__dots'),
+    minimapNorth: $('.pv-minimap__north'),
+    minimapCoords: $('.pv-minimap__coords'),
     start: $('.pv-start'),
     mbar: $('.pv-mbar'),
     tl: $('.pv-tl'),
@@ -319,6 +328,8 @@ export function createTourUi(o: TourUiOptions) {
     toast: $('.pv-toast'),
     walkHint: $('.pv-walkhint'),
   };
+  const mmNorth = el.minimapNorth;
+  const mmCoords = el.minimapCoords;
 
   let screen: Screen = 'exterior';
   let status: TourStatus = tour.status();
@@ -470,7 +481,19 @@ export function createTourUi(o: TourUiOptions) {
     // Timeline (parcours) / frise (visite) : affichée si le parcours a des pastilles.
     const tlInfo = o.motion?.timeline();
     const hasTl = !!tlInfo && tlInfo.total > 0;
-    fade(el.tl, (motionUi && hasTl && tlInfo!.show) || (bottom && hasTl && tlInfo!.markers.length > 0));
+    const tlOn = (motionUi && hasTl && tlInfo!.show) || (bottom && hasTl && tlInfo!.markers.length > 0);
+    fade(el.tl, tlOn);
+    // Sans frise (pas de parcours) : sa place disparaît, et le groupe centré vient à sa place
+    // dans la ligne des boutons (au lieu de flotter au-dessus d'une frise vide).
+    for (const bar of [el.tbar, el.mbar]) {
+      const d = bar.querySelector<HTMLElement>('.pv-dock')!;
+      const noTl = !(tlOn && d === dock);
+      d.classList.toggle('is-notl', noTl);
+      const center = bar.querySelector<HTMLElement>('.pv-bar__center')!;
+      const sideR = d.querySelector<HTMLElement>('.pv-dock__side--r')!;
+      if (noTl && center.parentElement !== d) d.insertBefore(center, sideR);
+      else if (!noTl && center.parentElement === d) bar.insertBefore(center, d.nextSibling);
+    }
     fade(el.headActions, show && screen === 'auto');
     fade(el.infoClose, info && !mobile);
     fade(el.infoCloseBottom, info && mobile);
@@ -1515,11 +1538,20 @@ export function createTourUi(o: TourUiOptions) {
     const zs = (o.motion?.zones() ?? []).filter((z) => z.works.length > 0);
     return zs.length >= 2 ? zs : [];
   }
+  /** Titre du menu Collection : le texte du bouton Collection (propre au projet), sinon « Collection ». */
+  function collectionName() {
+    return o.design?.().elements.collection?.label?.trim() || 'Collection';
+  }
+  function setCollectionTitle(filters = filterZones().length > 0) {
+    const name = collectionName();
+    el.collectionTitle.textContent = filters ? `${name} :` : name;
+    el.collection.setAttribute('aria-label', name);
+  }
   function buildFilters() {
     const zs = filterZones();
     if (filter && !zs.some((z) => z.id === filter)) filter = null;
     el.collection.classList.toggle('has-filters', zs.length > 0);
-    el.collectionTitle.textContent = zs.length ? 'Collection :' : 'Collection';
+    setCollectionTitle(zs.length > 0);
     const chip = (id: string, name: string) => `<button type="button" class="pv-filter" role="radio" data-filter="${esc(id)}" aria-checked="false">${esc(name)}</button>`;
     el.filtersScroll.innerHTML = zs.length ? [chip('', 'Tous'), ...zs.map((z) => chip(z.id, z.name))].join('') : '';
     applyFilter();
@@ -1730,6 +1762,8 @@ export function createTourUi(o: TourUiOptions) {
   function layoutMinimap() {
     const m = o.minimap;
     if (!m) return void (el.minimap.style.display = 'none');
+    // Image arrivée après une première mise en page sans elle : la mini-carte réapparaît.
+    el.minimap.style.display = '';
     const ui = o.ui();
     mapRot = (((MOBILE.matches ? ui.minimap.rotationMobile : ui.minimap.rotationDesktop) % 360) + 360) % 360;
     const swap = mapRot === 90 || mapRot === 270;
@@ -1757,6 +1791,11 @@ export function createTourUi(o: TourUiOptions) {
     const expand = head.querySelector<HTMLElement>('.pv-minimap__expand')!;
     expand.style.display = md?.expand === false ? 'none' : '';
     head.style.display = !title && md?.expand === false ? 'none' : '';
+    // Sans titre : pas de bandeau (le bouton d'agrandissement passe sur le plan), boîte plus basse.
+    el.minimap.classList.toggle('is-notitle', !title);
+    el.minimap.classList.toggle('has-coords', md?.coords !== false && !!o.geoAt);
+    mmCoords.style.color = md?.coordsColor ?? '';
+    mmNorth.style.display = md?.north === false ? 'none' : '';
     el.minimapDots.style.display = md?.works === false ? 'none' : '';
     el.minimapDots.innerHTML = o
       .works()
@@ -1783,9 +1822,13 @@ export function createTourUi(o: TourUiOptions) {
     planH = planW / planAspect;
     el.minimapPlan.style.width = `${planW}px`;
     el.minimapPlan.style.height = `${planH}px`;
-    // Zoom : plan agrandi, placé à la main (centré sur la caméra) ; sinon centré par la grille.
-    el.minimapPlan.style.position = zoom < 1 ? 'absolute' : '';
-    if (zoom >= 1) el.minimapPlan.style.left = el.minimapPlan.style.top = '';
+    // Zoom ou carte tournante : plan placé à la main (centré sur la caméra) ; sinon centré par la grille.
+    const manual = zoom < 1 || mmRotates();
+    el.minimapPlan.style.position = manual ? 'absolute' : '';
+    if (!manual) {
+      el.minimapPlan.style.left = el.minimapPlan.style.top = '';
+      el.minimapPlan.style.transform = el.minimapPlan.style.transformOrigin = '';
+    }
   }
   const minimapObserver = new ResizeObserver(fitMinimap);
   minimapObserver.observe(el.minimapArea);
@@ -1808,11 +1851,30 @@ export function createTourUi(o: TourUiOptions) {
     const [u, v] = mapUv(c.position.x, c.position.y, c.position.z);
     c.getWorldDirection(fwd);
     fwd.y = 0;
+    // Vue de dessus (regard vertical) : la direction est le haut de l'image.
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 1, 0).applyQuaternion(c.quaternion).setY(0);
     fwd.normalize();
     const [u2, v2] = mapUv(c.position.x + fwd.x, c.position.y, c.position.z + fwd.z);
     const a = Math.atan2(v2 - v, (u2 - u) * planAspect);
-    // Zoom : le plan glisse pour garder la caméra au centre (sans montrer au-delà de l'image).
-    if ((o.design?.().minimap.zoom ?? 1) < 1 && planW) {
+    // Carte tournante (style GPS) : la caméra au centre, sa direction toujours vers le haut ;
+    // c'est le plan qui tourne autour d'elle (le repère reste fixe, pointe en haut).
+    mmTurn = 0;
+    // Réglage changé en direct : le plan reprend sa place (grille ou placement à la main).
+    const rotating = mmRotates();
+    if (rotating !== (el.minimapPlan.style.position === 'absolute' && !!el.minimapPlan.style.transform) && (rotating || el.minimapPlan.style.transform)) {
+      el.minimapPlan.style.transform = rotating ? 'rotate(0rad)' : '';
+      fitMinimap();
+    }
+    if (rotating && planW) {
+      mmTurn = -Math.PI / 2 - a;
+      const cu = Math.min(Math.max(u, 0), 1) * planW;
+      const cv = Math.min(Math.max(v, 0), 1) * planH;
+      el.minimapPlan.style.left = `${el.minimapArea.clientWidth / 2 - cu}px`;
+      el.minimapPlan.style.top = `${el.minimapArea.clientHeight / 2 - cv}px`;
+      el.minimapPlan.style.transformOrigin = `${cu}px ${cv}px`;
+      el.minimapPlan.style.transform = `rotate(${mmTurn}rad)`;
+    } else if ((o.design?.().minimap.zoom ?? 1) < 1 && planW) {
+      // Zoom : le plan glisse pour garder la caméra au centre (sans montrer au-delà de l'image).
       const aw = el.minimapArea.clientWidth;
       const ah = el.minimapArea.clientHeight;
       // Coin du plan : la caméra au centre de la zone, sans laisser de vide au bord.
@@ -1825,14 +1887,78 @@ export function createTourUi(o: TourUiOptions) {
     el.minimapMe.style.left = `${Math.min(Math.max(u, 0), 1) * 100}%`;
     el.minimapMe.style.top = `${Math.min(Math.max(v, 0), 1) * 100}%`;
     el.minimapMe.style.setProperty('--a', `${a + Math.PI / 2}rad`);
+    placeNorth(u, v);
+    updateCoords();
   }
   function markMinimap() {
     el.minimapDots.querySelectorAll<HTMLElement>('[data-work]').forEach((d) => d.classList.toggle('is-current', Number(d.dataset.work) === workIndex));
   }
   el.minimapDots.addEventListener('click', (e) => {
     const d = (e.target as HTMLElement).closest<HTMLElement>('[data-work]');
-    if (d) goToWork(Number(d.dataset.work));
+    if (!d) return;
+    // Point d'œuvre : l'œuvre, pas la carte (toute la boîte ouvre la carte).
+    e.stopPropagation();
+    goToWork(Number(d.dataset.work));
   });
+  // Coordonnées : un clic copie la position complète (la carte ne s'ouvre pas).
+  let fullCoords = '';
+  let coordsAt = 0;
+  let copiedUntil = 0;
+  mmCoords.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!fullCoords) return;
+    navigator.clipboard?.writeText(fullCoords).then(
+      () => {
+        copiedUntil = performance.now() + 1200;
+        mmCoords.textContent = 'Copié';
+      },
+      () => {},
+    );
+  });
+  /** Rond « N » au bord de la mini-carte, dans la direction du nord. */
+  /** Mini-carte tournante (style GPS) : réglage « Carte qui tourne avec la caméra » (absent : oui). */
+  const mmRotates = () => o.design?.().minimap.rotate !== false;
+  /** Rotation actuelle du plan (rad), pour placer le nord sur le bord. */
+  let mmTurn = 0;
+  function placeNorth(u: number, v: number) {
+    const n = o.northDir?.();
+    if (!n || o.design?.().minimap.north === false || !planW) {
+      mmNorth.style.visibility = 'hidden';
+      return;
+    }
+    const [u2, v2] = mapUv(o.camera.position.x + n.x * 10, o.camera.position.y, o.camera.position.z + n.z * 10);
+    const dx = (u2 - u) * planW;
+    const dy = (v2 - v) * planH;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return;
+    const aw = el.minimapArea.clientWidth;
+    const ah = el.minimapArea.clientHeight;
+    const m = 8;
+    const ang = Math.atan2(dy, dx) + mmTurn;
+    const cx = Math.cos(ang);
+    const cy = Math.sin(ang);
+    const t = Math.min((aw / 2 - m) / Math.max(Math.abs(cx), 1e-6), (ah / 2 - m) / Math.max(Math.abs(cy), 1e-6));
+    mmNorth.style.visibility = 'visible';
+    mmNorth.style.left = `${aw / 2 + cx * t}px`;
+    mmNorth.style.top = `${ah / 2 + cy * t}px`;
+  }
+  /** Coordonnées GPS de la caméra : courtes à l'écran (4 décimales), complètes à la copie. */
+  function updateCoords() {
+    if (!el.minimap.classList.contains('has-coords')) return;
+    const now = performance.now();
+    if (now - coordsAt < 200 || now < copiedUntil) return;
+    coordsAt = now;
+    const g = o.geoAt?.(o.camera.position);
+    if (!g) {
+      mmCoords.textContent = '';
+      fullCoords = '';
+      return;
+    }
+    const ns = g.lat >= 0 ? 'N' : 'S';
+    const ew = g.lon >= 0 ? 'E' : 'O';
+    mmCoords.textContent = `${Math.abs(g.lat).toFixed(4)}${ns} ${Math.abs(g.lon).toFixed(4)}${ew}`;
+    fullCoords = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`;
+  }
   MOBILE.addEventListener('change', onMobileChange);
 
   // ---- Image en grand (images de la fiche) ---------------------------------------------
@@ -2198,6 +2324,18 @@ export function createTourUi(o: TourUiOptions) {
     const base = Array.isArray(s.shape) ? s.shape[dev === 'mobile' ? 1 : 0] : s.shape;
     return { shape: chosen ?? base, chosen: !!chosen };
   }
+  /**
+   * Remplit un groupe de boutons ; chacun porte son identifiant de barre (data-item) pour
+   * le glisser-déposer du back-office (mode Disposition).
+   */
+  function fillItems(el: HTMLElement, items: BarItem[], screen: BarScreen) {
+    el.innerHTML = '';
+    for (const a of items) {
+      const before = el.children.length;
+      el.insertAdjacentHTML('beforeend', makeButton(a, screen));
+      for (let i = before; i < el.children.length; i++) (el.children[i] as HTMLElement).dataset.item = a;
+    }
+  }
   function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false): string {
     const s = spec(a, screen);
     if (!s) return '';
@@ -2227,7 +2365,8 @@ export function createTourUi(o: TourUiOptions) {
     const at = free && d ? freePosOf(d, s.el, MOBILE.matches ? 'mobile' : 'desktop') : null;
     const attrs = `data-act="${s.act}" data-el="${esc(s.el)}" ${s.attrs ?? ''}${at ? ` style="left:${at[0]}%;top:${at[1]}%"` : ''}`;
     if (shape === 'round') return `<button type="button" class="pv-round${tone} ${cls}" ${attrs} aria-label="${label}" title="${label}">${s.icon}</button>`;
-    return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs}><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
+    // Nom accessible gardé même quand le manque de place ne laisse que l'icône.
+    return `<button type="button" class="pv-pill${tone} ${cls}" ${attrs} aria-label="${label}"><span>${label}</span>${shape === 'pill' ? `<i>${s.icon}</i>` : ''}</button>`;
   }
   /** Barres de la carte, de la collection, d'« À propos » : par-dessus leur fenêtre. */
   const xbars: Partial<Record<BarScreen, HTMLElement>> = {};
@@ -2236,7 +2375,8 @@ export function createTourUi(o: TourUiOptions) {
       const h = document.createElement('div');
       h.className = 'pv-bar pv-xbar';
       h.dataset.bar = screen;
-      h.innerHTML = '<div class="pv-bar__left"></div><div class="pv-bar__center"></div><div class="pv-bar__right"></div><div class="pv-bar__corner"></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
+      // Ligne du bas en une seule grille (zone) : [gauche] [centre] [droite + coin], sans chevauchement.
+      h.innerHTML = '<div class="pv-zone"><div class="pv-zone__side pv-zone__side--l"><div class="pv-bar__left"></div></div><div class="pv-zone__mid"><div class="pv-bar__center"></div></div><div class="pv-zone__side pv-zone__side--r"><div class="pv-bar__right"></div><div class="pv-bar__corner"></div></div></div><div class="pv-bar__free"></div><div class="pv-bar__top"></div>';
       gsap.set(h, { autoAlpha: 0 });
       xbars[screen] = h;
     }
@@ -2256,13 +2396,131 @@ export function createTourUi(o: TourUiOptions) {
       if (!b) continue;
 
       const host = screen === 'exterior' || screen === 'motion' || screen === 'tour' ? root.querySelector<HTMLElement>(`.pv-bar[data-bar="${screen}"]`)! : xbar(screen);
-      for (const g of ['left', 'center', 'right'] as const) host.querySelector(`.pv-bar__${g}`)!.innerHTML = b[g].map((a) => makeButton(a, screen)).join('');
-      host.querySelector('.pv-bar__corner')!.innerHTML = b.corner ? makeButton(b.corner, screen) : '';
+      const zone = host.querySelector<HTMLElement>(':scope > .pv-zone');
+      zone?.querySelectorAll('.pv-cell, .pv-line').forEach((c) => c.remove());
+      // Disposition du mobile si elle existe, sinon celle de l'écran large.
+      const cellsNow = MOBILE.matches && b.cellsMobile?.length ? b.cellsMobile : b.cells;
+      if (zone) {
+        // Zone partielle : largeur et position (sinon toute la largeur).
+        zone.classList.toggle('pv-zone--part', !!b.zone && b.zone.w < 100);
+        zone.dataset.zx = b.zone?.x ?? '';
+        if (b.zone && b.zone.w < 100) zone.style.setProperty('--zw', String(b.zone.w));
+        else zone.style.removeProperty('--zw');
+        zone.querySelectorAll('.pv-zone__side, .pv-zone__mid').forEach((c) => c.classList.remove('pv-zone__col--rows'));
+      }
+      if (cellsNow?.length && zone) {
+        // Compartiments : chacun dans la colonne de son alignement, dans l'ordre.
+        for (const g of ['left', 'center', 'right', 'corner'] as const) {
+          const el = host.querySelector<HTMLElement>(`.pv-bar__${g}`)!;
+          el.innerHTML = '';
+          delete el.dataset.cell;
+          delete el.dataset.align;
+        }
+        const col = { start: zone.querySelector('.pv-zone__side--l')!, center: zone.querySelector('.pv-zone__mid')!, end: zone.querySelector('.pv-zone__side--r')! };
+        // Deux rangées dans une colonne : chacune sur sa ligne (la 2e au-dessus), sans marge ajoutée.
+        const lines = new Map<Element, [HTMLElement, HTMLElement]>();
+        const lineOf = (colEl: Element, row: number) => {
+          let l = lines.get(colEl);
+          if (!l) {
+            const mk = (r: number) => {
+              const x = document.createElement('div');
+              x.className = `pv-line pv-line--${r}`;
+              return x;
+            };
+            l = [mk(2), mk(1)];
+            colEl.classList.add('pv-zone__col--rows');
+            colEl.append(l[0], l[1]);
+            lines.set(colEl, l);
+          }
+          return row === 2 ? l[0] : l[1];
+        };
+        const stacked = new Set(cellsNow.filter((c) => c.row === 2).map((c) => c.align));
+        cellsNow.forEach((c, i) => {
+          const d = document.createElement('div');
+          d.className = `pv-cell pv-cell--${c.v ?? 'bottom'}`;
+          d.dataset.cell = String(i + 1);
+          d.dataset.align = c.align;
+          fillItems(d, c.items, screen);
+          (stacked.has(c.align) ? lineOf(col[c.align], c.row ?? 1) : col[c.align]).appendChild(d);
+        });
+      } else {
+        // Anciens groupes (ou dock du parcours et de la visite : compartiments rangés par alignement).
+        const cells = cellsNow?.length ? cellsNow : null;
+        const ALIGN = { left: 'start', center: 'center', right: 'end' } as const;
+        const num = { left: '1', center: '2', right: '3' } as const;
+        for (const g of ['left', 'center', 'right'] as const) {
+          const el = host.querySelector<HTMLElement>(`.pv-bar__${g}`)!;
+          if (cells) {
+            // Dock : un vrai compartiment par entrée, dans le groupe de son alignement.
+            el.innerHTML = '';
+            delete el.dataset.cell;
+            delete el.dataset.align;
+            cells.forEach((c, i) => {
+              if (c.align !== ALIGN[g]) return;
+              const d = document.createElement('div');
+              d.className = 'pv-cell';
+              d.dataset.cell = String(i + 1);
+              d.dataset.align = c.align;
+              fillItems(d, c.items, screen);
+              el.appendChild(d);
+            });
+          } else {
+            // Anciens groupes : chacun compte pour un compartiment (repères, glisser-déposer).
+            fillItems(el, b[g], screen);
+            el.dataset.cell = num[g];
+            el.dataset.align = ALIGN[g];
+          }
+        }
+        const corner = host.querySelector<HTMLElement>('.pv-bar__corner')!;
+        fillItems(corner, !cells && b.corner ? [b.corner] : [], screen);
+        if (cells) {
+          delete corner.dataset.cell;
+          delete corner.dataset.align;
+        } else {
+          corner.dataset.cell = '3';
+          corner.dataset.align = 'end';
+        }
+      }
       host.querySelector('.pv-bar__top')!.innerHTML = b.top ? makeButton(b.top, screen) : '';
       host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
     }
     pausedShown = null;
     syncTourPause();
+    requestAnimationFrame(fitZones);
+  }
+  /**
+   * MANQUE DE PLACE, zone par zone (ligne du bas, dock) : seulement si son contenu déborde.
+   * Paliers, dans l'ordre : 1) les boutons à icône ne gardent que l'icône ; 2) les boutons
+   * rétrécissent ; 3) (lignes simples) le centre passe sur sa propre ligne, au-dessus.
+   */
+  const FIT_STEPS = ['is-fit-icons', 'is-fit-small', 'is-fit-wrap'] as const;
+  // Seulement quand la largeur change (passer sur deux lignes change la hauteur : pas de boucle).
+  const fitWidths = new WeakMap<Element, number>();
+  const fitObserver = new ResizeObserver((entries) => {
+    if (entries.some((e) => fitWidths.get(e.target) !== Math.round(e.contentRect.width))) fitZones();
+  });
+  const fitWatched = new WeakSet<Element>();
+  function fitZones() {
+    root.querySelectorAll<HTMLElement>('.pv-zone, .pv-dock').forEach((z) => {
+      if (!fitWatched.has(z)) {
+        fitWatched.add(z);
+        fitObserver.observe(z);
+      }
+      z.classList.remove(...FIT_STEPS);
+      fitWidths.set(z, z.clientWidth);
+      if (!z.clientWidth) return;
+      const over = () => z.scrollWidth > z.clientWidth + 1 || [...z.children].some((c) => (c as HTMLElement).scrollWidth > (c as HTMLElement).clientWidth + 1);
+      for (const step of FIT_STEPS) {
+        if (!over()) break;
+        if (step === 'is-fit-wrap' && !z.classList.contains('pv-zone')) break;
+        z.classList.add(step);
+      }
+      // Sur deux lignes, la taille normale suffit souvent : on ne rétrécit que si besoin.
+      if (z.classList.contains('is-fit-wrap')) {
+        z.classList.remove('is-fit-small');
+        if (over()) z.classList.add('is-fit-small');
+      }
+    });
   }
   /** Change l'icône d'un bouton (rond : son contenu ; pilule : son <i> ; texte seul : rien). */
   function setIcon(b: HTMLElement, svg: string) {
@@ -2600,6 +2858,8 @@ export function createTourUi(o: TourUiOptions) {
     next: () => tour.next(),
     pause: () => tour.togglePause(),
     stop: () => tour.stop(),
+    // Anneau du dézoom : vue extérieure sur place (le bouton du monument recadre, lui).
+    'stop-here': () => (o.leaveHere ? o.leaveHere() : tour.stop()),
     share: () => shareWork(o.works()[workIndex]),
     collection: () => openCollection(true),
     'collection-close': () => openCollection(false),
@@ -2791,6 +3051,7 @@ export function createTourUi(o: TourUiOptions) {
   function applyDesign() {
     if (!o.design) return;
     buildBars();
+    setCollectionTitle();
     syncMotionButtons();
     tagUi(root, o.design());
   }

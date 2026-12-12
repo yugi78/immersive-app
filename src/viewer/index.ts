@@ -1,5 +1,5 @@
 import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D, type Texture } from 'three';
-import { DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
+import { DEFAULT_REVEAL, DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh, type P3 } from './nav/navmesh';
 import { createNavDrop } from './nav/navDrop';
 import { createWalk } from './nav/walk';
@@ -9,6 +9,7 @@ import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
 import { createZoneShade } from './scene/zoneShade';
+import { createSplatReveal } from './scene/splatReveal';
 import { createSky, createSkyUniforms } from './scene/sky';
 import { createProceduralSky } from './scene/proceduralSky';
 import { cycleStarFrame } from './scene/sunCycle';
@@ -37,8 +38,9 @@ import { createScenario, homePose, type CutMix } from './scene/scenario';
 import { playableZones, zoneOf, zoneWorks } from './config/motion';
 import { DEFAULT_FADE, defaultRanges } from './config/scenario';
 import { easeInOut } from './tour/path';
-import { designCss, normalizeDesign, tagUi, type DesignConfig, type MinimapCamera, type ScreenId } from './config/design';
+import { cleanSvg, designCss, normalizeDesign, tagUi, type DesignConfig, type MinimapCamera, type ScreenId } from './config/design';
 import { createCamera, createOrbit } from './scene/orbit';
+import { createFocusArrow } from './ui/focusArrow';
 import { computeReference, type SceneReference } from './scene/reference';
 import { prepareAsset } from './scene/prepare';
 import { createRenderer } from './scene/renderer';
@@ -56,6 +58,7 @@ import { createIgnMap, type IgnMap } from './geo/ignMap';
 import { createRayGrid } from './scene/rayGrid';
 import { buildBlendField, buildTint, createScanFade, tintPoints, type BlendField, type Ring, type TintPoint } from './geo/mapBlend';
 import { fromLambert93, lambert93Scale } from './geo/lambert93';
+import { sceneToLambert } from './geo/geoAlign';
 
 /** Fond de repérage des fuites (mode debug). */
 const LEAK_BACKGROUND = new Color('#ff00ff');
@@ -406,8 +409,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   if (splatObjects.length) splatRatio = 0;
   // Points d'intérêt « zone » : assombrissement hors de la zone du point actif.
   const zoneShade = createZoneShade(cfg.tour.zone);
+  // Apparition par vagues des nuages affichés seulement au sol.
+  const reveal = createSplatReveal();
   const splats = createSplats({
-    onSpark: (s) => zoneShade.applyToSpark(s as never),
+    onSpark: (s) => {
+      zoneShade.applyToSpark(s as never);
+      reveal.applyToSpark(s as never);
+    },
     renderer,
     scene,
     objects: splatObjects,
@@ -742,7 +750,26 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     camera.position.copy(h.position);
     camera.lookAt(h.target);
   }
+  /** Géoréférencement en cours (mini-carte : nord et coordonnées GPS). */
+  let geoNow: GeoDef | undefined = model.geo;
+  /** Point de la scène → WGS84 (via Lambert 93) ; null sans calage. */
+  const geoAt = (p: Vector3) => {
+    const g = geoNow;
+    if (!g?.origin) return null;
+    const k = lambert93Scale(fromLambert93(g.origin[0], g.origin[1])[1]);
+    const l = sceneToLambert(g, k, [p.x, p.y, p.z]);
+    const [lon, lat] = fromLambert93(l[0], l[1]);
+    return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon, alt: l[2] } : null;
+  };
+  /** Nord de la carte (Lambert 93) dans la scène, à plat. */
+  const northDir = () => {
+    const g = geoNow;
+    if (!g?.origin) return null;
+    const t = MathUtils.degToRad(g.rotation);
+    return new Vector3(Math.sin(t), 0, -Math.cos(t));
+  };
   const orbit = createOrbit(camera, renderer.domElement, scenarioCfg.orbit, reference);
+  const focusArrow = createFocusArrow(scene);
   /**
    * Vue extérieure : un clic (sans glisser) sur la scène y amène le point de focus, à sa
    * hauteur (comme le déplacement au clic droit), et la caméra le suit ; durée et courbe
@@ -780,6 +807,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const to = new Vector3(hit.x, from.y, hit.z);
     if (to.distanceTo(from) < 0.05) return;
     focusMove = { from, to, cam: camera.position.clone(), t: 0, dur: Math.max(0.1, (cm?.durationMs ?? 1200) / 1000), ease: EASES[cm?.ease ?? 'inOut'] ?? EASES.inOut };
+    // Flèche à plat au point visé, dans le sens du déplacement (réglages : Interface › Vue extérieure).
+    if (cm?.arrow !== false) {
+      const fa = designCfg.elements.focusarrow;
+      focusArrow.show(new Vector3(hit.x, hit.y + 0.05, hit.z), { x: to.x - from.x, z: to.z - from.z }, focusMove.dur, {
+        svg: fa?.icon ? cleanSvg(fa.icon) : undefined,
+        sizePx: fa?.arrowSize ?? 44,
+        outlinePx: fa?.arrowOutline ?? 3,
+      });
+    }
   });
 
   let scan: Awaited<typeof scanPromise>;
@@ -879,7 +915,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     orbitTarget: () => orbit.controls.target,
     // Orientation à l'entrée (selon le mode d'où l'on vient) et à la sortie de la visite.
     turnRange: (kind) => scenarioCfg.transitions[kind === 'enter' ? scenario.tourEntry.id : 'tour>orbit']?.turn,
+    exitHere: () => leaveWorkHere(),
   });
+  /**
+   * Sortie d'une œuvre sur place (dézoom, anneau de sortie) : la caméra reste où elle est,
+   * la vue extérieure reprend autour du point regardé (ramené dans les distances de
+   * l'orbite, le long du regard : pas de saut). Le bouton du monument, lui, revient à la
+   * vue de départ.
+   */
+  function leaveWorkHere() {
+    if (!tour.active) return;
+    const o = scenarioCfg.orbit;
+    const d = MathUtils.clamp(camera.position.distanceTo(tour.lookTarget), o.minDistance, o.maxDistance);
+    const target = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), d);
+    tour.cancel();
+    scenario.resumeHere(target);
+  }
   // En visite, le scénario s'efface et l'orbite est coupée (la visite pilote la caméra).
   tour.onChange((s) => {
     if (s.state !== 'idle') {
@@ -1078,12 +1129,32 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const pose = at ? walk.entryPoseAt(at) : walk.entryPose();
     if (!pose) return;
     if (tour.active) tour.cancel();
-    scenario.enterWalk(pose, () => walk.start(pose.ground));
+    const ids = groundOnlyIds();
+    prewarmFrames = 0;
+    if (ids.size) preShowOn(ids);
+    scenario.enterWalk(pose, () => {
+      walk.start(pose.ground);
+      const r = { ...DEFAULT_REVEAL, ...walkCfg().reveal };
+      if (ids.size && r.enabled) {
+        // Épicentre : quelques mètres devant la caméra, au sol.
+        const ahead = new Vector3().subVectors(pose.target, pose.position).setY(0);
+        if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
+        const center = new Vector3(...pose.ground).addScaledVector(ahead.normalize(), r.ahead);
+        reveal.start(meshesOf(ids), center, r);
+      } else reveal.off();
+      preShow.clear();
+      applyObjectViews();
+    });
   }
   function leaveWalk() {
     if (!walk.active) return;
+    // Point au sol quitté (remontée « au-dessus de l'endroit quitté »).
+    const ground = camera.position.clone();
+    ground.y -= walkCfg().eyeHeight;
+    reveal.off();
+    preShowOff();
     walk.stop();
-    scenario.leaveWalk();
+    scenario.leaveWalk(ground);
   }
 
   const uiTour = Object.assign(Object.create(tour) as typeof tour, {
@@ -1109,6 +1180,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       works: () => tourCfg.works,
       hotspotIntervalMs: () => tourCfg.hotspotIntervalMs ?? 6000,
       extSpotDistance: () => tourCfg.extSpotDistance ?? 0,
+      leaveHere: () => leaveWorkHere(),
+      geoAt,
+      northDir,
       setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
       get minimap() {
@@ -1488,12 +1562,52 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
   let groundView = false;
   let navDrawing = false;
+  /**
+   * Nuages affichés seulement au sol, rendus visibles mais cachés (splats retirés du dessin)
+   * avant d'y être : au chargement quelques images (programme compilé, données envoyées à la
+   * carte graphique), puis pendant la descente (Spark trie et charge leurs morceaux).
+   */
+  const preShow = new Set<string>();
+  let prewarmFrames = 0;
+  function groundOnlyIds() {
+    const w = walkCfg();
+    const out = new Set<string>();
+    if (!w.enabled) return out;
+    for (const id of splats.meshes.keys()) {
+      if (!(baseVisible.get(id) ?? true)) continue;
+      const ground = !w.groundShow || w.groundShow.includes(id);
+      // Masqué en vue aérienne : par réglage, ou par sa distance d'affichage (nuage au sol).
+      const aerial = !w.aerialHide?.includes(id) && !maxDist.has(id);
+      if (ground && !aerial) out.add(id);
+    }
+    return out;
+  }
+  const meshesOf = (ids: Set<string>) => new Set<object>([...ids].map((id) => splats.meshes.get(id)).filter((m): m is NonNullable<typeof m> => !!m));
+  function preShowOn(ids: Set<string>) {
+    preShow.clear();
+    for (const id of ids) preShow.add(id);
+    reveal.hide(meshesOf(ids));
+    applyObjectViews();
+  }
+  function preShowOff() {
+    if (!preShow.size) return;
+    preShow.clear();
+    if (!reveal.running) reveal.off();
+    applyObjectViews();
+  }
+  void splats.ready.then(() => {
+    const ids = groundOnlyIds();
+    if (!ids.size || walk.active) return;
+    preShowOn(ids);
+    prewarmFrames = 120;
+    if (debug) console.info('[sol] préchargement', [...ids]);
+  });
   function applyObjectView(id: string) {
     const r = objectRoots.get(id);
     if (!r) return;
     const w = walkCfg();
     const shown = groundView ? !w.groundShow || w.groundShow.includes(id) : !w.aerialHide?.includes(id) || navDrawing;
-    r.visible = (baseVisible.get(id) ?? true) && shown && !outOfRange.has(id);
+    r.visible = (baseVisible.get(id) ?? true) && ((shown && !outOfRange.has(id)) || preShow.has(id));
   }
   const applyObjectViews = () => {
     for (const id of objectRoots.keys()) applyObjectView(id);
@@ -1622,6 +1736,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const scanFade = createScanFade();
 
   function setVisitorMap(g: GeoDef | undefined) {
+    geoNow = g;
     const m = g?.map;
     const key = m ? `${m.maxLevel}|${m.radius}|${m.mist !== false}` : '';
     if (key !== visitorKey) {
@@ -1707,6 +1822,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     editorTools?.update(delta);
     // Interface : points d'intérêt projetés avec la caméra de cette image.
     tourUi?.update(delta);
+    focusArrow.update(delta, camera, container.clientHeight);
     // Découpe du moment : celle de l'étape du scénario en cours (pendant l'étape, ou
     // pendant le raccord qui y mène), ou celle de la visite (sur l'œuvre, entre deux
     // œuvres). Un cylindre (vers le point regardé) et une sphère (autour de la caméra)
@@ -1842,6 +1958,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     // Au sol dès l'arrivée de la descente, aérien dès la sortie de la marche.
     setGroundView(walk.active);
+    // Préchargement des nuages du sol (quelques images au chargement) puis vagues d'apparition.
+    if (prewarmFrames > 0 && --prewarmFrames === 0 && !walk.active && scenario.part !== 'blend') preShowOff();
+    reveal.update(delta);
     if (maxDist.size) updateRanges(viewCam.position);
     if (!!editorTools?.nav.active !== navDrawing) {
       navDrawing = !navDrawing;
@@ -1901,6 +2020,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const debugHandle = { post, scene, camera, renderer, controls: orbit.controls, reference, cutaway, lighting, shadows, pointLights, timeOfDay, setLeakBackground, scenario, frame, scan, dof, tour, editor: editorTools, mapView, lineOfSight, splats, probes, zoneShade,
     // Essais (?debug) : parcours remplacé en mémoire, rien n'est enregistré.
     tourConfig: () => tourCfg,
+    walk: { enter: () => enterWalk(), leave: () => leaveWalk(), active: () => walk.active, available: () => walkAvailable() },
+    reveal,
     setTourDebug: (t: TourConfig) => {
       tourCfg = structuredClone(t);
       zoneShade.set(tourCfg.zone);

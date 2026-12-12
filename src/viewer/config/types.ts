@@ -343,6 +343,39 @@ export interface WalkMode {
   groundShow?: string[];
   /** Objets de l'outliner masqués en vue aérienne. */
   aerialHide?: string[];
+  /** Apparition par vagues des nuages affichés seulement au sol (absente : réglages par défaut). */
+  reveal?: Partial<WalkReveal>;
+  /** Transition vue extérieure → au sol (Expérience › Transitions). Absente : raccord commun. */
+  enter?: WalkTransition;
+  /** Transition au sol → vue extérieure. Absente : raccord commun, vers la vue de départ. */
+  exit?: WalkTransition & { arrival?: 'home' | 'here' };
+}
+/** Apparition par vagues à l'arrivée au sol. */
+export interface WalkReveal {
+  enabled: boolean;
+  durationMs: number;
+  /** Portée des vagues (m). */
+  range: number;
+  /** Épicentre : distance devant la caméra (m). */
+  ahead: number;
+  /** Bruit des fronts : amplitude et taille des motifs (m). */
+  noise: number;
+  noiseSize: number;
+  /** Taille des splats dans la 1re vague (0 à 1). */
+  small: number;
+  /** Retard de la 2de vague (part de la durée). */
+  delay: number;
+  /** Largeur des fronts (m). */
+  edge: number;
+  /** Teinte du front de la 2de vague, ou null. */
+  color: string | null;
+}
+export const DEFAULT_REVEAL: WalkReveal = { enabled: true, durationMs: 3000, range: 80, ahead: 4, noise: 3, noiseSize: 6, small: 0.15, delay: 0.35, edge: 2.5, color: '#ffffff' };
+/** Descente au sol ou remontée : durée, courbe de vitesse, plage où la caméra tourne. */
+export interface WalkTransition {
+  durationMs: number;
+  ease?: 'inOut' | 'out' | 'in' | 'linear';
+  turn?: [number, number];
 }
 /** Départ et arrivée lissés. */
 export const DEFAULT_WALK_EASE: [number, number, number, number] = [0.42, 0, 0.58, 1];
@@ -385,7 +418,7 @@ export interface OrbitMode {
   idle: { action: 'none' | 'rotate' | 'loop'; afterMs: number };
   cut: string[];
   /** Clic sur la scène : le point de focus y glisse (à sa hauteur), la caméra avec lui. Absent : activé, 1,2 s, accéléré puis ralenti. */
-  clickMove?: { enabled: boolean; durationMs: number; ease: 'linear' | 'in' | 'out' | 'inOut' };
+  clickMove?: { enabled: boolean; durationMs: number; ease: 'linear' | 'in' | 'out' | 'inOut'; /** Flèche à plat au point visé (absent : affichée). */ arrow?: boolean };
 }
 
 /** Passage d'un mode à l'autre. */

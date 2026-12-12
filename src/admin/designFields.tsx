@@ -13,7 +13,11 @@ import {
   BAR_ACTIONS,
   SCREENS,
   BAR_GROUPS,
+  barCells,
   barItems,
+  withCells,
+  type BarCell,
+  type CellAlign,
   isBarScreen,
   type BarGroup,
   BUTTON_SHAPES,
@@ -459,6 +463,161 @@ function CustomButtonEditor({ id, design, onChange, readOnly }: { id: string; de
   );
 }
 
+/**
+ * Glisser-déposer d'un bouton de la zone du bas, dans l'aperçu en mode Disposition.
+ * Le bouton suit le pointeur ; au lâcher, il s'aimante au compartiment sous le pointeur
+ * (repère jaune et trait d'insertion), ou crée un compartiment dans une colonne vide.
+ */
+function installBarDrag(screen: BarScreen, get: () => { cells: BarCell[]; setCells: (c: BarCell[]) => void; readOnly?: boolean }) {
+  const COLS: [string, CellAlign][] = [
+    ['.pv-zone__side--l', 'start'],
+    ['.pv-zone__mid', 'center'],
+    ['.pv-zone__side--r', 'end'],
+  ];
+  let drag: { el: HTMLElement; item: BarItem; x: number; y: number; moved: boolean; zone: HTMLElement; scale: number } | null = null;
+  let marker: HTMLDivElement | null = null;
+  let target: { cell: number | null; align: CellAlign; at: number; hl: HTMLElement | null } | null = null;
+  const clearHl = () => document.querySelectorAll('.bo-drop-target').forEach((x) => x.classList.remove('bo-drop-target'));
+  /** Compartiment et rang d'insertion sous le pointeur. */
+  const locate = (zone: HTMLElement, x: number) => {
+    // Près d'un bord de la zone : la colonne de ce bord, même étroite ou vide.
+    const zr0 = zone.getBoundingClientRect();
+    const edge = Math.min(56, zr0.width * 0.12);
+    const byEdge = x < zr0.left + edge ? 0 : x > zr0.right - edge ? 2 : -1;
+    let col =
+      byEdge >= 0
+        ? { el: zone.querySelector<HTMLElement>(COLS[byEdge][0])!, align: COLS[byEdge][1] }
+        : COLS.map(([sel, align]) => ({ el: zone.querySelector<HTMLElement>(sel)!, align })).find((c) => {
+            const r = c.el.getBoundingClientRect();
+            return x >= r.left && x <= r.right;
+          });
+    if (!col) {
+      const zr = zone.getBoundingClientRect();
+      col = { el: zone.querySelector<HTMLElement>(x < zr.left + zr.width / 2 ? COLS[0][0] : COLS[2][0])!, align: x < zr.left + zr.width / 2 ? 'start' : 'end' };
+    }
+    const cellEls = [...col.el.querySelectorAll<HTMLElement>('[data-cell]')];
+    const nums = [...new Set(cellEls.map((c) => Number(c.dataset.cell)))];
+    if (!nums.length) return { cell: null, align: col.align, at: 0, hl: col.el, lineX: null as number | null, box: col.el.getBoundingClientRect() };
+    // Le compartiment le plus proche horizontalement.
+    const dist = (n: number) =>
+      Math.min(
+        ...cellEls
+          .filter((c) => Number(c.dataset.cell) === n)
+          .map((c) => {
+            const r = c.getBoundingClientRect();
+            return x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+          }),
+      );
+    const n = nums.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    const els = cellEls.filter((c) => Number(c.dataset.cell) === n);
+    // Boutons du compartiment (un bouton peut en produire deux : on les regroupe).
+    const btns: { item: string; r: DOMRect }[] = [];
+    for (const c of els)
+      for (const b of c.querySelectorAll<HTMLElement>(':scope > [data-item]')) {
+        if (b === drag?.el || !b.offsetWidth) continue;
+        const r = b.getBoundingClientRect();
+        if (btns.length && btns[btns.length - 1].item === b.dataset.item) continue;
+        btns.push({ item: b.dataset.item!, r });
+      }
+    const at = btns.filter((b) => b.r.left + b.r.width / 2 < x).length;
+    const box = els[0].getBoundingClientRect();
+    const lineX = btns.length ? (at === 0 ? btns[0].r.left - 5 : btns[at - 1].r.right + 5) : box.left + box.width / 2;
+    return { cell: n - 1, align: col.align, at, hl: els[0], lineX, box };
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0 || get().readOnly) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-item]');
+    const zone = el?.closest<HTMLElement>('.pv-zone');
+    if (!el || !zone || !el.closest('.bo-stage.is-guides')) return;
+    if (zone.closest<HTMLElement>('.pv-bar')?.dataset.bar !== screen) return;
+    // Pas d'autre geste (bonhomme, orbite) pendant qu'on range.
+    e.stopPropagation();
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    drag = { el, item: el.dataset.item as BarItem, x: e.clientX, y: e.clientY, moved: false, zone, scale: r.width / (el.offsetWidth || r.width) || 1 };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true;
+    drag.el.classList.add('bo-dragging');
+    drag.el.style.transform = `translate(${dx / drag.scale}px, ${dy / drag.scale}px)`;
+    const t = locate(drag.zone, e.clientX);
+    target = { cell: t.cell, align: t.align, at: t.at, hl: t.hl };
+    clearHl();
+    t.hl?.classList.add('bo-drop-target');
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.className = 'bo-drop-line';
+      document.body.appendChild(marker);
+    }
+    const lx = t.lineX ?? t.box.left + t.box.width / 2;
+    marker.style.left = `${lx - 1.5}px`;
+    marker.style.top = `${t.box.top - 4}px`;
+    marker.style.height = `${Math.max(t.box.height, 30) + 8}px`;
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    const d = drag;
+    drag = null;
+    marker?.remove();
+    marker = null;
+    clearHl();
+    if (!d) return;
+    d.el.classList.remove('bo-dragging');
+    d.el.style.transform = '';
+    if (!d.moved || !target) return;
+    // Le clic qui suit le lâcher ne déclenche pas le bouton.
+    const swallow = (ev: Event) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    window.setTimeout(() => window.removeEventListener('click', swallow, true), 300);
+    const { cells, setCells } = get();
+    const t = target;
+    target = null;
+    // Retire le bouton de son compartiment (le rang visé ne le compte déjà pas).
+    const at = t.at;
+    const next = cells.map((c) => ({ ...c, items: c.items.filter((x) => x !== d.item) }));
+    if (t.cell != null && next[t.cell]) {
+      next[t.cell].items.splice(Math.min(at, next[t.cell].items.length), 0, d.item);
+    } else {
+      // Colonne sans compartiment : on en crée un, à la bonne place dans l'ordre.
+      const RANK = { start: 0, center: 1, end: 2 };
+      const pos = next.filter((c) => RANK[c.align] <= RANK[t.align]).length;
+      next.splice(pos, 0, { items: [d.item], align: t.align });
+    }
+    setCells(next);
+  };
+  document.addEventListener('pointerdown', onDown, true);
+  return () => {
+    document.removeEventListener('pointerdown', onDown, true);
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    marker?.remove();
+    clearHl();
+  };
+}
+
+/** Choix segmenté (alignement, position verticale d'un compartiment). */
+function Seg<T extends string>({ value, options, onChange, disabled }: { value: T; options: { id: T; label: string; title: string }[]; onChange: (v: T) => void; disabled?: boolean }) {
+  return (
+    <div className="bo-seg" role="radiogroup">
+      {options.map((o) => (
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={value === o.id ? 'is-on' : ''} title={o.title} disabled={disabled} onClick={() => onChange(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Libellés des groupes d'une barre, selon l'écran. */
 const groupLabel = (screen: BarScreen, g: BarGroup) =>
   screen === 'tour'
@@ -477,6 +636,72 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
   ];
   const name = (id: BarItem) => options.find((a) => a.id === id)?.name ?? id;
   const used = barItems(bar);
+  // Zone du bas en compartiments : écrans à ligne simple (le parcours et la visite gardent leur dock).
+  // Parcours et visite : compartiments rangés autour de la frise (pas de rangée ni de zone partielle).
+  const dockScreen = screen === 'tour' || screen === 'motion';
+  const zoneScreen = true;
+  const device = useDevice();
+  // Disposition propre au mobile : modifiée quand l'aperçu est en mobile.
+  const mobileOwn = !!bar.cellsMobile?.length;
+  const editMobile = mobileOwn && device === 'mobile';
+  const cells = barCells(bar, editMobile);
+  const setCells = (next: BarCell[]) =>
+    onChange({ ...design, bars: { ...design.bars, [screen]: editMobile ? { ...bar, cellsMobile: next } : withCells(bar, next) } });
+  const setBar = (b: BarConfig) => onChange({ ...design, bars: { ...design.bars, [screen]: b } });
+  const RANK: Record<CellAlign, number> = { start: 0, center: 1, end: 2 };
+  /** Alignement d'un compartiment : ceux d'avant restent à sa gauche, ceux d'après à sa droite. */
+  const setAlign = (i: number, align: CellAlign) =>
+    setCells(cells.map((c, j) => (j === i ? { ...c, align } : j < i && RANK[c.align] > RANK[align] ? { ...c, align } : j > i && RANK[c.align] < RANK[align] ? { ...c, align } : c)));
+  /** Déplace un bouton d'un cran ; au bord de son compartiment, il passe dans le voisin. */
+  const moveInCells = (ci: number, ii: number, d: -1 | 1) => {
+    const next = cells.map((c) => ({ ...c, items: [...c.items] }));
+    const list = next[ci].items;
+    const to = ii + d;
+    if (to >= 0 && to < list.length) {
+      [list[ii], list[to]] = [list[to], list[ii]];
+    } else {
+      const nc = ci + d;
+      if (nc < 0 || nc >= next.length) return;
+      const [x] = list.splice(ii, 1);
+      if (d < 0) next[nc].items.push(x);
+      else next[nc].items.unshift(x);
+    }
+    setCells(next);
+  };
+  const addCell = () => setCells([...cells, { items: [], align: 'end' }]);
+  /** Retire un compartiment : ses boutons passent dans le voisin (celui d'avant, sinon d'après). */
+  const removeCell = (i: number) => {
+    if (cells.length < 2) return;
+    const into = i > 0 ? i - 1 : 1;
+    setCells(cells.map((c, j) => (j === into ? { ...c, items: into < i ? [...c.items, ...cells[i].items] : [...cells[i].items, ...c.items] } : c)).filter((_, j) => j !== i));
+  };
+  /**
+   * Rangement automatique : carte à gauche, boutons d'action au centre, navigation
+   * (au sol, collection, à propos, partage) à droite ; l'ordre de chaque groupe est gardé.
+   */
+  const autoArrange = () => {
+    const all = cells.flatMap((c) => c.items);
+    const RIGHT = ['walk', 'collection', 'about', 'share'];
+    setCells([
+      { items: all.filter((a) => a === 'map'), align: 'start' },
+      { items: all.filter((a) => a !== 'map' && !RIGHT.includes(a)), align: 'center' },
+      { items: all.filter((a) => RIGHT.includes(a)), align: 'end' },
+    ]);
+  };
+  // Glisser-déposer dans l'aperçu (mode Disposition) : dernières valeurs pour les écouteurs.
+  const dragRef = useRef({ cells, setCells, readOnly });
+  dragRef.current = { cells, setCells, readOnly };
+  useEffect(() => {
+    if (!zoneScreen) return;
+    return installBarDrag(screen, () => dragRef.current);
+  }, [screen, zoneScreen]);
+  /** Modèles : la structure change, les boutons restent dans le même ordre. */
+  const preset = (kind: 'center' | 'lcr' | 'cr') => {
+    const all = cells.flatMap((c) => c.items);
+    if (kind === 'center') setCells([{ items: all, align: 'center' }]);
+    else if (kind === 'lcr') setCells([{ items: [], align: 'start' }, { items: all, align: 'center' }, { items: [], align: 'end' }]);
+    else setCells([{ items: all.slice(0, Math.max(all.length - 1, 0)), align: 'center' }, { items: all.slice(-1), align: 'end' }]);
+  };
   const free = options.filter((a) => !used.includes(a.id));
   const move = (g: BarGroup, i: number, to: number) => {
     const list = bar[g];
@@ -486,10 +711,15 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     next.splice(to, 0, x);
     set({ [g]: next });
   };
-  const create = (where: BarGroup | 'corner' | 'top') => {
+  const create = (where: BarGroup | 'corner' | 'top' | number) => {
     const id = newId('b');
     const item = `btn:${id}` as BarItem;
-    const nextBar: BarConfig = where === 'corner' || where === 'top' ? { ...bar, [where]: item } : { ...bar, [where]: [...bar[where], item] };
+    const nextBar: BarConfig =
+      typeof where === 'number'
+        ? withCells(bar, cells.map((c, i) => (i === where ? { ...c, items: [...c.items, item] } : c)))
+        : where === 'corner' || where === 'top'
+          ? { ...bar, [where]: item }
+          : { ...bar, [where]: [...bar[where], item] };
     onChange({
       ...design,
       buttons: [...design.buttons, { id, label: 'Nouveau bouton', shape: 'pill', target: { kind: 'tour' } }],
@@ -509,6 +739,9 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           free: (v.free ?? []).filter((x) => x !== item),
           corner: v.corner === item ? null : v.corner,
           top: v.top === item ? null : v.top,
+          ...(v.cells ? { cells: v.cells.map((c) => ({ ...c, items: c.items.filter((x) => x !== item) })) } : {}),
+          ...(v.cellsMobile ? { cellsMobile: v.cellsMobile.map((c) => ({ ...c, items: c.items.filter((x) => x !== item) })) } : {}),
+          ...(v.zone ? { zone: v.zone } : {}),
         },
       ]),
     ) as D['bars'];
@@ -518,13 +751,22 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
     setEditing(null);
   };
   const row = (a: BarItem, g: BarGroup | null, i: number, slot: 'corner' | 'top' = 'corner') => {
+    const list = g ? bar[g] : [];
+    return itemRow(a, g ? i + 1 : '↘', {
+      up: g && i > 0 ? () => move(g, i, i - 1) : undefined,
+      down: g && i < list.length - 1 ? () => move(g, i, i + 1) : undefined,
+      arrows: !!g,
+      remove: () => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ [slot]: null })),
+    });
+  };
+  /** Ligne d'un bouton : nom, fiche (bouton créé), ordre, retrait. */
+  const itemRow = (a: BarItem, num: number | string, ctl: { up?: () => void; down?: () => void; arrows: boolean; remove: () => void; upTitle?: string; downTitle?: string }) => {
     const custom = a.startsWith('btn:') ? a.slice(4) : null;
     const open = !!custom && editing === custom;
-    const list = g ? bar[g] : [];
     return (
       <div key={a} className={`bo-bar__item${open ? ' is-selected' : ''}`}>
         <div className="bo-ds__row bo-bar__row">
-          <span className="bo-num">{g ? i + 1 : '↘'}</span>
+          <span className="bo-num">{num}</span>
           {custom ? (
             <button type="button" className="bo-bar__name is-link" title="Texte, forme et destination (panneau de droite)" onClick={() => setEditing(open ? null : custom)}>
               {name(a)}
@@ -533,23 +775,17 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
             <span className="bo-bar__name">{name(a)}</span>
           )}
           {custom && <Button variant="ghost" on={open} icon={<Icon.text size={15} />} title="Texte, forme et destination" disabled={readOnly} onClick={() => setEditing(open ? null : custom)} />}
-          {g && (
+          {ctl.arrows && (
             <span className="bo-shot__order">
-              <button type="button" aria-label="Vers la gauche" title="Vers la gauche" disabled={readOnly || i === 0} onClick={() => move(g, i, i - 1)}>
+              <button type="button" aria-label={ctl.upTitle ?? 'Vers la gauche'} title={ctl.upTitle ?? 'Vers la gauche'} disabled={readOnly || !ctl.up} onClick={() => ctl.up?.()}>
                 <Icon.chevronUp size={14} />
               </button>
-              <button type="button" aria-label="Vers la droite" title="Vers la droite" disabled={readOnly || i === list.length - 1} onClick={() => move(g, i, i + 1)}>
+              <button type="button" aria-label={ctl.downTitle ?? 'Vers la droite'} title={ctl.downTitle ?? 'Vers la droite'} disabled={readOnly || !ctl.down} onClick={() => ctl.down?.()}>
                 <Icon.chevronDown size={14} />
               </button>
             </span>
           )}
-          <Button
-            variant="ghost"
-            icon={<Icon.trash size={15} />}
-            title="Retirer de cet écran"
-            disabled={readOnly}
-            onClick={() => (g ? set({ [g]: list.filter((x) => x !== a) }) : set({ [slot]: null }))}
-          />
+          <Button variant="ghost" icon={<Icon.trash size={15} />} title="Retirer de cet écran" disabled={readOnly} onClick={ctl.remove} />
         </div>
         {custom && (
           <Inspect
@@ -571,7 +807,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
       </div>
     );
   };
-  const adder = (where: BarGroup | 'corner' | 'top', label: string) => (
+  const adder = (where: BarGroup | 'corner' | 'top' | number, label: string) => (
     <label className="bo-cut__row">
       <span>{label}</span>
       <select
@@ -581,8 +817,9 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
         onChange={(e) => {
           const v = e.currentTarget.value;
           if (v === '__new') create(where);
+          else if (v && typeof where === 'number') setCells(cells.map((c, i) => (i === where ? { ...c, items: [...c.items, v as BarItem] } : c)));
           else if (v && (where === 'corner' || where === 'top')) set({ [where]: v as BarItem });
-          else if (v && where !== 'corner' && where !== 'top') set({ [where]: [...bar[where], v as BarItem] });
+          else if (v && typeof where !== 'number' && where !== 'corner' && where !== 'top') set({ [where]: [...bar[where], v as BarItem] });
         }}
       >
         <option value="">Ajouter…</option>
@@ -601,11 +838,153 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
       <div className="bo-scn__sechead">
         <b>Boutons de l’écran</b>
         <small>
-          {screen === 'tour' ? 'Rangée au-dessus du bandeau (à gauche, au milieu, à droite) et bouton d’angle' : 'Trois groupes en bas de l’écran et un bouton d’angle'} ; chaque
+          {screen === 'tour' ? 'Rangée au-dessus du bandeau (à gauche, au milieu, à droite) et bouton d’angle' : screen === 'motion' ? 'Trois groupes autour de la frise et un bouton d’angle' : 'Zone du bas en compartiments, bouton en haut à droite, placement libre'} ; chaque
           bouton une seule fois par écran
         </small>
       </div>
-      {BAR_GROUPS.map((g) => (
+      {zoneScreen && (
+        <div className="bo-bar__group bo-cells">
+          <div className="bo-scn__sub">
+            <b>Zone · bas</b>
+            <small>
+              {dockScreen
+                ? 'Compartiments rangés autour de la frise : ◀ avant, ▶ après, ● au-dessus'
+                : 'Compartiments de gauche à droite ; chacun aligné à gauche, au centre ou à droite (repères : bouton « Disposition » de l’aperçu)'}
+            </small>
+          </div>
+          <label className="bo-cut__row">
+            <span>
+              Disposition propre au mobile
+              <small className="bo-scn__hint"> {mobileOwn ? (editMobile ? ' modifiée ici (aperçu mobile)' : ' passez l’aperçu en mobile pour la modifier') : ' sinon la même que sur écran large'}</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={mobileOwn}
+              disabled={readOnly}
+              onChange={(e) => {
+                if (e.currentTarget.checked) setBar({ ...bar, cellsMobile: structuredClone(barCells(bar)) });
+                else {
+                  const { cellsMobile: _drop, ...rest } = bar;
+                  setBar(rest as BarConfig);
+                }
+              }}
+            />
+          </label>
+          {mobileOwn && <div className={`bo-cells__dev${editMobile ? ' is-mobile' : ''}`}>{editMobile ? 'Vous modifiez la disposition du mobile' : 'Vous modifiez la disposition de l’écran large'}</div>}
+          {!dockScreen && (
+            <div className="bo-cells__zone">
+              <label className="bo-cut__row">
+                <span>Largeur de la zone</span>
+                <span className="bo-cells__w">
+                  <input
+                    type="range"
+                    min={30}
+                    max={100}
+                    step={5}
+                    value={bar.zone?.w ?? 100}
+                    disabled={readOnly}
+                    onChange={(e) => {
+                      const w = Number(e.currentTarget.value);
+                      if (w >= 100) {
+                        const { zone: _z, ...rest } = bar;
+                        setBar(rest as BarConfig);
+                      } else setBar({ ...bar, zone: { w, x: bar.zone?.x ?? 'start' } });
+                    }}
+                  />
+                  <output>{bar.zone?.w ?? 100} %</output>
+                </span>
+              </label>
+              {bar.zone && (
+                <label className="bo-cut__row">
+                  <span>Position de la zone</span>
+                  <Seg<CellAlign>
+                    value={bar.zone.x}
+                    options={[
+                      { id: 'start', label: '◀', title: 'Contre le bord gauche' },
+                      { id: 'center', label: '●', title: 'Au centre' },
+                      { id: 'end', label: '▶', title: 'Contre le bord droit' },
+                    ]}
+                    disabled={readOnly}
+                    onChange={(x) => setBar({ ...bar, zone: { ...bar.zone!, x } })}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          <div className="bo-cells__presets">
+            <span>Modèles</span>
+            <Button variant="ghost" disabled={readOnly} title="Un seul compartiment, centré" onClick={() => preset('center')}>
+              Tout au centre
+            </Button>
+            <Button variant="ghost" disabled={readOnly} title="Trois compartiments : à gauche, au centre (les boutons), à droite" onClick={() => preset('lcr')}>
+              Gauche · centre · droite
+            </Button>
+            <Button variant="ghost" disabled={readOnly} title="Les boutons au centre, le dernier à droite" onClick={() => preset('cr')}>
+              Centre · droite
+            </Button>
+            <Button variant="ghost" icon={<Icon.layout size={15} />} disabled={readOnly} title="Carte à gauche, boutons d’action au centre, navigation (au sol, collection, à propos) à droite" onClick={autoArrange}>
+              Ranger automatiquement
+            </Button>
+          </div>
+          {!dockScreen && <small className="bo-scn__hint">Ou glissez les boutons dans l’aperçu, avec le bouton « Disposition » activé : ils s’aimantent au compartiment visé (repère jaune).</small>}
+          {cells.map((c, ci) => (
+            <div key={ci} className="bo-cell">
+              <div className="bo-cell__head">
+                <span className="bo-cell__num">{ci + 1}</span>
+                <Seg<CellAlign>
+                  value={c.align}
+                  options={[
+                    { id: 'start', label: '◀', title: 'Aligné à gauche (les compartiments d’avant aussi)' },
+                    { id: 'center', label: '●', title: 'Au centre de l’écran (se décale si un voisin manque de place)' },
+                    { id: 'end', label: '▶', title: 'Aligné à droite (les compartiments d’après aussi)' },
+                  ]}
+                  disabled={readOnly}
+                  onChange={(a) => setAlign(ci, a)}
+                />
+                {!dockScreen && (
+                  <Seg<'1' | '2'>
+                    value={c.row === 2 ? '2' : '1'}
+                    options={[
+                      { id: '1', label: 'Rangée 1', title: 'Rangée du bas' },
+                      { id: '2', label: 'Rangée 2', title: 'Au-dessus de la rangée du bas, dans la même colonne (sans marge en plus)' },
+                    ]}
+                    disabled={readOnly}
+                    onChange={(r) => setCells(cells.map((x, j) => (j === ci ? (r === '2' ? { ...x, row: 2 } : (({ row: _r, ...y }) => y)(x)) : x)))}
+                  />
+                )}
+                {!dockScreen && (<Seg<'bottom' | 'middle' | 'top'>
+                  value={c.v ?? 'bottom'}
+                  options={[
+                    { id: 'bottom', label: 'Bas', title: 'En bas de la zone' },
+                    { id: 'middle', label: 'Milieu', title: 'Au milieu de la hauteur de la zone' },
+                    { id: 'top', label: 'Haut', title: 'En haut de la zone' },
+                  ]}
+                  disabled={readOnly}
+                  onChange={(v) => setCells(cells.map((x, j) => (j === ci ? (v === 'bottom' ? (({ v: _v, ...y }) => y)(x) : { ...x, v }) : x)))}
+                />)}
+                <Button variant="ghost" icon={<Icon.trash size={15} />} title={cells.length < 2 ? 'Il faut au moins un compartiment' : 'Retirer ce compartiment (ses boutons passent dans le voisin)'} disabled={readOnly || cells.length < 2} onClick={() => removeCell(ci)} />
+              </div>
+              {c.items.map((a, ii) =>
+                itemRow(a, ii + 1, {
+                  arrows: true,
+                  up: ii > 0 || ci > 0 ? () => moveInCells(ci, ii, -1) : undefined,
+                  down: ii < c.items.length - 1 || ci < cells.length - 1 ? () => moveInCells(ci, ii, 1) : undefined,
+                  upTitle: ii > 0 ? 'Vers la gauche' : 'Dans le compartiment précédent',
+                  downTitle: ii < c.items.length - 1 ? 'Vers la droite' : 'Dans le compartiment suivant',
+                  remove: () => setCells(cells.map((x, j) => (j === ci ? { ...x, items: x.items.filter((y) => y !== a) } : x))),
+                }),
+              )}
+              {adder(ci, c.items.length ? 'Ajouter ici' : 'Vide')}
+            </div>
+          ))}
+          <div className="bo-scn__bar">
+            <Button variant="ghost" icon={<Icon.plus size={15} />} disabled={readOnly || cells.length >= 8} onClick={addCell}>
+              Compartiment
+            </Button>
+          </div>
+        </div>
+      )}
+      {BAR_GROUPS.filter((g) => !zoneScreen || g === 'free').map((g) => (
         <div key={g} className="bo-bar__group">
           <div className="bo-scn__sub">
             <b>{groupLabel(screen, g)}</b>
@@ -617,13 +996,13 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
           )}
         </div>
       ))}
-      <div className="bo-bar__group">
+      {!zoneScreen && (<div className="bo-bar__group">
         <div className="bo-scn__sub">
           <b>Bouton d’angle (bas droite)</b>
           {screen === 'tour' && <small>Sur mobile, il rejoint la fin de la rangée</small>}
         </div>
         {bar.corner ? row(bar.corner, null, 0) : adder('corner', 'Aucun')}
-      </div>
+      </div>)}
       <div className="bo-bar__group">
         <div className="bo-scn__sub">
           <b>En haut à droite</b>
@@ -1166,6 +1545,18 @@ function ElementEditor({ elementId, screen, design, onChange, readOnly }: { elem
             }
           />
         </div>
+      )}
+      {elementId === 'focusarrow' && (
+        <>
+          <label className="bo-cut__row">
+            <span>Taille (px)</span>
+            <input className="bo-input" type="number" min={8} max={200} step={1} value={el.arrowSize ?? 44} disabled={readOnly} onChange={(e) => { const n = Number(e.currentTarget.value); if (Number.isFinite(n)) setEl({ arrowSize: Math.min(200, Math.max(8, Math.round(n))) }); }} />
+          </label>
+          <label className="bo-cut__row">
+            <span>Contour blanc (px)</span>
+            <input className="bo-input" type="number" min={0} max={20} step={0.5} value={el.arrowOutline ?? 3} disabled={readOnly} onChange={(e) => { const n = Number(e.currentTarget.value); if (Number.isFinite(n)) setEl({ arrowOutline: Math.min(20, Math.max(0, n)) }); }} />
+          </label>
+        </>
       )}
       {elementId === 'walk' && (
         <>

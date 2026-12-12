@@ -225,11 +225,12 @@
         },
         "inRange": {},
         "turn": [
-          0.65,
+          0.15,
           1
         ]
       },
       "tour>orbit": {
+        "durationMs": 1800,
         "outRange": {
           "oeuvre": [
             0,
@@ -589,6 +590,7 @@
           ],
           "rotationY": 0
         },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-mr62q2",
@@ -756,6 +758,20 @@
             6.24
           ]
         ],
+        "bounds": {
+          "center": [
+            30.64,
+            19.64,
+            -6.8
+          ],
+          "size": [
+            27.37,
+            21.72,
+            30.08
+          ],
+          "rotationY": 0
+        },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-2gfsxa",
@@ -882,6 +898,20 @@
             -16.63
           ]
         ],
+        "bounds": {
+          "center": [
+            12.49,
+            28.22,
+            -22.37
+          ],
+          "size": [
+            43.96,
+            38.73,
+            38.42
+          ],
+          "rotationY": 0
+        },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-qn9fmu",
@@ -962,6 +992,20 @@
             -48.5
           ]
         ],
+        "bounds": {
+          "center": [
+            18,
+            21.39,
+            -44.18
+          ],
+          "size": [
+            53.52,
+            27.42,
+            46.5
+          ],
+          "rotationY": 0
+        },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-w0vtez",
@@ -1134,6 +1178,20 @@
             -41.21
           ]
         ],
+        "bounds": {
+          "center": [
+            1.37,
+            20.8,
+            -34.17
+          ],
+          "size": [
+            49.85,
+            30.22,
+            56.47
+          ],
+          "rotationY": 0
+        },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-2fk958",
@@ -1219,6 +1277,20 @@
             -47.74
           ]
         ],
+        "bounds": {
+          "center": [
+            71.86,
+            27.37,
+            2.3
+          ],
+          "size": [
+            72.95,
+            27.69,
+            104.09
+          ],
+          "rotationY": 0
+        },
+        "zoomOutExit": true,
         "hotspots": [
           {
             "id": "h-u31zf7",
@@ -1727,7 +1799,16 @@
             "mobile": "round"
           },
           "walk": {
-            "desktop": "minimap"
+            "desktop": "minimap",
+            "mobile": "minimap"
+          },
+          "exterior": {
+            "desktop": "minimap",
+            "mobile": "minimap"
+          },
+          "tour": {
+            "desktop": "minimap",
+            "mobile": "minimap"
           }
         }
       },
@@ -1750,6 +1831,20 @@
       },
       "home": {
         "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.5 18C10 15 9 12 9 9a3 7 0 0 1 6 0c0 3-1 6-2.5 9\"/><path d=\"M15 18c3-3 5-5 5-9A8 7 0 0 0 4 9c0 4 2 6 5 9\"/><path d=\"M15 18H9v3a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1z\"/></svg>"
+      },
+      "collection": {
+        "label": "Habitations",
+        "shape": {
+          "desktop": "pill",
+          "mobile": "pill"
+        }
+      },
+      "walkback": {
+        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.5 18C10 15 9 12 9 9a3 7 0 0 1 6 0c0 3-1 6-2.5 9\"/><path d=\"M15 18c3-3 5-5 5-9A8 7 0 0 0 4 9c0 4 2 6 5 9\"/><path d=\"M15 18H9v3a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1z\"/></svg>",
+        "shape": {
+          "desktop": "pill",
+          "mobile": "pill"
+        }
       }
     },
     "fonts": [
@@ -1765,28 +1860,48 @@
     "bars": {
       "exterior": {
         "left": [],
-        "center": [
-          "map",
-          "tour",
-          "collection",
-          "walk"
-        ],
+        "center": [],
         "right": [],
         "free": [],
         "corner": null,
-        "top": null
+        "top": null,
+        "cells": [
+          {
+            "items": [
+              "map"
+            ],
+            "align": "start"
+          },
+          {
+            "items": [
+              "collection",
+              "walk"
+            ],
+            "align": "end"
+          }
+        ]
       },
       "walk": {
-        "left": [
-          "map"
-        ],
-        "center": [
-          "walk"
-        ],
+        "left": [],
+        "center": [],
         "right": [],
         "free": [],
         "corner": null,
-        "top": null
+        "top": null,
+        "cells": [
+          {
+            "items": [
+              "map"
+            ],
+            "align": "start"
+          },
+          {
+            "items": [
+              "walk"
+            ],
+            "align": "end"
+          }
+        ]
       },
       "motion": {
         "left": [
@@ -1802,17 +1917,28 @@
         "top": "exit"
       },
       "tour": {
-        "left": [
-          "back"
-        ],
+        "left": [],
         "center": [],
-        "right": [
-          "collection",
-          "orbit"
-        ],
+        "right": [],
         "free": [],
         "corner": null,
-        "top": "exit"
+        "top": "exit",
+        "cells": [
+          {
+            "items": [
+              "back",
+              "map"
+            ],
+            "align": "start"
+          },
+          {
+            "items": [
+              "collection",
+              "orbit"
+            ],
+            "align": "end"
+          }
+        ]
       },
       "map": {
         "left": [],
@@ -1820,7 +1946,21 @@
         "right": [],
         "free": [],
         "corner": null,
-        "top": null
+        "top": null,
+        "cells": [
+          {
+            "items": [],
+            "align": "end"
+          },
+          {
+            "items": [],
+            "align": "end"
+          },
+          {
+            "items": [],
+            "align": "end"
+          }
+        ]
       },
       "collection": {
         "left": [],
@@ -1845,8 +1985,8 @@
       "strip": []
     },
     "minimap": {
-      "title": "Plans",
-      "expand": true,
+      "title": "",
+      "expand": false,
       "works": true,
       "invert": false,
       "zoom": 0.145,

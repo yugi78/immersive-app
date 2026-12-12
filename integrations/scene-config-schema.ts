@@ -462,6 +462,45 @@ OBJECT_KEYS.scenario = {
         if (a?.length) out.aerialHide = a;
         if (q.lookSpeed != null) out.lookSpeed = Math.min(Math.max(num(q.lookSpeed, `${n}.lookSpeed`), 0.25), 5);
         if (q.turnSpeed != null) out.turnSpeed = Math.min(Math.max(num(q.turnSpeed, `${n}.turnSpeed`), 0), 10);
+        // Descente au sol, remontée : durée, courbe, orientation (et arrivée de la remontée).
+        const tr = (x: unknown, at: string, exit: boolean) => {
+          const t = (x ?? {}) as Record<string, unknown>;
+          const d = num(t.durationMs, `${at}.durationMs`);
+          if (d < 200 || d > 15000) throw new Error(`${at}.durationMs : de 0,2 à 15 s`);
+          const o: Record<string, unknown> = { durationMs: Math.round(d) };
+          if (t.ease != null) o.ease = str(t.ease, `${at}.ease`, /^(inOut|out|in|linear)$/);
+          if (t.turn != null) {
+            const r = t.turn;
+            if (!Array.isArray(r) || r.length !== 2 || r.some((x) => typeof x !== 'number' || x < 0 || x > 1) || r[0] > r[1]) throw new Error(`${at}.turn : plage de 0 à 1 attendue`);
+            o.turn = r;
+          }
+          if (exit && t.arrival != null) o.arrival = str(t.arrival, `${at}.arrival`, /^(home|here)$/);
+          return o;
+        };
+        if (q.enter != null) out.enter = tr(q.enter, `${n}.enter`, false);
+        if (q.reveal != null) {
+          const r = q.reveal as Record<string, unknown>;
+          if (typeof r !== 'object') throw new Error(`${n}.reveal : objet attendu`);
+          const o: Record<string, unknown> = {};
+          const lim = (k: string, a: number, b: number) => {
+            if (r[k] == null) return;
+            const x = num(r[k], `${n}.reveal.${k}`);
+            if (x < a || x > b) throw new Error(`${n}.reveal.${k} : de ${a} à ${b}`);
+            o[k] = x;
+          };
+          if (r.enabled != null) o.enabled = bool(r.enabled, `${n}.reveal.enabled`);
+          lim('durationMs', 300, 15000);
+          lim('range', 5, 500);
+          lim('ahead', 0, 50);
+          lim('noise', 0, 30);
+          lim('noiseSize', 0.5, 100);
+          lim('small', 0, 1);
+          lim('delay', 0, 0.9);
+          lim('edge', 0.1, 30);
+          if (r.color !== undefined) o.color = r.color === null ? null : str(r.color, `${n}.reveal.color`, /^#[0-9a-f]{6}$/i);
+          out.reveal = o;
+        }
+        if (q.exit != null) out.exit = tr(q.exit, `${n}.exit`, true);
         if (q.ease != null) {
           const e = q.ease;
           if (!Array.isArray(e) || e.length !== 4 || e.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error(`${n}.ease : 4 nombres attendus`);
@@ -500,6 +539,7 @@ OBJECT_KEYS.scenario = {
             enabled: c.enabled,
             durationMs: within(c.durationMs, `${n}.clickMove.durationMs`, 100, 10000),
             ease: str(c.ease, `${n}.clickMove.ease`, /^(linear|in|out|inOut)$/),
+            ...(c.arrow === false ? { arrow: false } : {}),
           },
         };
       })(),
@@ -637,6 +677,18 @@ OBJECT_KEYS.design = {
       if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);
       return v.map((a, i) => str(a, `${m}[${i}]`, ACT));
     };
+    const cellList = (v: unknown, m: string) => {
+      if (!Array.isArray(v) || v.length < 1 || v.length > 8) throw new Error(`${m} : 1 à 8 compartiments`);
+      return v.map((c, i) => {
+        const cc = (c ?? {}) as Record<string, unknown>;
+        return {
+          items: list(cc.items, `${m}[${i}].items`),
+          align: str(cc.align, `${m}[${i}].align`, /^(start|center|end)$/),
+          ...(cc.v != null ? { v: str(cc.v, `${m}[${i}].v`, /^(bottom|middle|top)$/) } : {}),
+          ...(cc.row != null ? { row: cc.row === 2 ? 2 : (() => { throw new Error(`${m}[${i}].row : 2 ou absent`); })() } : {}),
+        };
+      });
+    };
     const bar = (x: unknown, m: string) => {
       const b = (x ?? {}) as Record<string, unknown>;
       return {
@@ -646,6 +698,17 @@ OBJECT_KEYS.design = {
         free: list(b.free, `${m}.free`),
         corner: b.corner == null ? null : str(b.corner, `${m}.corner`, ACT),
         top: b.top == null ? null : str(b.top, `${m}.top`, ACT),
+        ...(b.cells != null ? { cells: cellList(b.cells, `${m}.cells`) } : {}),
+        ...(b.cellsMobile != null ? { cellsMobile: cellList(b.cellsMobile, `${m}.cellsMobile`) } : {}),
+        ...(b.zone != null
+          ? {
+              zone: (() => {
+                const z = (b.zone ?? {}) as Record<string, unknown>;
+                if (typeof z.w !== 'number' || !Number.isFinite(z.w) || z.w < 30 || z.w > 100) throw new Error(`${m}.zone.w : largeur de 30 à 100 %`);
+                return { w: Math.round(z.w), x: str(z.x, `${m}.zone.x`, /^(start|center|end)$/) };
+              })(),
+            }
+          : {}),
       };
     };
     const SCREENS = ['exterior', 'walk', 'motion', 'tour', 'map', 'collection', 'about'];
@@ -677,6 +740,10 @@ OBJECT_KEYS.design = {
       ...(q.expand != null ? { expand: flag(q.expand, `${n}.expand`) } : {}),
       ...(q.works != null ? { works: flag(q.works, `${n}.works`) } : {}),
       ...(q.invert != null ? { invert: flag(q.invert, `${n}.invert`) } : {}),
+      ...(q.north != null ? { north: flag(q.north, `${n}.north`) } : {}),
+      ...(q.rotate != null ? { rotate: flag(q.rotate, `${n}.rotate`) } : {}),
+      ...(q.coords != null ? { coords: flag(q.coords, `${n}.coords`) } : {}),
+      ...(q.coordsColor != null ? { coordsColor: str(q.coordsColor, `${n}.coordsColor`, /^#[0-9a-f]{6}$/i) } : {}),
       ...(q.zoom != null ? { zoom: range(q.zoom, `${n}.zoom`, 0.05, 1) } : {}),
       ...(q.camera != null
         ? (() => {
@@ -754,6 +821,8 @@ OBJECT_KEYS.design = {
         ...(bubbleTitle ? { bubbleTitle } : {}),
         ...(bubbleHint ? { bubbleHint } : {}),
         ...(q.bubbleBorder === false ? { bubbleBorder: false } : {}),
+        ...(q.arrowSize != null ? { arrowSize: within(q.arrowSize, `${p}.arrowSize`, 8, 200) } : {}),
+        ...(q.arrowOutline != null ? { arrowOutline: within(q.arrowOutline, `${p}.arrowOutline`, 0, 20) } : {}),
         ...(q.component != null ? { component: refId(q.component, `${p}.component`) } : {}),
         ...(q.label != null ? { label: str(q.label, `${p}.label`) } : {}),
         ...(icon ? { icon } : {}),

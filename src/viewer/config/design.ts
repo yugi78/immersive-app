@@ -59,6 +59,9 @@ export interface DesignElement {
   bubbleHint?: string;
   /** false : bulle d'aide sans contour noir. */
   bubbleBorder?: boolean;
+  /** Flèche du point de focus : taille et contour blanc, en px à l'écran. */
+  arrowSize?: number;
+  arrowOutline?: number;
   /** Décalage en écran large et en mobile. */
   offset?: { desktop?: Offset; mobile?: Offset };
   /** Forme d'un bouton de barre, en écran large et en mobile ; absente : celle d'origine. */
@@ -161,6 +164,14 @@ export interface MinimapDesign {
   invert: boolean;
   /** Part de l'image montrée autour de la caméra (1 : toute l'image ; 0,25 : un quart de sa largeur). */
   zoom: number;
+  /** Carte qui tourne avec la caméra, direction toujours vers le haut (absent : oui). */
+  rotate?: boolean;
+  /** Rond « N » au bord, vers le nord (absent : affiché). */
+  north?: boolean;
+  /** Coordonnées GPS de la caméra, en direct (absent : affichées) ; un clic les copie. */
+  coords?: boolean;
+  /** Couleur des coordonnées (#rrggbb ; absent : blanc atténué). */
+  coordsColor?: string;
   /** Caméra de la capture (onglet Mini-carte). */
   camera?: MinimapCamera;
   /** Objets de l'outliner dans la capture (absent : tous) ; « ign » : la carte IGN. */
@@ -184,7 +195,40 @@ export interface BarConfig {
   corner: BarItem | null;
   /** En haut à droite (place de « à propos ») : le monument du parcours et de la visite. */
   top: BarItem | null;
+  /**
+   * Zone du bas en compartiments (onglet Interface › Disposition) : quand présente, elle
+   * remplace gauche / centre / droite / angle (alors vides). Absente : compartiments déduits
+   * de ces groupes (voir barCells).
+   */
+  cells?: BarCell[];
+  /** Disposition propre au mobile (absente : la même que sur écran large). */
+  cellsMobile?: BarCell[];
+  /** Zone partielle : largeur (% de l'écran, marges ôtées) et position. Absente : toute la largeur. */
+  zone?: { w: number; x: CellAlign };
 }
+/** Alignement d'un compartiment dans sa zone : à gauche, au centre, à droite. */
+export type CellAlign = 'start' | 'center' | 'end';
+/** Compartiment de la zone du bas : ses boutons, son alignement, sa position verticale. */
+export interface BarCell {
+  items: BarItem[];
+  align: CellAlign;
+  /** Dans la hauteur de la zone (absent : en bas). */
+  v?: 'bottom' | 'middle' | 'top';
+  /** Rangée : 2 = au-dessus de la rangée du bas, dans la même colonne (absent : 1). */
+  row?: 2;
+}
+/** Compartiments de la zone du bas : ceux enregistrés, sinon déduits des anciens groupes. */
+export function barCells(b: Partial<BarConfig>, mobile = false): BarCell[] {
+  if (mobile && b.cellsMobile?.length) return b.cellsMobile;
+  if (b.cells?.length) return b.cells;
+  return [
+    { items: [...(b.left ?? [])], align: 'start' },
+    { items: [...(b.center ?? [])], align: 'center' },
+    { items: [...(b.right ?? []), ...(b.corner ? [b.corner] : [])], align: 'end' },
+  ];
+}
+/** Barre avec ses compartiments : les anciens groupes sont vidés (pas de doublon). */
+export const withCells = (b: BarConfig, cells: BarCell[]): BarConfig => ({ ...b, cells, left: [], center: [], right: [], corner: null });
 /** Destination d'un bouton créé dans le back-office. */
 export type ButtonTargetKind = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'about' | 'pause' | 'work' | 'sheet' | 'url';
 export const BUTTON_TARGETS: { id: ButtonTargetKind; name: string }[] = [
@@ -223,7 +267,16 @@ export type BarScreen = 'exterior' | 'walk' | 'motion' | 'tour' | 'map' | 'colle
 export const BAR_SCREENS: BarScreen[] = ['exterior', 'walk', 'motion', 'tour', 'map', 'collection', 'about'];
 export const isBarScreen = (s: string): s is BarScreen => (BAR_SCREENS as string[]).includes(s);
 /** Boutons d'une barre, tous groupes confondus (angle compris). */
-export const barItems = (b: Partial<BarConfig>) => [...(b.left ?? []), ...(b.center ?? []), ...(b.right ?? []), ...(b.free ?? []), ...(b.corner ? [b.corner] : []), ...(b.top ? [b.top] : [])];
+export const barItems = (b: Partial<BarConfig>) => [
+  ...(b.left ?? []),
+  ...(b.center ?? []),
+  ...(b.right ?? []),
+  ...(b.free ?? []),
+  ...(b.corner ? [b.corner] : []),
+  ...(b.top ? [b.top] : []),
+  ...(b.cells ?? []).flatMap((c) => c.items),
+  ...(b.cellsMobile ?? []).flatMap((c) => c.items),
+];
 export interface DesignConfig {
   colors: DesignColor[];
   radii: DesignRadius[];
@@ -309,6 +362,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'back', name: 'Bouton « Retour à la visite » (vers le parcours)', kind: 'button', component: 'bouton-clair', label: 'Retour à la visite', screens: ['tour'], icon: true, shape: true, hint: 'Revient au parcours animé, là où on l’avait quitté' },
   { id: 'zonesbtn', name: 'Bouton des zones (timeline)', kind: 'button', component: 'bouton-sombre', screens: ['motion', 'tour'], icon: true, hint: 'À gauche de la timeline : ouvre le menu « Parcours de visite » (au moins deux zones ; sur une œuvre, seulement si on vient du parcours)' },
   { id: 'tlpause', name: 'Bouton pause de la timeline', kind: 'button', component: 'bouton-clair', screens: ['motion', 'tour'], hint: 'Parcours : met le parcours en pause ; visite : l’animation de l’œuvre' },
+  { id: 'focusarrow', name: 'Flèche du point de focus', kind: 'point', component: 'point', screens: ['exterior'], icon: true, fixed: true, hint: 'Posée à plat là où l’on clique sur la scène, le temps que la caméra arrive (Expérience › Vue extérieure pour l’activer)' },
   { id: 'extdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['exterior', 'motion'], fixed: true, work: 'index', workTab: 'infos', hint: 'Sur le monument, là où l’œuvre est visible ; pendant le parcours, son nom au survol (écran large) et sa fiche au clic' },
   // Visite guidée
   { id: 'title', name: 'Titre de l’œuvre', kind: 'text', component: 'titre', screens: ['tour'], work: 'current', workTab: 'infos' },
@@ -431,7 +485,8 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
     map.shapeBy = { ...map.shapeBy, [sc]: { desktop: 'minimap', mobile: 'round' } };
     out.elements = { ...out.elements, map };
     const b = out.bars[sc];
-    if (!barItems(b).includes('map')) out.bars = { ...out.bars, [sc]: { ...b, left: ['map', ...b.left] } };
+    if (!barItems(b).includes('map'))
+      out.bars = { ...out.bars, [sc]: b.cells?.length ? { ...b, cells: b.cells.map((c, i) => (i === 0 ? { ...c, items: ['map', ...c.items] } : c)) } : { ...b, left: ['map', ...b.left] } };
   }
   return out;
 }

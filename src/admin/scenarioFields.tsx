@@ -2,7 +2,7 @@ import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
 import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3, WalkMode } from '../viewer/config/types';
-import { DEFAULT_WALK, DEFAULT_WALK_EASE } from '../viewer/config/types';
+import { DEFAULT_REVEAL, DEFAULT_WALK, DEFAULT_WALK_EASE, type WalkReveal } from '../viewer/config/types';
 import { playableShots, playableZones } from '../viewer/config/motion';
 import { useEditedZone, withZone, ZoneList, ZonePicker } from './zoneFields';
 import { EaseEditor, ShotList } from './shotFields';
@@ -397,6 +397,42 @@ function Waypoints(p: { id: string; waypoints: Vec3[]; look: Vec3 | null; endsOn
 }
 
 /** Déplacement au sol : hauteur des yeux, vitesse, point de départ (sinon le point des zones le plus proche de la vue). */
+/** Apparition par vagues des nuages affichés seulement au sol (descente au sol). */
+function RevealFields({ walk, onChange, readOnly }: { walk: WalkMode; onChange: (r: Partial<WalkReveal>) => void; readOnly?: boolean }) {
+  const r = { ...DEFAULT_REVEAL, ...walk.reveal };
+  const set = (v: Partial<WalkReveal>) => onChange({ ...walk.reveal, ...v });
+  return (
+    <div className="bo-cutpick">
+      <span>Apparition du nuage au sol</span>
+      <small className="bo-scn__hint">
+        Les nuages de splats affichés seulement au sol (masqués en vue aérienne ou par leur distance d’affichage) apparaissent par vagues autour d’un point devant la caméra : d’abord en petits points, puis à leur taille.
+      </small>
+      <Switch label="Apparition par vagues" hint={r.enabled ? 'À l’arrivée au sol' : 'Le nuage apparaît d’un coup'} value={r.enabled} readOnly={readOnly} onChange={(enabled) => set({ enabled })} />
+      {r.enabled && (
+        <>
+          <Slider label="Durée" min={0.3} max={15} step={0.1} unit="s" value={sec(r.durationMs)} readOnly={readOnly} onChange={(v) => set({ durationMs: ms(v) })} />
+          <Slider label="Portée des vagues" min={5} max={200} step={1} unit="m" value={r.range} readOnly={readOnly} onChange={(range) => set({ range })} />
+          <Slider label="Épicentre devant la caméra" min={0} max={20} step={0.5} unit="m" value={r.ahead} readOnly={readOnly} onChange={(ahead) => set({ ahead })} />
+          <Slider label="Bruit des fronts" min={0} max={15} step={0.5} unit="m" value={r.noise} readOnly={readOnly} onChange={(noise) => set({ noise })} />
+          <Slider label="Taille des motifs du bruit" min={1} max={40} step={0.5} unit="m" value={r.noiseSize} readOnly={readOnly} onChange={(noiseSize) => set({ noiseSize })} />
+          <Slider label="Taille des splats (1re vague)" min={0} max={100} step={1} unit="%" value={Math.round(r.small * 100)} readOnly={readOnly} onChange={(v) => set({ small: v / 100 })} />
+          <Slider label="Retard de la 2de vague" min={0} max={90} step={1} unit="%" value={Math.round(r.delay * 100)} readOnly={readOnly} onChange={(v) => set({ delay: v / 100 })} />
+          <Slider label="Largeur des fronts" min={0.5} max={15} step={0.5} unit="m" value={r.edge} readOnly={readOnly} onChange={(edge) => set({ edge })} />
+          <label className="bo-cut__row">
+            <input type="checkbox" checked={!!r.color} disabled={readOnly} onChange={(e) => set({ color: e.currentTarget.checked ? '#ffffff' : null })} /> Teinte sur le front de la 2de vague
+          </label>
+          {r.color && (
+            <label className="bo-cut__row">
+              <span>Couleur du front</span>
+              <input type="color" value={r.color} disabled={readOnly} onChange={(e) => set({ color: e.currentTarget.value })} />
+            </label>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; onChange: (v: WalkMode) => void; readOnly?: boolean }) {
   const viewer = useViewer();
   const ed = viewer?.editor;
@@ -707,6 +743,17 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
             Déplacer le point de focus au clic
           </label>
           {(o.clickMove?.enabled ?? true) && (
+            <label className="bo-check">
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={o.clickMove?.arrow !== false}
+                onChange={(e) => patch('orbit', { clickMove: { ...(o.clickMove ?? { enabled: true, durationMs: 1200, ease: 'inOut' }), arrow: e.currentTarget.checked ? undefined : false } })}
+              />{' '}
+              Flèche au point visé (icône, taille et contour : Interface › Vue extérieure)
+            </label>
+          )}
+          {(o.clickMove?.enabled ?? true) && (
             <>
               <Slider label="Durée du déplacement" min={0.2} max={6} step={0.1} unit="s" value={sec(o.clickMove?.durationMs ?? 1200)} readOnly={readOnly} onChange={(v) => patch('orbit', { clickMove: { enabled: true, ease: o.clickMove?.ease ?? 'inOut', durationMs: ms(v) } })} />
               <Seg
@@ -895,6 +942,77 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
                   Jouer cette transition
                 </Button>
               </div>
+            </Card>
+          );
+        })}
+        {(['enter', 'exit'] as const).map((k) => {
+          const w = { ...DEFAULT_WALK, ...s.walk };
+          const t = w[k] as NonNullable<WalkMode['exit']> | undefined;
+          const dur = t?.durationMs ?? s.blend.durationMs;
+          const set = (v: Partial<NonNullable<WalkMode['exit']>>) => onChange({ ...s, walk: { ...w, [k]: { durationMs: dur, ...t, ...v } } });
+          const exit = k === 'exit';
+          return (
+            <Card
+              key={k}
+              icon={<Icon.arrowRight size={15} />}
+              tone="path"
+              title={exit ? `${modeLabel('walk' as ModeId)} → ${modeLabel('orbit')}` : `${modeLabel('orbit')} → ${modeLabel('walk' as ModeId)}`}
+              summary={`${exit ? 'Bouton « Vue aérienne »' : 'Bouton « Au sol », bonhomme déposé'} · ${fmtS(dur)}${exit && t?.arrival === 'here' ? ' · au-dessus de l’endroit quitté' : ''}`}
+            >
+              {!w.enabled && <p className="bo-scn__warn">La vue au sol est désactivée.</p>}
+              {exit && (
+                <>
+                  <span className="bo-field__label">Arrivée</span>
+                  <Seg
+                    value={t?.arrival ?? 'home'}
+                    readOnly={readOnly}
+                    onChange={(arrival) => set({ arrival })}
+                    options={[
+                      { value: 'home', label: 'Vue de départ' },
+                      { value: 'here', label: 'Au-dessus de l’endroit quitté' },
+                    ]}
+                  />
+                  <small className="bo-scn__hint">
+                    {t?.arrival === 'here'
+                      ? 'La caméra remonte au-dessus du point où l’on était au sol, à la distance et sous l’angle de la vue de départ ; la vue extérieure tourne ensuite autour de ce point.'
+                      : 'La caméra retourne à la vue de départ de la vue extérieure (repère D).'}
+                  </small>
+                </>
+              )}
+              <Slider label="Durée de cette transition" min={0.2} max={15} step={0.1} unit="s" value={sec(dur)} readOnly={readOnly} onChange={(x) => set({ durationMs: ms(x) })} />
+              <span className="bo-field__label">Courbe de vitesse</span>
+              <Seg
+                value={t?.ease ?? 'inOut'}
+                readOnly={readOnly}
+                onChange={(ease) => set({ ease })}
+                options={[
+                  { value: 'inOut', label: 'Douce' },
+                  { value: 'out', label: 'Freinée' },
+                  { value: 'in', label: 'Accélérée' },
+                  { value: 'linear', label: 'Constante' },
+                ]}
+              />
+              <div className="bo-cutpick">
+                <span>Orientation de la caméra</span>
+                <small className="bo-scn__hint">
+                  {exit
+                    ? 'Entre ces deux moments (en % de la durée), la caméra passe du regard au sol à celui de la vue extérieure.'
+                    : 'Entre ces deux moments (en % de la durée), la caméra passe de la vue extérieure au regard au sol.'}
+                </small>
+                <TurnRange value={t?.turn ?? DEFAULT_TURN} readOnly={readOnly} onChange={(turn) => set({ turn })} />
+              </div>
+              {!exit && <RevealFields walk={w} readOnly={readOnly} onChange={(reveal) => onChange({ ...s, walk: { ...w, reveal } })} />}
+              <div className="bo-scn__bar">
+                <Button
+                  icon={<Icon.play size={15} />}
+                  disabled={!viewer || !w.enabled}
+                  title={exit ? 'Remonter depuis la vue au sol (il faut y être)' : 'Descendre au sol dans l’aperçu'}
+                  onClick={() => (exit ? viewer?.walk.active && viewer.walk.leave() : !viewer?.walk.active && viewer?.walk.enter())}
+                >
+                  Jouer cette transition
+                </Button>
+              </div>
+              {!t && <small className="bo-scn__hint">Sans réglage : le raccord commun de l’accueil ({fmtS(s.blend.durationMs)}), courbe douce.</small>}
             </Card>
           );
         })}

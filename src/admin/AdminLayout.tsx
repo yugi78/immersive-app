@@ -91,6 +91,8 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   const viewport = useViewport();
   const [inspOpen, setInspOpen] = useState(loadInspOpen);
   const [live, setLiveState] = useState(loadLive);
+  // Repères de disposition (marges, zones, compartiments) sur l'aperçu, onglet Interface.
+  const [guides, setGuides] = useState(false);
   const setLive = (on: boolean) => {
     setLiveState(on);
     try {
@@ -283,7 +285,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
           </div>
         </aside>
 
-        <main className="bo-stage">
+        <main className={`bo-stage${guides && tab === INTERFACE_TAB ? ' is-guides' : ''}`}>
           <ViewportBar
             state={viewport}
             start={
@@ -299,6 +301,18 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
                   >
                     <Icon.live size={16} />
                     {live ? 'Éditeur avancé' : 'Live'}
+                  </button>
+                )}
+                {tab === INTERFACE_TAB && !live && (
+                  <button
+                    type="button"
+                    className={`bo-btn bo-livebtn${guides ? ' is-on' : ''}`}
+                    aria-pressed={guides}
+                    title="Repères de disposition : marges de l’écran, zones, compartiments numérotés et leur alignement"
+                    onClick={() => setGuides(!guides)}
+                  >
+                    <Icon.frame size={16} />
+                    Disposition
                   </button>
                 )}
               </>

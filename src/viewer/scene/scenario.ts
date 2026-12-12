@@ -48,6 +48,13 @@ const lookQuat = (from: Vector3, target: Vector3, up: Vector3) =>
   new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(from, target, up));
 
 /** Vue de départ de la vue extérieure, autour du focus. */
+/** Courbes de vitesse de la descente au sol et de la remontée. */
+const WALK_EASES: Record<string, (x: number) => number> = {
+  linear: (x) => x,
+  in: (x) => x * x * x,
+  out: (x) => 1 - (1 - x) ** 3,
+  inOut: (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2),
+};
 export function homePose(orbit: Pick<OrbitMode, 'start'>, focus: Vector3) {
   const az = MathUtils.degToRad(orbit.start.azimuthDeg);
   const el = MathUtils.degToRad(orbit.start.elevationDeg);
@@ -156,6 +163,8 @@ export function createScenario(o: Options) {
     duration: number;
     /** Plage du trajet où l'orientation passe du départ à l'arrivée (sinon : tout le trajet). */
     turn: [number, number] | null;
+    /** Courbe de vitesse (sinon : douce). */
+    ease: ((k: number) => number) | null;
     then: () => void;
   } | null = null;
   /** Transition entre modes en cours (parcours animé ↔ vue extérieure). */
@@ -226,7 +235,11 @@ export function createScenario(o: Options) {
   // ---- Raccords et trajets ------------------------------------------------------------
 
   /** Raccord doux de la pose courante vers une pose (position + point regardé). */
-  function blendTo(to: { position: Vector3; target: Vector3 }, then: () => void, opts: { durationMs?: number; part?: ScenarioPart; turn?: [number, number] | null } = {}) {
+  function blendTo(
+    to: { position: Vector3; target: Vector3 },
+    then: () => void,
+    opts: { durationMs?: number; part?: ScenarioPart; turn?: [number, number] | null; ease?: (k: number) => number } = {},
+  ) {
     // Point regardé au départ : celui du mode en cours (cible d'orbite, point du plan),
     // pour que la découpe et la mise au point partent de là où elles sont, sans saut.
     const watching = state === 'intro' || state === 'loop' || state === 'motion' || state === 'blend' || state === 'passage';
@@ -245,7 +258,7 @@ export function createScenario(o: Options) {
       return;
     }
     const fromTgt = fromLook ?? camera.position.clone().add(camera.getWorldDirection(new Vector3()).multiplyScalar(camera.position.distanceTo(to.target)));
-    blend = { fromPos: camera.position.clone(), toPos: to.position.clone(), fromQ, toQ, fromTgt, toTgt: to.target.clone(), time: 0, duration, turn: opts.turn ?? null, then };
+    blend = { fromPos: camera.position.clone(), toPos: to.position.clone(), fromQ, toQ, fromTgt, toTgt: to.target.clone(), time: 0, duration, turn: opts.turn ?? null, ease: opts.ease ?? null, then };
     state = 'blend';
     part = opts.part ?? 'blend';
   }
@@ -683,7 +696,7 @@ export function createScenario(o: Options) {
     } else if (state === 'blend' && blend) {
       blend.time += delta;
       const k = Math.min(blend.time / blend.duration, 1);
-      const e = easeInOut(k);
+      const e = blend.ease ? blend.ease(k) : easeInOut(k);
       camera.position.lerpVectors(blend.fromPos, blend.toPos, e);
       // Orientation : sur sa plage du trajet (avant : celle du départ, après : l'arrivée).
       const t = blend.turn;
@@ -760,16 +773,29 @@ export function createScenario(o: Options) {
       clearIdle();
       stopMotion();
       markReady();
-      blendTo(pose, () => {
-        state = 'paused';
-        part = 'walk';
-        controls.enabled = false;
-        then();
-      });
+      const t = cfg().walk?.enter;
+      blendTo(
+        pose,
+        () => {
+          state = 'paused';
+          part = 'walk';
+          controls.enabled = false;
+          then();
+        },
+        t ? { durationMs: t.durationMs, turn: t.turn ?? null, ease: WALK_EASES[t.ease ?? 'inOut'] } : {},
+      );
     },
-    /** Retour à la vue extérieure depuis la marche (transition jusqu'à la vue de départ). */
-    leaveWalk() {
-      blendTo(orbitPose(), () => enterOrbit(reference.focus));
+    /**
+     * Retour à la vue extérieure depuis la marche : vers la vue de départ, ou (réglage)
+     * au-dessus de l'endroit quitté, à la distance et sous l'angle de la vue de départ.
+     */
+    leaveWalk(ground?: Vector3) {
+      const t = cfg().walk?.exit;
+      const home = orbitPose();
+      const here = t?.arrival === 'here' && ground;
+      const pose = here ? { position: ground.clone().add(home.position.clone().sub(home.target)), target: ground.clone() } : home;
+      const focus = here ? ground.clone() : reference.focus;
+      blendTo(pose, () => enterOrbit(focus), t ? { durationMs: t.durationMs, turn: t.turn ?? null, ease: WALK_EASES[t.ease ?? 'inOut'] } : {});
     },
     /** Visite guidée → parcours animé, là où on l'avait quitté pour l'œuvre (sinon au début). */
     backToMotion() {
@@ -840,6 +866,15 @@ export function createScenario(o: Options) {
     /** Fin de la sortie standard de la visite : vue extérieure. */
     resume() {
       enterOrbit(reference.focus);
+    },
+    /**
+     * Vue extérieure sur place (sortie d'une œuvre par le dézoom) : la caméra ne bouge pas,
+     * l'orbite tourne autour de `target` ; la rotation reprend après l'inactivité réglée.
+     */
+    resumeHere(target: Vector3) {
+      enterOrbit(target);
+      controls.autoRotate = false;
+      scheduleIdle();
     },
     /** Rejoue l'accueil (aperçu du back-office). */
     replay() {

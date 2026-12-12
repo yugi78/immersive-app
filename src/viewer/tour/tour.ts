@@ -55,6 +55,11 @@ export interface TourOptions {
   orbitTarget: () => Vector3;
   /** Entrée, sortie : plage du trajet (0–1) où l'orientation passe du départ à l'arrivée. */
   turnRange?: (kind: 'enter' | 'exit') => [number, number] | null | undefined;
+  /**
+   * Sortie par le dézoom : vue extérieure sur place (sans trajet ni recadrage) ; absent :
+   * sortie animée vers la vue de départ.
+   */
+  exitHere?: () => void;
 }
 
 const v3 = (a: [number, number, number]) => new Vector3(a[0], a[1], a[2]);
@@ -350,7 +355,8 @@ export function createTour(opts: TourOptions) {
           } else if (now - exitPushAt > 600) exitProgress = Math.max(0, exitProgress - dt * 0.5);
           if (exitProgress >= 1) {
             exitProgress = 0;
-            stop();
+            if (opts.exitHere) opts.exitHere();
+            else stop();
             return false;
           }
         }
