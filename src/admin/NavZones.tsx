@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NavigationDef, NavZone } from '../viewer/config/scene-model';
 import { buildNavMesh } from '../viewer/nav/navmesh';
 import { useViewer } from './bridge';
@@ -39,6 +39,23 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
   }, [nav, sel]);
 
   const set = (list: NavZone[]) => onChange(list.length ? { zones: list } : undefined);
+  /** Nouvelle zone à partir d'un contour (tracé ou rectangle projeté). */
+  const addRing = (list: NavZone[], points: NavZone['outline']) => {
+    const taken = new Set(list.map((z) => z.id));
+    let n = list.length + 1;
+    while (taken.has(`zone-${n}`)) n++;
+    const id = `zone-${n}`;
+    set([...list, { id, name: `Zone ${n}`, outline: points }]);
+    setSel(id);
+  };
+  const zonesRef = useRef(zones);
+  zonesRef.current = zones;
+  useEffect(() => {
+    if (!nav || !open) return;
+    nav.setRectHandler((ring) => addRing(zonesRef.current, ring));
+    return () => nav.setRectHandler(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav, open]);
   const patch = (id: string, p: Partial<NavZone>) => set(zones.map((z) => (z.id === id ? { ...z, ...p } : z)));
 
   async function addZone() {
@@ -48,12 +65,7 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
     const points = await nav.draw();
     setBusy(null);
     if (!points) return;
-    const taken = new Set(zones.map((z) => z.id));
-    let n = zones.length + 1;
-    while (taken.has(`zone-${n}`)) n++;
-    const id = `zone-${n}`;
-    set([...zones, { id, name: `Zone ${n}`, outline: points }]);
-    setSel(id);
+    addRing(zonesRef.current, points);
   }
   async function addHole(id: string) {
     if (!nav) return;
@@ -86,8 +98,8 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
     <div className="bo-import__form">
       <small className="bo-scn__hint">
         Zones où le visiteur pourra marcher. Pointage sur la surface visible (maillages et splats). Tracé : un clic par point, clic sur le premier point ou Entrée pour
-        fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner ; glisser fait tourner la vue. Retouche : glisser un sommet, Maj + clic pour le supprimer,
-        glisser un milieu de côté pour ajouter un sommet. Un point posé sur un sommet d’une autre zone raccorde les deux zones.
+        fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner ; glisser fait tourner la vue. Retouche : glisser un sommet (lâché sur un voisin, il fusionne), glisser un milieu de côté pour ajouter un sommet. Sélection : clic sur un point,
+        Maj + clic pour en ajouter, outil de sélection à droite de la vue ; Suppr ou la corbeille les supprime. Rectangle projeté (à droite) : un rectangle tiré à l’écran devient une zone posée sur la surface. Un point posé sur un sommet d’une autre zone raccorde les deux zones.
       </small>
       {busy && busy !== 'path' && (
         <p className="bo-warn">

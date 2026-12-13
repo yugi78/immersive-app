@@ -91,7 +91,16 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
       const list = (def?.zones ?? []).map((z) => ({ id: z.id, outline: z.outline.map((p) => fromView(p as V3)), holes: z.holes?.length ? z.holes.map((h) => h.map((p) => fromView(p as V3))) : undefined }));
       setZones(list);
     });
+    nav.setRectHandler((pts) => {
+      const ring = pts.map((p) => fromView(p as V3));
+      const cur = latest.current.geo.map?.cut ?? [];
+      const taken = new Set(cur.map((z) => z.id));
+      let n = cur.length + 1;
+      while (taken.has(`decoupe-${n}`)) n++;
+      setZones([...cur, { id: `decoupe-${n}`, outline: ring }]);
+    });
     return () => {
+      nav.setRectHandler(null);
       nav.setActive(false);
       // Les zones de marche retrouvent les leurs à la réouverture de leur section (onglet Outils).
       nav.setZones(undefined);
@@ -155,8 +164,9 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
           <span className="bo-field__label">Découpe sous la scène</span>
           <small className="bo-field__hint">
             Zones où la carte est retirée, pour qu’elle ne passe pas à travers le sol de la scène. Tracé comme les zones de marche : un clic par point (sur la scène ou sur
-            la carte), clic sur le premier point ou Entrée pour fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner. Retouche : glisser un sommet, Maj
-            + clic pour le supprimer, glisser un milieu de côté pour en ajouter un.
+            la carte), clic sur le premier point ou Entrée pour fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner. Retouche : glisser un sommet (lâché
+            sur un voisin, il fusionne), glisser un milieu de côté pour en ajouter un ; sélection au clic ou au rectangle, Suppr pour supprimer. Rectangle projeté
+            (à droite de la vue) : un rectangle tiré à l’écran devient une zone posée sur la surface.
           </small>
           {!editing ? (
             <Button variant="dashed" icon={<Icon.cut size={15} />} disabled={!nav} onClick={() => setEditing(true)}>
