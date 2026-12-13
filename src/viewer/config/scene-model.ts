@@ -73,7 +73,10 @@ interface ObjectBase {
   /** Objet de référence : sa boîte englobante donne le centre, le sol et le focus. */
   reference?: boolean;
   map?: MapFlags;
-  /** Le pointage du back-office (focus, points d'intérêt, points caméra) vise cet objet. */
+  /**
+   * Ancien réglage « Pointage » (plus utilisé : tout objet affiché est visé ; le cacher dans
+   * l'outliner suffit). Gardé pour relire les anciens fichiers, retiré à l'enregistrement.
+   */
   pick?: boolean;
   /** Réglage colorimétrique propre à l'objet, après celui de son matériau. Absent : neutre. */
   color?: ObjectColor;
@@ -977,7 +980,6 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
       lod: { maxLevel, budgetMB, lodBias, downgradeDelayMs },
       material: 'scan',
       map: { views: true },
-      pick: true,
     });
   }
   return { objects, materials: { ...LEGACY_MATERIALS }, decoders: raw.assets?.decoders ?? { basisTranscoderPath: '/libs/basis/' } };

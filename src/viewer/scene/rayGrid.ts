@@ -24,6 +24,8 @@ interface Built {
   start: Uint32Array;
   items: Uint32Array;
   stamp: Uint32Array;
+  /** Maillage de chaque triangle (indice dans `meshes`). */
+  owner: Uint32Array;
 }
 
 export function createRayGrid(roots: () => Object3D[]) {
@@ -63,6 +65,7 @@ export function createRayGrid(roots: () => Object3D[]) {
     }
     count = Math.floor(count);
     const tris = new Float32Array(count * 9);
+    const owner = new Uint32Array(count);
     const matrices = new Float64Array(meshes.length * 16);
     let t = 0;
     let minX = Infinity;
@@ -89,6 +92,7 @@ export function createRayGrid(roots: () => Object3D[]) {
           if (v.z < minZ) minZ = v.z;
           if (v.z > maxZ) maxZ = v.z;
         }
+        owner[t] = mi;
         t++;
       }
     });
@@ -113,7 +117,7 @@ export function createRayGrid(roots: () => Object3D[]) {
     const fill = counts.slice(0, nx * nz);
     const items = new Uint32Array(start[nx * nz]);
     for (let i = 0; i < t; i++) each(i, (cell) => (items[fill[cell]++] = i));
-    return { meshes, matrices, tris, x0: minX, z0: minZ, nx, nz, start, items, stamp: new Uint32Array(t) } satisfies Built;
+    return { meshes, matrices, tris, x0: minX, z0: minZ, nx, nz, start, items, stamp: new Uint32Array(t), owner } satisfies Built;
   }
 
   function triHit(g: Built, i: number, far: number): boolean {
@@ -125,19 +129,86 @@ export function createRayGrid(roots: () => Object3D[]) {
     return hit.distanceTo(ray.origin) <= far;
   }
 
+  const shown = (o: Object3D | null) => {
+    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  };
+  function ready(): Built | null {
+    const meshes = meshesOf(roots());
+    if (!meshes.length) return null;
+    if (stale(meshes)) {
+      key = meshes.map((m) => m.id).join(',');
+      built = build(meshes);
+    }
+    return built;
+  }
+
   return {
+    /** Range les triangles tout de suite (écran de chargement plutôt qu'au premier clic). */
+    prepare() {
+      ready();
+    },
+    /**
+     * Distance du triangle le plus proche coupé par le rayon [from, from + dir·far] (dir
+     * unitaire), maillages affichés seulement ; null : rien.
+     */
+    nearest(from: Vector3, dir: Vector3, far: number): number | null {
+      const g = ready();
+      if (!g) return null;
+      const vis = g.meshes.map((m) => shown(m));
+      if (!vis.some(Boolean)) return null;
+      ray.origin.copy(from);
+      ray.direction.copy(dir);
+      if (++testId >= 0xffffffff) {
+        g.stamp.fill(0);
+        testId = 1;
+      }
+      const ex = from.x + dir.x * far;
+      const ez = from.z + dir.z * far;
+      const flat = Math.hypot(ex - from.x, ez - from.z);
+      const steps = Math.max(1, Math.ceil(flat / (CELL * 0.5)));
+      // Avancement horizontal par mètre parcouru sur le rayon (rayon vertical : 0).
+      const hPerM = flat / far;
+      let best = Infinity;
+      let last = -1;
+      for (let s = 0; s <= steps; s++) {
+        // Les cases suivantes sont plus loin que le meilleur point trouvé : fini.
+        if (best < Infinity && hPerM > 0 && ((flat * s) / steps - CELL * 1.5) / hPerM > best) break;
+        const px = from.x + ((ex - from.x) * s) / steps;
+        const pz = from.z + ((ez - from.z) * s) / steps;
+        const cx = Math.floor((px - g.x0) / CELL);
+        const cz = Math.floor((pz - g.z0) / CELL);
+        for (let dz = -1; dz <= 1; dz++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const x = cx + dx;
+            const z = cz + dz;
+            if (x < 0 || z < 0 || x >= g.nx || z >= g.nz) continue;
+            const cell = z * g.nx + x;
+            if (cell === last && dx === 0 && dz === 0) continue;
+            for (let k = g.start[cell]; k < g.start[cell + 1]; k++) {
+              const i = g.items[k];
+              if (g.stamp[i] === testId) continue;
+              g.stamp[i] = testId;
+              if (!vis[g.owner[i]]) continue;
+              const o = i * 9;
+              a.set(g.tris[o], g.tris[o + 1], g.tris[o + 2]);
+              b.set(g.tris[o + 3], g.tris[o + 4], g.tris[o + 5]);
+              c.set(g.tris[o + 6], g.tris[o + 7], g.tris[o + 8]);
+              if (!ray.intersectTriangle(a, b, c, false, hit)) continue;
+              const d = hit.distanceTo(from);
+              if (d < best && d <= far) best = d;
+            }
+          }
+        last = cz * g.nx + cx;
+      }
+      return best < Infinity ? best : null;
+    },
     /**
      * Vrai si un triangle des maillages coupe le segment [from, from + dir·far] (dir unitaire),
      * au-delà de `near`. Un objet masqué compte aussi (comme le rayon de three.js).
      */
     blocked(from: Vector3, dir: Vector3, near: number, far: number): boolean {
-      const meshes = meshesOf(roots());
-      if (!meshes.length) return false;
-      if (stale(meshes)) {
-        key = meshes.map((m) => m.id).join(',');
-        built = build(meshes);
-      }
-      const g = built;
+      const g = ready();
       if (!g) return false;
       ray.origin.copy(from).addScaledVector(dir, near);
       ray.direction.copy(dir);

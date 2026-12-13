@@ -57,17 +57,22 @@ export function createNavDrop(o: { scene: Scene; camera: PerspectiveCamera; dom:
   const ndc = new Vector2();
   /** Point des zones sous le pointeur (coordonnées écran), ou null. */
   function pick(x: number, y: number): P3 | null {
+    const r = o.dom.getBoundingClientRect();
+    return pickNdc(new Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1));
+  }
+  /** Point des zones sous un point de l'écran (coordonnées normalisées), ou null. */
+  function pickNdc(at: Vector2): P3 | null {
     syncZones();
     const nav = o.nav();
     if (!nav) return null;
-    const r = o.dom.getBoundingClientRect();
-    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ndc.copy(at);
     ray.setFromCamera(ndc, o.camera);
     const hit = ray.intersectObject(zones, false)[0];
     if (!hit) return null;
     return nav.closest(hit.point.x, hit.point.z)?.p ?? null;
   }
   return {
+    pickNdc,
     /** Affiche ou retire le voile et les zones (fondu). */
     show(v: boolean) {
       on = v;

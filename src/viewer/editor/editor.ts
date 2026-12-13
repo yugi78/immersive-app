@@ -51,13 +51,13 @@ export interface EditorContext {
   controls: OrbitControls;
   tour: Tour;
   reference: SceneReference;
-  /** Objets visés par le pointage (scan des plafonds). */
-  pickTargets: Object3D[];
+  /** Objets visés par le pointage : tous les maillages affichés. */
+  pickTargets: () => Object3D[];
   /**
    * Surface visible sous un point de l'écran (maillages visés et nuages de splats) ; à défaut,
    * rayon sur `pickTargets`.
    */
-  pickSurface?: (camera: Camera, ndc: Vector2, targets: Object3D[], withSplats?: boolean) => Vector3 | null;
+  pickSurface?: (camera: Camera, ndc: Vector2, targets?: Object3D[], withSplats?: boolean) => Vector3 | null;
 }
 
 /** Ce qui est affiché dans la vue 3D, selon l'onglet Puck et l'œuvre ouverte. */
@@ -568,11 +568,11 @@ export function createEditorTools(ctx: EditorContext) {
   };
   const pickAt = (e: PointerEvent) => {
     let p: Vector3 | null;
-    const targets = pickOnly?.targets ?? ctx.pickTargets;
+    const targets = pickOnly?.targets;
     if (ctx.pickSurface) p = ctx.pickSurface(viewCam, ndcOf(e), targets, pickOnly?.splats ?? true);
     else {
       raycaster.setFromCamera(ndcOf(e), viewCam);
-      p = raycaster.intersectObjects(targets, true)[0]?.point ?? null;
+      p = raycaster.intersectObjects(targets ?? ctx.pickTargets(), true)[0]?.point ?? null;
     }
     return p ? (p.toArray().map(r2) as Vec3) : null;
   };
@@ -613,10 +613,10 @@ export function createEditorTools(ctx: EditorContext) {
     scene,
     dom,
     camera: () => viewCam,
-    pickSurface: (cam, ndc) => {
-      if (ctx.pickSurface) return ctx.pickSurface(cam, ndc, ctx.pickTargets);
+    pickSurface: (cam, ndc, withSplats = true) => {
+      if (ctx.pickSurface) return ctx.pickSurface(cam, ndc, undefined, withSplats);
       raycaster.setFromCamera(ndc, cam);
-      return raycaster.intersectObjects(ctx.pickTargets, true)[0]?.point ?? null;
+      return raycaster.intersectObjects(ctx.pickTargets(), true)[0]?.point ?? null;
     },
   });
 

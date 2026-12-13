@@ -227,8 +227,6 @@ export interface Viewer {
     setColor(id: string, color: ObjectColor | undefined): void;
     /** Présence de l'objet dans la carte (plan, vues), à chaud ; la mini-carte suit au rechargement. */
     setMap(id: string, flags: MapFlags | undefined): void;
-    /** L'objet est-il visé par le pointage (focus, points d'intérêt…), à chaud. */
-    setPick(id: string, on: boolean): void;
     /** Distance d'affichage (m ; undefined : toujours affiché), à chaud. */
     setMaxDistance(id: string, d: number | undefined): void;
     /** Priorité de détail d'un nuage de splats (1 : normale), à chaud. */
@@ -801,7 +799,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (container.querySelector('.is-peghelp, .is-pegging')) return;
     const r = renderer.domElement.getBoundingClientRect();
     const ndc = new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    const hit = pickSurface(camera, ndc, pickTargets);
+    const hit = pickSurface(camera, ndc);
     if (!hit) return;
     const from = orbit.controls.target.clone();
     const to = new Vector3(hit.x, from.y, hit.z);
@@ -870,25 +868,68 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     ...splatObjects.filter(pred).map((o) => splats.roots.get(o.id)!),
   ];
 
-  /** Objets visés par le pointage (focus, points d'intérêt…) ; modifiable à chaud (outliner). */
-  const pickTargets = rootsWhere((o) => !!o.pick);
-  const pickIds = new Set(model.objects.filter((o) => o.pick).map((o) => o.id));
-
-  /**
-   * Surface visible sous un point de l'écran : maillages de `targets` (rayon, objets affichés
-   * seulement) et nuages de splats (profondeur relue sur la carte graphique) ; la plus proche.
-   */
-  const surfaceRay = new Raycaster();
   const shown = (o: Object3D | null) => {
     for (let p = o; p; p = p.parent) if (!p.visible) return false;
     return true;
   };
-  function pickSurface(cam: Camera, ndc: Vector2, targets: Object3D[], withSplats = true): Vector3 | null {
+  /**
+   * Pointage, masquage des points, clic de marche : tout maillage affiché (un objet caché
+   * dans l'outliner n'est plus visé). Les nuages de splats passent par la profondeur.
+   */
+  const meshRoots = () => [...objectRoots].filter(([id]) => !splats.roots.has(id)).map(([, r]) => r);
+  /** Autres surfaces visées (carte du géoréférencement pendant le dessin des découpes). */
+  const pickExtra: Object3D[] = [];
+  // Une grille rapide par objet (le rayon de three.js parcourait tous les triangles : jusqu'à
+  // 0,8 s par clic) ; rangée pendant l'écran de chargement.
+  const rayGrids = new Map<Object3D, ReturnType<typeof createRayGrid>>();
+  const gridOf = (r: Object3D) => {
+    let g = rayGrids.get(r);
+    if (!g) rayGrids.set(r, (g = createRayGrid(() => [r])));
+    return g;
+  };
+  // Une grille par moment creux (la ville du Panthéon : ≈ 0,4 s à elle seule).
+  {
+    const queue = meshRoots();
+    const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 50));
+    const next = () => {
+      const r = queue.shift();
+      if (!r) return;
+      const t = performance.now();
+      gridOf(r).prepare();
+      if (debug) console.info('[grille]', r.name || r.uuid.slice(0, 6), Math.round(performance.now() - t), 'ms');
+      idle(next);
+    };
+    idle(next);
+  }
+
+  /**
+   * Surface visible sous un point de l'écran : maillages (tous les objets affichés, ou
+   * `targets`) et nuages de splats (profondeur relue sur la carte graphique) ; la plus proche.
+   */
+  const surfaceRay = new Raycaster();
+  function pickSurface(cam: Camera, ndc: Vector2, targets?: Object3D[], withSplats = true): Vector3 | null {
     surfaceRay.setFromCamera(ndc, cam);
-    const hit = surfaceRay.intersectObjects(targets, true).find((h) => shown(h.object));
+    const far = (cam as PerspectiveCamera).far ?? 1e4;
+    let best: number | null = null;
+    const ray = surfaceRay.ray;
+    const roots = targets ?? meshRoots();
+    const rayOnly: Object3D[] = targets ? [] : [...pickExtra];
+    for (const r of roots) {
+      if (![...objectRoots.values()].includes(r)) {
+        rayOnly.push(r);
+        continue;
+      }
+      if (!shown(r)) continue;
+      const d = gridOf(r).nearest(ray.origin, ray.direction, far);
+      if (d !== null && (best === null || d < best)) best = d;
+    }
+    if (rayOnly.length) {
+      const h = surfaceRay.intersectObjects(rayOnly, true).find((x) => shown(x.object));
+      if (h && (best === null || h.distance < best)) best = h.distance;
+    }
     const d = withSplats ? splats.pickDistance(cam, ndc) : null;
-    if (d !== null && (!hit || d < hit.distance)) return surfaceRay.ray.at(d, new Vector3());
-    return hit ? hit.point.clone() : null;
+    if (d !== null && (best === null || d < best)) best = d;
+    return best === null ? null : ray.at(best, new Vector3());
   }
 
   // Debug : compteur des niveaux de texture chargés.
@@ -948,8 +989,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         controls: orbit.controls,
         tour,
         reference,
-        pickTargets,
+        pickTargets: meshRoots,
         pickSurface,
+        // Zones de marche : tout maillage affiché sert de sol (les nuages passent par la profondeur).
         // Vue de contrôle : l'expérience continue sans recevoir les gestes (la souris
         // pilote l'autre caméra) ; de retour sur l'expérience, ses commandes reviennent.
         onViewMode: (m) => {
@@ -1048,25 +1090,11 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     const ray = new Raycaster();
     const dir = new Vector3();
     const ndc = new Vector3();
-    let targets: Object3D[] | null = null;
     const splatSight = new Map<string, boolean>();
     let busy = false;
     let last = 0;
     const shownTargets: Object3D[] = [];
-    const rayGrids = new Map<Object3D, ReturnType<typeof createRayGrid>>();
-    const gridOf = (r: Object3D) => {
-      let g = rayGrids.get(r);
-      if (!g) rayGrids.set(r, (g = createRayGrid(() => [r])));
-      return g;
-    };
-    // Grilles rangées tout de suite (≈ 0,3 s pour 570 000 triangles), pendant l'écran de
-    // démarrage plutôt qu'à la première image de la vue extérieure.
-    setTimeout(() => {
-      const probe = new Vector3(0, -1, 0);
-      for (const r of pickTargets) gridOf(r).blocked(camera.position, probe, 0, 0.01);
-    }, 0);
     return (cam: Camera, to: Vector3, occluders?: readonly string[]) => {
-      targets ??= pickTargets;
       if (occluders && !occluders.length) return true;
       const from = cam.getWorldPosition(new Vector3());
       dir.subVectors(to, from);
@@ -1077,8 +1105,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       ray.far = d - 0.6;
       // Objets retenus pour cette œuvre (Parcours › « Masqué par ») ; absents : les
       // maillages seulement (les splats du sol cachaient les points sans raison).
-      let tested = targets;
-      if (occluders) {
+      let tested: Object3D[];
+      if (!occluders) {
+        // Par défaut : tout objet affiché (maillages ; les splats du sol cachaient sans raison).
+        shownTargets.length = 0;
+        for (const r of meshRoots()) if (shown(r)) shownTargets.push(r);
+        tested = shownTargets;
+      } else {
         // N'importe quel maillage de la scène (pas seulement ceux visés par le pointage) ;
         // les nuages de splats sont testés à part (profondeur relue plus bas).
         shownTargets.length = 0;
@@ -1122,7 +1155,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     scene,
     nav: () => (navMesh.triangles ? navMesh : null),
     settings: walkCfg,
-    pickSurface: (ndc) => pickSurface(camera, ndc, pickTargets),
+    // Objets visés par le pointage (rapide), sinon les zones de marche elles-mêmes : au
+    // Panthéon, seul le scan des plafonds est visé, un clic dans la rue ne touchait rien.
+    // (Viser tous les maillages coûtait jusqu'à 0,8 s au premier clic au Grand Charme.)
+    pickSurface: (ndc) => {
+      const hit = pickSurface(camera, ndc);
+      if (hit) return hit;
+      const z = navDrop.pickNdc(ndc);
+      return z ? new Vector3(...z) : null;
+    },
   });
   const walkAvailable = () => walkCfg().enabled && navMesh.triangles > 0;
   // Bonhomme à déposer : voile, zones en bleu, visée sur les zones.
@@ -1133,18 +1174,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (!pose) return;
     if (tour.active) tour.cancel();
     const ids = groundOnlyIds();
+    const r = { ...DEFAULT_REVEAL, ...walkCfg().reveal };
+    // Nuages révélés : choisis dans Expérience › passage « Au sol », sinon ceux du sol.
+    const shown = (id: string) => (baseVisible.get(id) ?? true) && (!walkCfg().groundShow || walkCfg().groundShow!.includes(id));
+    const revealIds = r.clouds ? new Set(r.clouds.filter((id) => splats.meshes.has(id) && shown(id))) : ids;
     prewarmFrames = 0;
-    if (ids.size) preShowOn(ids);
+    const pre = new Set([...ids, ...(r.enabled ? revealIds : [])]);
+    if (pre.size) preShowOn(pre);
     scenario.enterWalk(pose, () => {
       walk.start(pose.ground);
-      const r = { ...DEFAULT_REVEAL, ...walkCfg().reveal };
-      if (ids.size && r.enabled) {
+      if (revealIds.size && r.enabled) {
         // Épicentre : quelques mètres devant la caméra, au sol.
         const ahead = new Vector3().subVectors(pose.target, pose.position).setY(0);
         if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
         const center = new Vector3(...pose.ground).addScaledVector(ahead.normalize(), r.ahead);
         revealOffIn = 0;
-        reveal.start(meshesOf(ids), center, r);
+        reveal.start(meshesOf(revealIds), center, r);
       } else revealOffIn = 30;
       preShow.clear();
       applyObjectViews();
@@ -1439,9 +1484,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   function geoPickable(on: boolean) {
     const g = geoMap?.group;
     if (!g) return;
-    const k = pickTargets.indexOf(g);
-    if (on && k < 0) pickTargets.push(g);
-    if (!on && k >= 0) pickTargets.splice(k, 1);
+    const k = pickExtra.indexOf(g);
+    if (on && k < 0) pickExtra.push(g);
+    if (!on && k >= 0) pickExtra.splice(k, 1);
   }
 
   // ---- Carte IGN pour les visiteurs (scene.json « geo.map ») : posée SOUS la scène ------------
@@ -2411,18 +2456,6 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setColor(id, color) {
         objectGrade.set(id, color);
-      },
-      setPick(id, on) {
-        const r = objectRoots.get(id);
-        if (!r || on === pickIds.has(id)) return;
-        if (on) {
-          pickIds.add(id);
-          pickTargets.push(r);
-        } else {
-          pickIds.delete(id);
-          const k = pickTargets.indexOf(r);
-          if (k >= 0) pickTargets.splice(k, 1);
-        }
       },
     },
     lighting: {

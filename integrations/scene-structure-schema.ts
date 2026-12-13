@@ -756,7 +756,7 @@ export function sanitizeStructure(body: unknown) {
       visible: o.visible === false ? false : undefined,
       reference: o.reference ? true : undefined,
       map: mapFlags(o.map, `${n}.map`),
-      pick: o.pick ? true : undefined,
+      // « pick » (ancien réglage Pointage) n'est plus écrit : tout objet affiché est visé.
       color: objectColor(o.color, `${n}.color`),
       shadow: objectShadow(o.shadow, `${n}.shadow`),
       maxDistance: o.maxDistance === undefined || o.maxDistance === null ? undefined : Math.round(range(o.maxDistance, `${n}.maxDistance`, 1, 100000) as number),

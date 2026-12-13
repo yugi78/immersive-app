@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, GizmoButton, XYZ } from './tourFields';
 import { useStructure } from './structureStore';
+import { isSplat } from '../viewer/config/scene-model';
 
 /**
  * Onglet Expérience → « Scénario » :
@@ -401,6 +402,10 @@ function Waypoints(p: { id: string; waypoints: Vec3[]; look: Vec3 | null; endsOn
 function RevealFields({ walk, onChange, readOnly }: { walk: WalkMode; onChange: (r: Partial<WalkReveal>) => void; readOnly?: boolean }) {
   const r = { ...DEFAULT_REVEAL, ...walk.reveal };
   const set = (v: Partial<WalkReveal>) => onChange({ ...walk.reveal, ...v });
+  const clouds = useStructure().state.objects.filter(isSplat);
+  // Automatique : nuages affichés seulement au sol (comme le moteur, sans la distance d'affichage).
+  const auto = clouds.filter((o) => (!walk.groundShow || walk.groundShow.includes(o.id)) && (walk.aerialHide?.includes(o.id) || !!o.maxDistance)).map((o) => o.id);
+  const chosen = r.clouds ?? auto;
   return (
     <div className="bo-cutpick">
       <span>Apparition du nuage au sol</span>
@@ -410,6 +415,31 @@ function RevealFields({ walk, onChange, readOnly }: { walk: WalkMode; onChange: 
       <Switch label="Apparition par vagues" hint={r.enabled ? 'À l’arrivée au sol' : 'Le nuage apparaît d’un coup'} value={r.enabled} readOnly={readOnly} onChange={(enabled) => set({ enabled })} />
       {r.enabled && (
         <>
+          <div className="bo-scn__sub">
+            <b>Nuages concernés</b>
+            <small>
+              {r.clouds
+                ? 'Choix manuel (4 au plus). Un nuage aussi affiché en vue aérienne disparaît pendant la descente puis réapparaît par vagues.'
+                : 'Automatique : les nuages affichés seulement au sol. Cocher ou décocher passe en choix manuel.'}
+            </small>
+          </div>
+          {clouds.length === 0 && <small className="bo-scn__hint">Aucun nuage de splats dans la scène : rien à faire apparaître.</small>}
+          {clouds.map((o) => (
+            <label key={o.id} className="bo-check">
+              <input
+                type="checkbox"
+                disabled={readOnly || (!chosen.includes(o.id) && chosen.length >= 4)}
+                checked={chosen.includes(o.id)}
+                onChange={(e) => set({ clouds: e.currentTarget.checked ? [...chosen, o.id] : chosen.filter((id) => id !== o.id) })}
+              />{' '}
+              {o.name ?? o.id}
+            </label>
+          ))}
+          {r.clouds && (
+            <Button variant="ghost" disabled={readOnly} onClick={() => set({ clouds: undefined })}>
+              Revenir au choix automatique
+            </Button>
+          )}
           <Slider label="Durée" min={0.3} max={15} step={0.1} unit="s" value={sec(r.durationMs)} readOnly={readOnly} onChange={(v) => set({ durationMs: ms(v) })} />
           <Slider label="Portée des vagues" min={5} max={200} step={1} unit="m" value={r.range} readOnly={readOnly} onChange={(range) => set({ range })} />
           <Slider label="Épicentre devant la caméra" min={0} max={20} step={0.5} unit="m" value={r.ahead} readOnly={readOnly} onChange={(ahead) => set({ ahead })} />

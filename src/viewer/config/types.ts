@@ -374,6 +374,11 @@ export interface WalkReveal {
   edge: number;
   /** Teinte du front de la 2de vague, ou null. */
   color: string | null;
+  /**
+   * Nuages qui apparaissent par vagues (4 au plus). Absent : automatique, les nuages
+   * affichés seulement au sol (masqués en vue aérienne ou par leur distance d'affichage).
+   */
+  clouds?: string[];
 }
 export const DEFAULT_REVEAL: WalkReveal = { enabled: true, durationMs: 3000, range: 80, ahead: 4, noise: 3, noiseSize: 6, small: 0.15, delay: 0.35, edge: 2.5, color: '#ffffff' };
 /** Descente au sol ou remontée : durée, courbe de vitesse, plage où la caméra tourne. */

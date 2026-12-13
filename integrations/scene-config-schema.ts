@@ -499,6 +499,12 @@ OBJECT_KEYS.scenario = {
           lim('delay', 0, 0.9);
           lim('edge', 0.1, 30);
           if (r.color !== undefined) o.color = r.color === null ? null : str(r.color, `${n}.reveal.color`, /^#[0-9a-f]{6}$/i);
+          if (r.clouds != null) {
+            if (!Array.isArray(r.clouds)) throw new Error(`${n}.reveal.clouds : liste attendue`);
+            const ids = [...new Set(r.clouds.map((x, i) => str(x, `${n}.reveal.clouds[${i}]`, /^[a-z0-9][a-z0-9_-]{0,63}$/i)))];
+            if (ids.length > 4) throw new Error(`${n}.reveal.clouds : 4 nuages au plus`);
+            o.clouds = ids;
+          }
           out.reveal = o;
         }
         if (q.exit != null) out.exit = tr(q.exit, `${n}.exit`, true);

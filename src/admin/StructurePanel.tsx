@@ -215,7 +215,7 @@ function ColorSection({ object, disabled, onChange }: { object: SceneObject; dis
         <span className="bo-field__hint">Remplissage de coupe : couleur unie réglée dans Rendu › Découpes.</span>
       ) : (
         <>
-          <span className="bo-field__hint">S’ajoute au réglage de son matériau (Rendu › couleur clay ou scan) ; seul cet objet change.</span>
+          <span className="bo-field__hint">S’ajoute aux couleurs de la famille de son matériau (Scène › Matériaux) ; seul cet objet change.</span>
           {COLOR_SLIDERS.map((x) => (
             <Slider key={x.key} label={x.label} min={x.min} max={x.max} step={x.step} unit={x.unit} value={c[x.key]} onChange={(v) => set(x.key, v)} />
           ))}
@@ -573,15 +573,6 @@ export function StructurePanel() {
                 hint="Sa boîte donne le centre, le sol et le focus"
                 checked={!!selected.reference}
                 onChange={(v) => v && setObjects((list) => list.map((o) => ({ ...o, reference: o.id === selected.id ? true : undefined })))}
-              />
-              <Toggle
-                label="Pointage"
-                hint="Les boutons « Pointer » (focus, points d’intérêt, points caméra) peuvent viser cet objet ; sinon le rayon le traverse"
-                checked={!!selected.pick}
-                onChange={(v) => {
-                  patchObject(selected.id, { pick: v || undefined });
-                  viewer?.objects.setPick(selected.id, v);
-                }}
               />
               {isGlb(selected) && (
                 <Toggle
