@@ -38,7 +38,8 @@ const focusField = pointField('Point de focus', { key: (name) => `focus:${workIn
  */
 function OccludersField({ value, onChange }: { value: string[] | undefined; onChange: (v: string[] | undefined) => void }) {
   const { state } = useStructure();
-  const candidates = state.objects.filter((o) => isSplat(o) || o.pick);
+  // Tous les objets de la scène ; par défaut (rien d'enregistré) : les maillages visés par le pointage.
+  const candidates = state.objects;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,7 +51,7 @@ function OccludersField({ value, onChange }: { value: string[] | undefined; onCh
   if (!candidates.length) return null;
   const ids = candidates.map((o) => o.id);
   // Par défaut (rien d'enregistré) : les maillages seulement, pour toutes les œuvres.
-  const meshes = candidates.filter((o) => !isSplat(o)).map((o) => o.id);
+  const meshes = candidates.filter((o) => !isSplat(o) && o.pick).map((o) => o.id);
   const chosen = value ? ids.filter((id) => value.includes(id)) : meshes;
   const name = (id: string) => candidates.find((o) => o.id === id)?.name ?? id;
   const isDefault = (l: string[]) => l.length === meshes.length && meshes.every((id) => l.includes(id));

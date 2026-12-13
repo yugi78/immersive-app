@@ -7,7 +7,7 @@ import { Slider } from './fields';
 import { Icon } from './icons';
 import { activeProject } from './project';
 import { saveStructure, setLighting, useStructure } from './structureStore';
-import { newKeyId, useHour, useSetTimelines, useTimeState } from './timelineDrive';
+import { newKeyId, useDayNight, useHour, useSetTimelines, useTimeState } from './timelineDrive';
 import { Button } from './tourFields';
 
 /**
@@ -150,6 +150,7 @@ export function TimelinePanel() {
   const hour = useHour();
   const { auto, setAuto } = useTimeState();
   const [neutral, setNeutralState] = useState(false);
+  const dayNight = useDayNight();
   const timelines = state.lighting?.timelines ?? [];
   const time = { ...DEFAULT_TIME, ...state.lighting?.time };
   const cfg = activeProject().cfg as SceneConfig;
@@ -177,11 +178,42 @@ export function TimelinePanel() {
     viewer?.time.setHour(h);
   };
 
+  const saveBlock = (dirty || status) && (
+    <div className="bo-insp__save">
+      <span>{status?.text ?? 'Structure modifiée (timelines, heures) : non enregistrée.'}</span>
+      <Button variant="primary" icon={<Icon.upload size={15} />} disabled={!dirty || status?.kind === 'busy'} onClick={saveStructure}>
+        Enregistrer la structure
+      </Button>
+    </div>
+  );
+  const enableSwitch = (
+    <label className="bo-field bo-switch">
+      <span className="bo-switch__text">
+        <span className="bo-field__label">Jour / nuit actif</span>
+        <span className="bo-field__hint">
+          {dayNight.enabled
+            ? 'L’heure pilote les éléments confiés aux timelines (lumières, matériaux, rendu) et le soleil s’il suit son cycle. Raccourci : bouton soleil-lune de la barre de l’aperçu.'
+            : 'Coupé : l’heure ne change rien, chaque élément garde son réglage fixe (Scène, Rendu). Les timelines sont conservées.'}
+        </span>
+      </span>
+      <input type="checkbox" role="switch" checked={dayNight.enabled} onChange={(e) => dayNight.setEnabled(e.currentTarget.checked)} />
+      <span className="bo-switch__track" aria-hidden="true" />
+    </label>
+  );
+  if (!dayNight.enabled)
+    return (
+      <div className="bo-inspector">
+        {enableSwitch}
+        {saveBlock}
+      </div>
+    );
+
   return (
     <div className="bo-inspector">
+      {enableSwitch}
       <p className="bo-field__hint">
         Réglages locaux (scene.json), invisibles dans l’espace client. Une timeline décrit la journée par des états nommés ; les
-        éléments qu’elle pilote (Scène → Lumières, matériaux) passent d’un état à l’autre selon l’heure.
+        éléments qu’elle pilote (Scène → Lumières, matériaux, Rendu → Jour / nuit) passent d’un état à l’autre selon l’heure.
       </p>
 
       <div className="bo-field">
@@ -276,14 +308,7 @@ export function TimelinePanel() {
         <span className="bo-switch__track" aria-hidden="true" />
       </label>
 
-      {(dirty || status) && (
-        <div className="bo-insp__save">
-          <span>{status?.text ?? 'Structure modifiée (timelines, heures) : non enregistrée.'}</span>
-          <Button variant="primary" icon={<Icon.upload size={15} />} disabled={!dirty || status?.kind === 'busy'} onClick={saveStructure}>
-            Enregistrer la structure
-          </Button>
-        </div>
-      )}
+      {saveBlock}
     </div>
   );
 }

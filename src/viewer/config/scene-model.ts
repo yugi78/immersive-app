@@ -538,6 +538,11 @@ export const DEFAULT_TIME_FLOW: TimeFlowDef = { speed: 0, holdMs: 4000 };
  * heure qui avance seule.
  */
 export interface TimeDef {
+  /**
+   * Jour / nuit actif (absent : actif). Faux : timelines et cycle du soleil ignorés, l'heure
+   * ne change plus rien ; chaque élément garde son réglage fixe.
+   */
+  enabled?: boolean;
   /** Soleil sur son cycle (absent ou faux : position fixe réglée à la main). */
   cycleOn?: boolean;
   /** Cycle par défaut (démarrage, vue extérieure, et partout sans cycle propre). */

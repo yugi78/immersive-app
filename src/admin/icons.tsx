@@ -231,6 +231,13 @@ export const Icon = {
       <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
     </Svg>
   ),
+  /** Jour / nuit (soleil et lune). */
+  dayNight: (p: P) => (
+    <Svg {...p}>
+      <path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" />
+    </Svg>
+  ),
   cylinder: (p: P) => (
     <Svg {...p}>
       <ellipse cx="12" cy="5.5" rx="7" ry="2.5" />

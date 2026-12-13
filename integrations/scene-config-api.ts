@@ -2,6 +2,7 @@ import type { AstroIntegration } from 'astro';
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assistantHandler, journalHandler } from './assistant-api';
 
 /**
  * API de dev pour le back-office Puck : écrit les réglages de scène directement
@@ -77,6 +78,10 @@ export default function sceneConfigApi(): AstroIntegration {
           };
         }
         const schema = fileURLToPath(new URL('./scene-config-schema.ts', import.meta.url));
+
+        // Assistant du back-office : relais vers le modèle de langage (clé dans .env) et journal.
+        server.middlewares.use('/__admin/assistant-journal', journalHandler(projectsDir));
+        server.middlewares.use('/__admin/assistant', assistantHandler(fileURLToPath(new URL('../', import.meta.url))));
 
 
         // Nouveau projet : copie d'un modèle (scene.json, content.json) avec son nom.

@@ -21,6 +21,7 @@ import { ObserverSettings } from './scenarioFields';
 import { WORKS_ARRAY } from './workEditor';
 import { HourBar } from './hourBar';
 import { LiveFps, LivePanel } from './LivePanel';
+import { AssistantPanel } from './assistant';
 
 /** Panneau de droite affiché ou masqué : préférence de ce navigateur. */
 const INSP_KEY = 'immersive-app:inspector';
@@ -69,7 +70,7 @@ const TABS: { tab: string; label: string; icon: ReactNode; bottom?: boolean }[] 
 const SUBTITLES: Record<string, string> = {
   Expérience: 'Intro, boucle d’attente, modes, passages, vue de contrôle',
   [INTERFACE_TAB]: 'Chaque écran : ses contenus et ses éléments ; Styles : la bibliothèque commune',
-  Rendu: 'Découpes, brume, couleurs, flou, exposition, bloom',
+  Rendu: 'Découpes, jour / nuit (exposition, bloom, brume, atmosphère), focale, flou, effets',
   [GEO_TAB]: 'Préparer les données 3D : placer et caler les objets, géoréférencer la scène, importer',
   [TOOLS_TAB]: isFull ? 'Affichage des objets, matériaux, lumières, repères' : 'Repères (outils d’édition)',
 };
@@ -134,6 +135,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
 
   // Adresses du projet : bouton de l'en-tête, et rappel après chaque publication réussie.
   const [addresses, setAddresses] = useState<null | 'manual' | 'published'>(null);
+  const [assistant, setAssistant] = useState(false);
 
   // Textes d'aide coupés à deux lignes (Scène, Éditeur, panneau de droite) : un clic les déplie ou les replie.
   useEffect(() => {
@@ -217,6 +219,12 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
             <Icon.redo />
           </button>
         </div>
+        {LOCAL && isFull && (
+          <button type="button" className={`bo-btn${assistant ? ' is-on' : ''}`} aria-pressed={assistant} onClick={() => setAssistant(!assistant)} title="Assistant : demander des modifications en langage courant (plan à valider)">
+            <Icon.text size={16} />
+            Assistant
+          </button>
+        )}
         <button type="button" className="bo-btn" onClick={() => setAddresses('manual')} title="Adresses du site à transmettre">
           <Icon.link size={16} />
           Adresses
@@ -241,6 +249,7 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
         </button>
       </header>
 
+      {assistant && <AssistantPanel onClose={() => setAssistant(false)} />}
       {addresses && <AddressesDialog published={addresses === 'published'} onClose={() => setAddresses(null)} />}
 
       <div className="bo-body">

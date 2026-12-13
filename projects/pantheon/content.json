@@ -1379,6 +1379,12 @@
           1
         ]
       }
+    },
+    "walk": {
+      "enabled": true,
+      "eyeHeight": 1.6,
+      "speed": 1.4,
+      "start": null
     }
   },
   "focus": {
@@ -1495,6 +1501,9 @@
           84.3,
           107.41
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             6.9,
@@ -1578,6 +1587,9 @@
           20.91,
           83.99,
           129.66
+        ],
+        "occluders": [
+          "pantheon"
         ],
         "cameraPoints": [
           [
@@ -1668,6 +1680,9 @@
           84,
           124.32
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             19.78,
@@ -1752,6 +1767,9 @@
           83.91,
           112.72
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             12.66,
@@ -1831,6 +1849,9 @@
           61.51,
           81.84,
           132.61
+        ],
+        "occluders": [
+          "pantheon"
         ],
         "cameraPoints": [
           [
@@ -1963,6 +1984,9 @@
           83.1,
           104.23
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             -18.64,
@@ -2066,6 +2090,9 @@
           70.85,
           89.86
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             12.88,
@@ -2147,6 +2174,9 @@
           71.2,
           95.23
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             -0.91,
@@ -2222,6 +2252,9 @@
           -13.01,
           71.05,
           127.66
+        ],
+        "occluders": [
+          "pantheon"
         ],
         "cameraPoints": [
           [
@@ -2303,6 +2336,9 @@
           71.23,
           136.54
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             -1.42,
@@ -2380,6 +2416,9 @@
           70.94,
           146.72
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             19.27,
@@ -2455,6 +2494,9 @@
           33.23,
           70.9,
           141.94
+        ],
+        "occluders": [
+          "pantheon"
         ],
         "cameraPoints": [
           [
@@ -2532,6 +2574,9 @@
           70.86,
           109.31
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             47.65,
@@ -2607,6 +2652,9 @@
           38.49,
           71.03,
           100.43
+        ],
+        "occluders": [
+          "pantheon"
         ],
         "cameraPoints": [
           [
@@ -2692,6 +2740,9 @@
           130.32,
           118.52
         ],
+        "occluders": [
+          "pantheon"
+        ],
         "cameraPoints": [
           [
             6.63,
@@ -2724,7 +2775,9 @@
           "blocks": []
         }
       }
-    ]
+    ],
+    "extSpotDistance": 0,
+    "pointsThroughWalls": false
   },
   "ui": {
     "aboutHtml": "<p>Maquette immersive du Panthéon.</p><p>Crédits à compléter.</p>",
@@ -2992,6 +3045,14 @@
       },
       "go": {
         "label": "Visite guidée"
+      },
+      "map": {
+        "shapeBy": {
+          "motion": {
+            "desktop": "minimap",
+            "mobile": "round"
+          }
+        }
       }
     },
     "fonts": [
@@ -3025,8 +3086,20 @@
         "corner": null,
         "top": null
       },
-      "motion": {
+      "walk": {
         "left": [],
+        "center": [
+          "walk"
+        ],
+        "right": [],
+        "free": [],
+        "corner": null,
+        "top": null
+      },
+      "motion": {
+        "left": [
+          "map"
+        ],
         "center": [],
         "right": [
           "collection",
@@ -3086,10 +3159,15 @@
       }
     ],
     "panels": {
-      "minimap": [
-        "motion"
-      ],
+      "minimap": [],
       "strip": []
+    },
+    "minimap": {
+      "title": "Plans",
+      "expand": true,
+      "works": true,
+      "invert": true,
+      "zoom": 1
     }
   },
   "lens": {
@@ -3106,18 +3184,18 @@
     "aoRadius": 5,
     "bloomEnabled": true,
     "aoEnabled": false,
-    "atmoDensity": 0.004,
-    "atmoHeight": 0,
-    "atmoFalloff": 0.03,
-    "atmoSunGlow": 1,
-    "atmoSunFocus": 0.7,
+    "atmoDensity": 0.003,
+    "atmoHeight": 15,
+    "atmoFalloff": 0.079,
+    "atmoSunGlow": 1.5,
+    "atmoSunFocus": 0.32,
     "atmoProbeTint": 1,
     "atmoMaxDistance": 1500,
-    "atmoShafts": 7.2,
+    "atmoShafts": 10,
     "haloDensity": 0.005,
     "haloRadius": 26.5,
     "atmoEnabled": true,
     "haloEnabled": false,
-    "atmoColor": "#d6dce6"
+    "atmoColor": "#ffffff"
   }
 }

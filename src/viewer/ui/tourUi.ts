@@ -1050,6 +1050,7 @@ export function createTourUi(o: TourUiOptions) {
     applyScreen();
   }
 
+  const DEBUG_UI = new URLSearchParams(location.search).has('debug');
   const ndc = new Vector3();
   const camSpace = new Vector3();
   let safe = { left: 16, top: 120, right: 0, bottom: 0 };
@@ -1057,8 +1058,14 @@ export function createTourUi(o: TourUiOptions) {
   function measureSafe() {
     const r = o.container.getBoundingClientRect();
     const head = el.head.getBoundingClientRect();
-    const tlr = el.tl.getBoundingClientRect();
-    const ctrl = tlr.height ? tlr : el.tbar.getBoundingClientRect();
+    // Commandes du bas : le haut de la frise, du dock ou de la barre affichés (les plus hauts),
+    // dans la moitié basse de la vue. Jamais un conteneur plein écran (.pv-tbar) : une frise
+    // masquée (display: none) ne doit pas faire mesurer la zone libre depuis le haut de l'écran.
+    let ctrlTop = Infinity;
+    for (const e of [el.tl, ...root.querySelectorAll<HTMLElement>('.pv-dock, .pv-zone, .pv-bar__left, .pv-bar__center, .pv-bar__right')]) {
+      const b = e.getBoundingClientRect();
+      if (b.height > 0 && b.width > 0 && b.top > r.top + r.height / 2 && b.top < r.bottom) ctrlTop = Math.min(ctrlTop, b.top);
+    }
     // Vue réduite (aperçu du back-office « ajusté à la fenêtre ») : les mesures à l'écran
     // sont réduites, les positions des points non ; tout est ramené en pixels de la vue.
     const W = o.container.clientWidth;
@@ -1068,8 +1075,13 @@ export function createTourUi(o: TourUiOptions) {
       left: 16,
       right: W - 16,
       top: Math.max((head.bottom - r.top) * f + 12, 80),
-      bottom: Math.min((ctrl.top - r.top) * f - 12, H - 80),
+      bottom: Number.isFinite(ctrlTop) ? Math.min((ctrlTop - r.top) * f - 12, H - 80) : H - 80,
     };
+    // Garde-fou : une zone libre vide ou inversée enverrait tous les points au bord de l'écran.
+    if (safe.bottom - safe.top < 80) {
+      if (DEBUG_UI) console.warn('[points] zone libre invalide, repli sur la vue entière', safe);
+      safe = { left: 16, right: W - 16, top: Math.min(safe.top, H * 0.3), bottom: H - 80 };
+    }
   }
 
   /**

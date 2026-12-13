@@ -8,7 +8,7 @@ import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
 import { checkbox, colorField, selectField, slider, Slider } from './fields';
 import { normalizePost, QUALITIES, TONE_MAPPINGS, type PostConfig, type QualityId, type ToneMappingId } from '../viewer/config/post';
-import { RenderDrive, RenderDrivenNotice } from './renderDrive';
+import { RenderDayNight, SplatCutNotice } from './renderDrive';
 import { SplatLodPanel } from './SplatLodPanel';
 import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
@@ -132,6 +132,7 @@ type SceneProps = {
   tourExtSpotDist: number;
   tourHub: Vec3;
   tourViaHub: boolean;
+  tourThroughWalls: boolean;
   tourWorks: TourWorkItem[];
   // Interface publique.
   aboutHtml: string;
@@ -256,6 +257,7 @@ const SCENE_KEYS = [
   'mapViews',
   'tourHub',
   'tourViaHub',
+  'tourThroughWalls',
   'tourWorks',
   'flySpeed',
   'observerCut',
@@ -360,6 +362,7 @@ function tourFromProps(p: SceneProps): TourConfig {
     // Toujours écrit : la publication fusionne les réglages (une valeur absente garderait l'ancienne).
     extSpotDistance: p.tourExtSpotDist ?? 0,
     viaHub: !!p.tourViaHub,
+    pointsThroughWalls: !!p.tourThroughWalls,
     hub: { position: p.tourHub },
     works: works.map((w, i) => ({
       id: w.id || `w-sans-id-${i}`,
@@ -605,6 +608,7 @@ const config: Config<{}, Record<string, unknown>> = {
       tourZoneDim: slider('Points « zone » : assombrissement hors des zones', 0, 1, 0.05, null),
       tourZoneMargin: slider('Points « zone » : marge éclairée autour des tracés', 0, 50, 0.5, 'm'),
       tourZoneFade: slider('Points « zone » : largeur du dégradé', 0, 100, 0.5, 'm'),
+      tourThroughWalls: checkbox('Points d’œuvre visibles à travers les murs', 'Aucun test de visibilité : jamais cachés, aucune saccade. Sinon cachés derrière les objets choisis dans « Masqué par »'),
       tourExtSpotDist: slider('Vue extérieure : points d’intérêt visibles à moins de (0 : jamais)', 0, 500, 5, 'm'),
       aboutHtml: { type: 'richtext', label: '« À propos » : crédits' },
       minimapRotDesktop: {
@@ -688,30 +692,38 @@ const config: Config<{}, Record<string, unknown>> = {
           <FieldGroup label="Découpes" defaultExpanded>
             {fields.cutaway}
           </FieldGroup>
-          <FieldGroup label="Brume">
-            {isFull && <RenderDrivenNotice />}
-            {fields.mistStart}
-            {fields.mistEnd}
-            {fields.mistColor}
-            {fields.mistLit}
-          </FieldGroup>
-          <FieldGroup label="Couleur des maquettes (clay)">
-            {fields.clayHue}
-            {fields.claySaturation}
-            {fields.clayContrast}
-            {fields.clayBrightness}
-            {fields.clayGamma}
-          </FieldGroup>
-          <FieldGroup label="Couleur du scan">
-            {fields.scanSaturation}
-            {fields.scanContrast}
-            {fields.scanShadows}
-            {fields.scanHighlights}
+          <FieldGroup label="Jour / nuit (exposition, bloom, brume, atmosphère)">
+            <RenderDayNight
+              full={isFull}
+              fields={{
+                postExposure: fields.postExposure,
+                postToneMapping: fields.postToneMapping,
+                bloomEnabled: fields.bloomEnabled,
+                bloomThreshold: fields.bloomThreshold,
+                bloomStrength: fields.bloomStrength,
+                bloomRadius: fields.bloomRadius,
+                mistStart: fields.mistStart,
+                mistEnd: fields.mistEnd,
+                mistColor: fields.mistColor,
+                mistLit: fields.mistLit,
+                atmoEnabled: fields.atmoEnabled,
+                atmoDensity: fields.atmoDensity,
+                atmoHeight: fields.atmoHeight,
+                atmoFalloff: fields.atmoFalloff,
+                atmoColor: fields.atmoColor,
+                atmoSunGlow: fields.atmoSunGlow,
+                atmoSunFocus: fields.atmoSunFocus,
+                atmoProbeTint: fields.atmoProbeTint,
+                atmoShafts: fields.atmoShafts,
+                atmoMaxDistance: fields.atmoMaxDistance,
+              }}
+            />
           </FieldGroup>
           <FieldGroup label="Caméra (focale)">
             {fields.lensFov}
           </FieldGroup>
           <FieldGroup label="Flou de profondeur de champ">
+            {isFull && <SplatCutNotice />}
             {fields.dofEnabled}
             {fields.dofAutoFocus}
             {fields.dofFocusDistance}
@@ -719,36 +731,14 @@ const config: Config<{}, Record<string, unknown>> = {
             {fields.dofAperture}
             {fields.dofMaxBlur}
           </FieldGroup>
-          <FieldGroup label="Exposition et tone mapping">
-            {isFull && <RenderDrivenNotice />}
-            {fields.postExposure}
-            {fields.postToneMapping}
-          </FieldGroup>
-          <FieldGroup label="Bloom">
-            {isFull && <RenderDrivenNotice />}
-            {fields.bloomEnabled}
-            {fields.bloomThreshold}
-            {fields.bloomStrength}
-            {fields.bloomRadius}
-          </FieldGroup>
           <FieldGroup label="Occlusion ambiante (AO)">
+            {isFull && <SplatCutNotice />}
             {fields.aoEnabled}
             {fields.aoIntensity}
             {fields.aoRadius}
           </FieldGroup>
-          <FieldGroup label="Atmosphère">
-            {fields.atmoEnabled}
-            {fields.atmoDensity}
-            {fields.atmoHeight}
-            {fields.atmoFalloff}
-            {fields.atmoColor}
-            {fields.atmoSunGlow}
-            {fields.atmoSunFocus}
-            {fields.atmoProbeTint}
-            {fields.atmoShafts}
-            {fields.atmoMaxDistance}
-          </FieldGroup>
           <FieldGroup label="Halos des lumières">
+            {isFull && <SplatCutNotice />}
             {fields.haloEnabled}
             {fields.haloDensity}
             {fields.haloRadius}
@@ -759,11 +749,6 @@ const config: Config<{}, Record<string, unknown>> = {
           {isFull && (
             <FieldGroup label="Splats : niveaux de détail (en local)">
               <SplatLodPanel />
-            </FieldGroup>
-          )}
-          {isFull && (
-            <FieldGroup label="Jour / nuit (en local)">
-              <RenderDrive />
             </FieldGroup>
           )}
         </FieldTab>
@@ -866,6 +851,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       tourExtSpotDist: tour.extSpotDistance ?? 0,
       tourHub: tour.hub.position,
       tourViaHub: !!tour.viaHub,
+      tourThroughWalls: !!tour.pointsThroughWalls,
       tourWorks: tour.works.map((w): TourWorkItem => {
         const { blocks = [], ...contentRest } = w.content ?? { blocks: [] };
         return {

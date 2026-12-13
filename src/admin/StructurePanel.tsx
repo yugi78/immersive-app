@@ -128,6 +128,58 @@ export function Section({
   );
 }
 
+/**
+ * Couleur commune d'une famille de matériaux (clay : maquettes, scan : photogrammétrie),
+ * réglée ici depuis le matériau (anciennement onglet Rendu). Mêmes valeurs qu'avant, dans
+ * content.json (publiées avec le contenu) ; la couleur propre de chaque objet s'y ajoute.
+ */
+const GRADE_SLIDERS = {
+  clay: [
+    { key: 'clayHue', label: 'Teinte', min: -180, max: 180, step: 1, unit: '°', def: 0 },
+    { key: 'claySaturation', label: 'Saturation', min: 0, max: 2, step: 0.01, unit: null, def: 1 },
+    { key: 'clayContrast', label: 'Contraste', min: 0, max: 2, step: 0.01, unit: null, def: 1 },
+    { key: 'clayBrightness', label: 'Luminosité', min: -0.5, max: 0.5, step: 0.01, unit: null, def: 0 },
+    { key: 'clayGamma', label: 'Gamma', min: 0.2, max: 3, step: 0.01, unit: null, def: 1 },
+  ],
+  scan: [
+    { key: 'scanSaturation', label: 'Saturation', min: 0, max: 2, step: 0.01, unit: null, def: 1 },
+    { key: 'scanContrast', label: 'Contraste', min: 0.5, max: 2, step: 0.01, unit: null, def: 1 },
+    { key: 'scanShadows', label: 'Ombres (déboucher / assombrir)', min: -1, max: 1, step: 0.01, unit: null, def: 0 },
+    { key: 'scanHighlights', label: 'Hautes lumières', min: -1, max: 1, step: 0.01, unit: null, def: 0 },
+  ],
+} as const;
+
+function GradeFamily({ family, count }: { family: 'clay' | 'scan'; count: number }) {
+  const props = usePuck((st) => st.appState.data.root?.props) as Record<string, unknown> | undefined;
+  const dispatch = usePuck((st) => st.dispatch);
+  const set = (key: string, value: number) =>
+    dispatch({
+      type: 'setData',
+      recordHistory: true,
+      data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [key]: value } } }),
+    });
+  return (
+    <div className="bo-field">
+      <span className="bo-field__hint">
+        Commune aux {count} matériau{count > 1 ? 'x' : ''} « {family === 'clay' ? 'maquettes (clay)' : 'scan'} » ; la couleur propre de chaque objet s’y ajoute.
+        Enregistrée avec le contenu (Publier).
+      </span>
+      {GRADE_SLIDERS[family].map((g) => (
+        <Slider
+          key={g.key}
+          label={g.label}
+          min={g.min}
+          max={g.max}
+          step={g.step}
+          unit={g.unit}
+          value={Number(props?.[g.key] ?? g.def)}
+          onChange={(v) => set(g.key, v)}
+        />
+      ))}
+    </div>
+  );
+}
+
 const COLOR_SLIDERS: { key: keyof ObjectColor; label: string; min: number; max: number; step: number; unit: string | null }[] = [
   { key: 'hue', label: 'Teinte', min: -180, max: 180, step: 1, unit: '°' },
   { key: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, unit: null },
@@ -662,13 +714,14 @@ export function StructurePanel() {
             )}
             <TimelineDrive target={`mat:${mat}`} label="Exposition et auto-illumination" />
             <label className="bo-field">
-              <span className="bo-field__label">Réglage des couleurs (onglet Scène)</span>
+              <span className="bo-field__label">Couleurs de la famille</span>
               <select className="bo-input" value={m.grade ?? ''} onChange={(e) => patchMaterial(mat, { grade: (e.currentTarget.value || undefined) as MaterialDef['grade'] })}>
                 <option value="">Aucun</option>
                 <option value="clay">Maquettes (clay)</option>
                 <option value="scan">Scan</option>
               </select>
             </label>
+            {m.grade && <GradeFamily family={m.grade} count={Object.values(materials).filter((x) => x.grade === m.grade).length} />}
             <div className="bo-row">
               <span className="bo-field__hint">
                 Utilisé par {usage[mat] ?? 0} objet{(usage[mat] ?? 0) > 1 ? 's' : ''}

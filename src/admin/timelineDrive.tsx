@@ -91,6 +91,18 @@ export function useSetTime() {
 }
 
 /**
+ * Jour / nuit actif ou coupé (lighting.time.enabled de scene.json ; absent : actif). Partagé
+ * par l'onglet Expérience et le raccourci de la barre de l'aperçu.
+ */
+export function useDayNight() {
+  const { state } = useStructure();
+  const setTime = useSetTime();
+  const enabled = state.lighting?.time?.enabled !== false;
+  const setEnabled = (on: boolean) => setTime((t) => ({ ...t, enabled: on ? undefined : false }));
+  return { enabled, setEnabled };
+}
+
+/**
  * Bloc « Timeline » d'un élément (inspecteurs de l'outliner) : timeline qui le pilote, et
  * « Enregistrer l'état actuel » à l'heure du curseur (dans l'état à cette heure, sinon un
  * nouvel état).

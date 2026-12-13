@@ -704,7 +704,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         }
       },
     },
-    { timelines: model.lighting?.timelines, hour: timeOf().startHour },
+    { timelines: model.lighting?.timelines, hour: timeOf().startHour, enabled: timeOf().enabled },
   );
   /**
    * Moment voulu par l'expérience : clé (mode, œuvre, zone), heure (null : inchangée) et
@@ -1079,17 +1079,20 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       // maillages seulement (les splats du sol cachaient les points sans raison).
       let tested = targets;
       if (occluders) {
+        // N'importe quel maillage de la scène (pas seulement ceux visés par le pointage) ;
+        // les nuages de splats sont testés à part (profondeur relue plus bas).
         shownTargets.length = 0;
         for (const id of occluders) {
           const r = objectRoots.get(id);
-          if (r && targets.includes(r)) shownTargets.push(r);
+          if (r && !splats.roots.has(id) && shown(r)) shownTargets.push(r);
         }
         tested = shownTargets;
       }
       // Grille par objet (le rayon de three.js parcourait les 570 000 triangles du scan :
       // ≈ 80 ms à chaque image).
       for (const r of tested) if (gridOf(r).blocked(from, dir, ray.near, ray.far)) return false;
-      if (!occluders) return true;
+      // Aucun nuage de splats choisi : pas de relecture de profondeur (rien à rendre en plus).
+      if (!occluders || !occluders.some((id) => splats.roots.has(id))) return true;
       const key = `${to.x},${to.y},${to.z}|${occluders.join(',')}`;
       const now = performance.now();
       ndc.copy(to).project(cam);
@@ -1140,8 +1143,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         const ahead = new Vector3().subVectors(pose.target, pose.position).setY(0);
         if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
         const center = new Vector3(...pose.ground).addScaledVector(ahead.normalize(), r.ahead);
+        revealOffIn = 0;
         reveal.start(meshesOf(ids), center, r);
-      } else reveal.off();
+      } else revealOffIn = 30;
       preShow.clear();
       applyObjectViews();
     });
@@ -1169,7 +1173,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     tourUi = createTourUi({
       container,
       time: {
-        enabled: () => timeOf().mapControls,
+        enabled: () => timeOf().mapControls && timeOf().enabled !== false,
         hour: () => timeOfDay.hour,
         setHour: (h) => timeOfDay.setHour(h),
         neutral: () => lighting.uniforms.uNeutral.value === 1,
@@ -1221,7 +1225,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         observe: () => scenario.observe(),
         setPaused: (v) => scenario.setMotionPaused(v),
       },
-      lineOfSight,
+      // Points visibles à travers les murs (réglage du projet) : aucun test, rien à calculer.
+      lineOfSight: (c: PerspectiveCamera, to: Vector3, occ?: readonly string[]) => (tourCfg.pointsThroughWalls ? true : lineOfSight(c, to, occ)),
       walk: {
         available: walkAvailable,
         active: () => walk.active,
@@ -1583,7 +1588,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     return out;
   }
   const meshesOf = (ids: Set<string>) => new Set<object>([...ids].map((id) => splats.meshes.get(id)).filter((m): m is NonNullable<typeof m> => !!m));
+  /**
+   * Spark dessine sa dernière liste de splats triée, en retard d'une image ou plus sur la
+   * visibilité : un nuage qu'on vient de masquer peut encore être dessiné. Les splats visés
+   * restent donc retirés du dessin quelques images après le masquage (sinon : le sol
+   * apparaît pendant une image au démarrage).
+   */
+  let revealOffIn = 0;
   function preShowOn(ids: Set<string>) {
+    revealOffIn = 0;
     preShow.clear();
     for (const id of ids) preShow.add(id);
     reveal.hide(meshesOf(ids));
@@ -1592,8 +1605,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   function preShowOff() {
     if (!preShow.size) return;
     preShow.clear();
-    if (!reveal.running) reveal.off();
     applyObjectViews();
+    if (!reveal.running) revealOffIn = 30;
   }
   void splats.ready.then(() => {
     const ids = groundOnlyIds();
@@ -1820,7 +1833,10 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       orbit.update(delta);
     }
     editorTools?.update(delta);
-    // Interface : points d'intérêt projetés avec la caméra de cette image.
+    // Interface : points d'intérêt projetés avec la caméra de cette image. Ses matrices
+    // (matrixWorldInverse) ne sont recalculées qu'au rendu : sans cette mise à jour, les
+    // points suivraient la caméra de l'image précédente (retard visible en mouvement).
+    camera.updateMatrixWorld();
     tourUi?.update(delta);
     focusArrow.update(delta, camera, container.clientHeight);
     // Découpe du moment : celle de l'étape du scénario en cours (pendant l'étape, ou
@@ -1961,6 +1977,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // Préchargement des nuages du sol (quelques images au chargement) puis vagues d'apparition.
     if (prewarmFrames > 0 && --prewarmFrames === 0 && !walk.active && scenario.part !== 'blend') preShowOff();
     reveal.update(delta);
+    if (revealOffIn > 0 && --revealOffIn === 0 && !reveal.running && !preShow.size) reveal.off();
     if (maxDist.size) updateRanges(viewCam.position);
     if (!!editorTools?.nav.active !== navDrawing) {
       navDrawing = !navDrawing;
@@ -2528,6 +2545,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setConfig(def) {
         timeCfg = { ...def };
+        timeOfDay.setEnabled(def.enabled !== false);
         if (autoHour) momentKey = '';
       },
       get cycle() {

@@ -170,6 +170,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
     },
     /** Vue extérieure : distance d'apparition des points d'intérêt (0 : jamais). */
     extSpotDistance: (v, n) => within(v, n, 0, 500),
+    pointsThroughWalls: (v, n) => bool(v, n),
     works: (v, n) => {
       if (!Array.isArray(v)) throw new Error(`${n} doit être une liste`);
       const ids = new Set<string>();

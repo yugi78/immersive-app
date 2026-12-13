@@ -55,3 +55,6 @@ tools/build-lod
 
 # Corbeille des fichiers 3D d'un projet (back-office local) : jamais sur GitHub.
 projects/*/.corbeille/
+
+# Journal de l’assistant du back-office (demandes, plans, décisions) : local.
+projects/*/assistant/

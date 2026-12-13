@@ -3948,3 +3948,130 @@ button.bo-section__title {
   font-size: 12px;
   text-align: right;
 }
+
+/* Assistant (administration complète, en local) : panneau flottant à droite. */
+.bo-assist {
+  position: fixed;
+  z-index: 60;
+  top: 64px;
+  right: 16px;
+  bottom: 16px;
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bo-surface);
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.bo-assist__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bo-line);
+}
+.bo-assist__model {
+  flex: 1;
+  font-size: 11px;
+  opacity: 0.6;
+}
+.bo-assist__log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.bo-assist__info {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+  line-height: 1.45;
+}
+.bo-assist__msg {
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bo-line);
+}
+.bo-assist__msg.is-toi {
+  justify-self: end;
+  max-width: 85%;
+  background: var(--bo-accent, #3b5bfd);
+  color: #fff;
+}
+.bo-assist__msg.is-info {
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.bo-assist__plan {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.bo-assist__action {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.bo-assist__action > span {
+  display: grid;
+  gap: 2px;
+}
+.bo-assist__action .is-danger {
+  color: #d23b3b;
+  font-weight: 600;
+}
+.bo-assist__row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.bo-assist__form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 10px 12px;
+  border-top: 1px solid var(--bo-line);
+}
+.bo-assist__form textarea {
+  flex: 1;
+  resize: none;
+}
+
+/* Jour / nuit coupé : curseur de l'heure grisé (le raccourci reste cliquable). */
+.bo-hourbar.is-off input[type='range'] {
+  opacity: 0.35;
+  filter: grayscale(1);
+  cursor: default;
+}
+.bo-hourbar.is-off .bo-hourbar__time {
+  opacity: 0.6;
+}
+
+/* Rendu › Jour / nuit : intertitres des réglages réunis, avertissement d'effet coupé. */
+.bo-subhead {
+  display: block;
+  margin: 14px 0 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bo-line, #e4e1dc);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.bo-field__hint--warn {
+  color: #a6570e;
+}

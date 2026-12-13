@@ -174,6 +174,11 @@ export interface TourConfig {
   hotspotIntervalMs: number;
   /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 ou absent : jamais. */
   extSpotDistance?: number;
+  /**
+   * Points d'œuvre visibles à travers les murs : aucun test de visibilité (rien à calculer,
+   * aucune saccade). Absent ou faux : cachés derrière les objets (réglage « Masqué par »).
+   */
+  pointsThroughWalls?: boolean;
   /** Points d'intérêt « zone » : assombrissement, marge, dégradé. Absent : valeurs par défaut. */
   zone?: TourZoneConfig;
   /** Reprise du parcours après une prise en main de la caméra (orbite sur l'œuvre). */

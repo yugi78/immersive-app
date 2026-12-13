@@ -476,6 +476,7 @@ function time(v: unknown) {
     return Object.keys(o).length ? o : undefined;
   };
   const out = clean({
+    enabled: v.enabled === undefined ? undefined : bool(v.enabled, `${n}.enabled`) === false ? false : undefined,
     startHour: hourOf(v.startHour, `${n}.startHour`),
     tourHour: hourOf(v.tourHour, `${n}.tourHour`),
     motionHour: hourOf(v.motionHour, `${n}.motionHour`),

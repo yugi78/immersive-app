@@ -97,8 +97,22 @@ export function evaluate(tl: TimelineDef, target: TimelineTarget, hour: number):
   return mix(prev.values[target], next.values[target], t * t * (3 - 2 * t));
 }
 
-export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: TimelineDef[]; hour: number }) {
+export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: TimelineDef[]; hour: number; enabled?: boolean }) {
   let timelines: TimelineDef[] = structuredClone(initial.timelines ?? []);
+  // Jour / nuit coupé : rien n'est piloté. Valeurs fixes de chaque élément gardées avant sa
+  // première écriture, rendues quand on coupe (back-office).
+  let enabled = initial.enabled !== false;
+  const base = new Map<TimelineTarget, TimelineValues>();
+  const write = (target: TimelineTarget, v: TimelineValues) => {
+    if (!base.has(target)) {
+      const cur = sinks.read(target);
+      if (cur) {
+        const keep = [...(DRIVEN[kindOf(target)] ?? []), ...(target === 'sun' ? ['azimuth', 'elevation'] : [])];
+        base.set(target, structuredClone(Object.fromEntries(Object.entries(cur).filter(([k, x]) => keep.includes(k) && x !== undefined))));
+      }
+    }
+    sinks.write(target, v);
+  };
   let hour = wrap(initial.hour);
   let anim: { from: number; delta: number; t: number; ms: number } | null = null;
   let dirty = true;
@@ -115,6 +129,7 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
 
   function apply(only?: ReadonlySet<TimelineTarget>) {
     if (!only) dirty = false;
+    if (!enabled) return;
     for (const tl of timelines)
       for (const target of tl.targets) {
         if (only && !only.has(target)) continue;
@@ -126,10 +141,10 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
           delete v.azimuth;
           delete v.elevation;
         }
-        sinks.write(target, v);
+        write(target, v);
       }
     // Soleil sur son cycle : la direction suit l'heure.
-    if (cycle && (!only || only.has('sun'))) sinks.write('sun', cycleSun(cycle, hour));
+    if (cycle && (!only || only.has('sun'))) write('sun', cycleSun(cycle, hour));
   }
 
   return {
@@ -163,7 +178,19 @@ export function createTimeOfDay(sinks: TimeSinks, initial: { timelines?: Timelin
       timelines = structuredClone(list);
       dirty = true;
     },
-    driverOf,
+    /** Timeline qui pilote un élément (null aussi quand le jour / nuit est coupé). */
+    driverOf: (target: TimelineTarget) => (enabled ? driverOf(target) : null),
+    get enabled() {
+      return enabled;
+    },
+    /** Active ou coupe le jour / nuit ; coupé, chaque élément reprend sa valeur fixe. */
+    setEnabled(on: boolean) {
+      if (on === enabled) return;
+      enabled = on;
+      if (!on) for (const [t, v] of base) sinks.write(t, v);
+      base.clear();
+      dirty = true;
+    },
     /**
      * Cycle du soleil : immédiatement (ms = 0) ou en douceur depuis le cycle actuel ;
      * null : position fixe (réglée à la main).

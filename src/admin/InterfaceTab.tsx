@@ -74,6 +74,7 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
       {screen === 'exterior' && (
         <>
           {elements}
+          <FieldGroup label="Points d’œuvre">{fields.tourThroughWalls}</FieldGroup>
           <FieldGroup label="Points d’intérêt des œuvres">{fields.tourExtSpotDist}</FieldGroup>
         </>
       )}
