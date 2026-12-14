@@ -8,6 +8,7 @@ import { Inspect } from './inspector';
 import { Button, XYZ } from './tourFields';
 import { Slider } from './fields';
 import { NavZones } from './NavZones';
+import { VectorLayers } from './VectorLayers';
 import { useSelectedObject } from './selectionStore';
 import { EDITOR_TAB } from './tabs';
 import { ObjectRange } from './ObjectRange';
@@ -740,6 +741,10 @@ export function StructurePanel() {
 
       <Section title="Zones de marche" defaultOpen={false} icon={<Icon.route size={16} />}>
         <NavZones navigation={state.navigation} onChange={(navigation) => setState((s) => ({ ...s, navigation }))} />
+      </Section>
+
+      <Section title="Calques vectoriels" defaultOpen={false} icon={<Icon.layers size={16} />}>
+        <VectorLayers vectors={state.vectors} onChange={(vectors) => setState((s) => ({ ...s, vectors }))} />
       </Section>
 
       <Section title="Œuvres : synchronisation" defaultOpen={false} icon={<Icon.link size={16} />}>

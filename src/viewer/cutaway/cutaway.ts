@@ -207,7 +207,7 @@ ${fragmentPars}`)
    * une sphère : cylindre éteint). Intensité selon la distance caméra–cible (fondu de
    * la découpe), multipliée par `scale` (0–1 : entrée / sortie de la visite).
    */
-  function update(camera: Vector3, target: Vector3, preset: CutPreset | null, scale = 1) {
+  function update(camera: Vector3, target: Vector3, preset: CutPreset | null, scale = 1, full = false) {
     uniforms.uCutCam.value.copy(camera);
     uniforms.uCutTarget.value.copy(target);
     const cylId = preset?.kind === 'cylinder' ? preset.id : null;
@@ -221,7 +221,13 @@ ${fragmentPars}`)
     }
     uniforms.uCutRadius.value = preset.radius;
     uniforms.uCutFeather.value = Math.max(preset.feather, 1e-3);
-    uniforms.uCutSphere.value = preset.cameraRadius;
+    // `full` (carte, caméra orthogonale très éloignée) : ni sphère autour de la caméra, ni
+    // fondu selon la distance — la forme est pleine, à l'échelle `scale`.
+    uniforms.uCutSphere.value = full ? 0 : preset.cameraRadius;
+    if (full) {
+      uniforms.uCutStrength.value = MathUtils.clamp(scale, 0, 1);
+      return;
+    }
     const d = camera.distanceTo(target);
     // Transition progressive : 0 au-delà de fadeStartDistance, 1 en dessous de fadeEndDistance.
     uniforms.uCutStrength.value =

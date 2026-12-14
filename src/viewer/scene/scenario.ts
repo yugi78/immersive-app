@@ -97,6 +97,8 @@ export function createShotCurve(shot: Shot) {
 }
 
 interface Options {
+  /** Ouvre la carte (premier mode « carte »). */
+  openMap?: () => void;
   camera: PerspectiveCamera;
   dom: HTMLElement;
   controls: OrbitControls;
@@ -219,7 +221,7 @@ export function createScenario(o: Options) {
   };
   const loopPose = () => shotPose(loopShots()[0]);
   /** Départ de ce qui suit l'intro : la boucle d'attente, ou le premier mode. */
-  const afterIntroPose = () => (loopOk() ? loopPose() : cfg().firstMode === 'orbit' ? orbitPose() : null);
+  const afterIntroPose = () => (loopOk() ? loopPose() : cfg().firstMode === 'orbit' || cfg().firstMode === 'map' ? orbitPose() : null);
 
   function introPose() {
     const i = cfg().intro;
@@ -481,6 +483,18 @@ export function createScenario(o: Options) {
     markReady();
     if (cfg().firstMode === 'tour') return startTourNow(cfg().tour.startWork);
     if (cfg().firstMode === 'motion' && motionOk()) return enterMotion();
+    if (cfg().firstMode === 'map') {
+      // Carte : ouverte par-dessus la vue extérieure (qu'on retrouve en la fermant).
+      const open = () => o.openMap?.();
+      if (onSpot) {
+        takeOver();
+        return open();
+      }
+      return blendTo(orbitPose(), () => {
+        enterOrbit(reference.focus);
+        open();
+      });
+    }
     if (onSpot) return takeOver();
     blendTo(orbitPose(), () => enterOrbit(reference.focus));
   }

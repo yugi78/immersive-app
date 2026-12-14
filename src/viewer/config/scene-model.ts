@@ -696,6 +696,12 @@ export interface NavZone {
   name?: string;
   outline: [number, number, number][];
   holes?: [number, number, number][][];
+  /**
+   * Arêtes tracées à la main (lignes ouvertes). Une arête qui relie deux bords (contour ou
+   * trous, extrémités sur leurs sommets) découpe la zone en faces triangulées à part : aucun
+   * triangle ne la traverse, ses points donnent la pente. Une arête libre n'est qu'une mesure.
+   */
+  edges?: [number, number, number][][];
 }
 /** Déplacement au sol : zones de marche (le chemin est calculé dans leur maillage). */
 export interface NavigationDef {
@@ -793,6 +799,32 @@ export interface SceneModel {
   geo?: GeoDef;
   /** Niveaux de détail des nuages de splats, par appareil (absent : valeurs par défaut). */
   splatLod?: SplatLodDef;
+  /** Calques vectoriels (mesures, emprises) : affichés sur la carte. */
+  vectors?: VectorsDef;
+}
+
+/** Calque vectoriel : nom, couleur, et visibilité générale. */
+export interface VectorLayer {
+  id: string;
+  name: string;
+  /** #rrggbb */
+  color: string;
+  /** Masqué partout (absent : affiché dans les vues de la carte qui le demandent). */
+  hidden?: true;
+  /** Surface (m²) écrite au milieu de chaque forme, sur la carte. */
+  area?: true;
+  /** Longueur de chaque côté et de chaque arête, sur la carte. */
+  lengths?: true;
+  /** Zoom de la carte à partir duquel ces mesures s'affichent (absent : 1, toujours). */
+  labelZoom?: number;
+}
+/** Forme d'un calque : un îlot (contour, trous, arêtes), comme une zone de marche. */
+export interface VectorShape extends NavZone {
+  layer: string;
+}
+export interface VectorsDef {
+  layers: VectorLayer[];
+  shapes: VectorShape[];
 }
 
 /**
@@ -988,7 +1020,7 @@ export function fromLegacy(raw: LegacyScene): SceneModel {
 /** Modèle de scène, quel que soit le format de scene.json (nouveau ou ancien). */
 export function normalizeScene(raw: Partial<SceneModel> & LegacyScene): SceneModel {
   if (Array.isArray(raw.objects)) {
-    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation, geo: raw.geo, splatLod: raw.splatLod };
+    return { objects: raw.objects, materials: raw.materials ?? {}, decoders: raw.decoders ?? { basisTranscoderPath: '/libs/basis/' }, lighting: raw.lighting, renderMode: raw.renderMode, navigation: raw.navigation, geo: raw.geo, splatLod: raw.splatLod, vectors: raw.vectors };
   }
   return fromLegacy(raw);
 }

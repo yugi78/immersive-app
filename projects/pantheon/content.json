@@ -1383,8 +1383,16 @@
     "walk": {
       "enabled": true,
       "eyeHeight": 1.6,
-      "speed": 1.4,
-      "start": null
+      "speed": 7.2,
+      "start": null,
+      "lookSpeed": 1.55,
+      "turnSpeed": 2.8,
+      "ease": [
+        0.42,
+        0,
+        0.58,
+        1
+      ]
     }
   },
   "focus": {
@@ -3053,6 +3061,12 @@
             "mobile": "round"
           }
         }
+      },
+      "walk": {
+        "shape": {
+          "desktop": "round",
+          "mobile": "round"
+        }
       }
     },
     "fonts": [
@@ -3074,17 +3088,33 @@
     "bars": {
       "exterior": {
         "left": [],
-        "center": [
-          "map",
-          "motion",
-          "collection"
-        ],
+        "center": [],
         "right": [],
         "free": [
           "btn:b-8y1pe"
         ],
         "corner": null,
-        "top": null
+        "top": null,
+        "cells": [
+          {
+            "items": [],
+            "align": "start"
+          },
+          {
+            "items": [
+              "map",
+              "motion",
+              "collection"
+            ],
+            "align": "center"
+          },
+          {
+            "items": [
+              "walk"
+            ],
+            "align": "end"
+          }
+        ]
       },
       "walk": {
         "left": [],

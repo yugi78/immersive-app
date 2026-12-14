@@ -1,4 +1,4 @@
-import { DEFAULT_WALK, type IntroConfig, type ModeId, type ModeTransition, type OrbitMode, type Passage, type PassageId, type ScenarioConfig, type ScenarioPoint, type Shot, type TransitionId, type Vec3, type WalkMode } from './types';
+import { DEFAULT_MAP_MODE, DEFAULT_WALK, type IntroConfig, type MapMode, type ModeId, type ModeTransition, type OrbitMode, type Passage, type PassageId, type ScenarioConfig, type ScenarioPoint, type Shot, type TransitionId, type Vec3, type WalkMode } from './types';
 import { normalizeShot, shotFromLoopPoints, zonesOf } from './motion';
 
 /** Parcours enregistré sans ses anciens champs (plans et pastilles, repris dans les zones). */
@@ -276,8 +276,13 @@ function fromV1(v1: V1, use: Use): ScenarioConfig {
 
 /** Scénario complet d'un projet : le sien (converti des anciens formats au besoin), sinon par défaut. */
 export function normalizeScenario(raw: Legacy): ScenarioConfig {
-  const walk = (raw.scenario as { walk?: Partial<WalkMode> } | undefined)?.walk;
-  return { ...withCuts(normalizeBase(raw), raw), walk: { ...DEFAULT_WALK, ...walk } };
+  const extra = raw.scenario as { walk?: Partial<WalkMode>; map?: Partial<MapMode> } | undefined;
+  const mm = extra?.map;
+  return {
+    ...withCuts(normalizeBase(raw), raw),
+    walk: { ...DEFAULT_WALK, ...extra?.walk },
+    map: { ...DEFAULT_MAP_MODE, ...mm, autoRotate: { ...DEFAULT_MAP_MODE.autoRotate, ...mm?.autoRotate } },
+  };
 }
 
 function normalizeBase(raw: Legacy): ScenarioConfig {

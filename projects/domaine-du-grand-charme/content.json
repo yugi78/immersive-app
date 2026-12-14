@@ -340,6 +340,17 @@
         1,
         1
       ]
+    },
+    "map": {
+      "autoRotate": {
+        "enabled": true,
+        "afterMs": 6000,
+        "speed": 4
+      },
+      "zoomMin": 1,
+      "zoomMax": 12,
+      "minElevationDeg": 8,
+      "clickMove": true
     }
   },
   "focus": {
@@ -1609,7 +1620,8 @@
       "margin": 2,
       "fade": 1
     },
-    "extSpotDistance": 55
+    "extSpotDistance": 55,
+    "pointsThroughWalls": false
   },
   "ui": {
     "aboutHtml": "<p>Domaine du Grand Charme</p><p>Crédits à compléter.</p>",
@@ -1620,22 +1632,56 @@
     "map": {
       "title": "Domaine du Grand Charme",
       "subtitle": "Carte interactive",
-      "hint": "Rapprochez-vous, zoomez et cliquez sur les points d'intérêt.",
-      "background": "#beb6ae",
-      "planRotationDesktop": 0,
+      "hint": "",
+      "background": "#1c1c1c",
+      "planRotationDesktop": -75,
       "planRotationMobile": 0,
       "views": [
         {
           "name": "Plan",
           "kind": "plan",
           "center": [
-            0,
-            23.4799,
-            0
+            17.93,
+            20,
+            -31.45
           ],
           "yaw": 0,
           "width": 281.7593,
-          "height": 234.7994
+          "height": 234.7994,
+          "free": true,
+          "orient": {
+            "az": -118.3,
+            "el": 25.4
+          },
+          "zoom": 2.56,
+          "dots": false,
+          "cut": false,
+          "strata": true
+        },
+        {
+          "name": "Vue 1",
+          "kind": "wall",
+          "center": [
+            -1.29,
+            20,
+            -29.53
+          ],
+          "yaw": -158.2,
+          "width": 200,
+          "height": 200,
+          "orient": {
+            "az": -151.9,
+            "el": 90
+          },
+          "zoom": 1.24,
+          "spin": false,
+          "dots": false,
+          "cut": false,
+          "layers": [
+            "calque-2",
+            "calque-3"
+          ],
+          "ign": true
         }
       ]
     }
@@ -1845,6 +1891,9 @@
           "desktop": "pill",
           "mobile": "pill"
         }
+      },
+      "mapgo": {
+        "label": "Voir le lieu"
       }
     },
     "fonts": [
@@ -1957,7 +2006,10 @@
             "align": "end"
           },
           {
-            "items": [],
+            "items": [
+              "mapback",
+              "exit"
+            ],
             "align": "end"
           }
         ]
@@ -2024,7 +2076,8 @@
         -0.510878,
         1
       ]
-    }
+    },
+    "mapBar": true
   },
   "post": {
     "toneMapping": "none",

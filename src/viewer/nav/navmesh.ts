@@ -22,6 +22,136 @@ const KEY = (x: number, z: number) => `${Math.round(x * 100)}|${Math.round(z * 1
 /** Produit vectoriel vu de dessus : > 0 si c est à gauche de a → b (x vers la droite, z vers le bas de l'écran inversé). */
 const cross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
 
+/** Aire signée vue de dessus (x, z). */
+function signedArea(r: P3[]) {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i];
+    const q = r[(i + 1) % r.length];
+    a += p[0] * q[2] - q[0] * p[2];
+  }
+  return a / 2;
+}
+function insidePoly(x: number, z: number, poly: P3[]) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, , zi] = poly[i];
+    const [xj, , zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+/** Un point bien à l'intérieur d'un contour (centre d'un de ses triangles). */
+function innerPoint(r: P3[]): [number, number] | null {
+  try {
+    const f = ShapeUtils.triangulateShape(r.map((p) => new Vector2(p[0], p[2])), []);
+    if (!f.length) return null;
+    let best = f[0];
+    let bestA = 0;
+    for (const t of f) {
+      const [a, b, c] = t.map((k) => r[k]);
+      const ar = Math.abs(cross(a[0], a[2], b[0], b[2], c[0], c[2]));
+      if (ar > bestA) (bestA = ar), (best = t);
+    }
+    const [a, b, c] = best.map((k) => r[k]);
+    return [(a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3];
+  } catch {
+    return null;
+  }
+}
+/**
+ * Faces d'une zone découpée par ses arêtes : graphe plan (contour, trous, arêtes ; sommets
+ * confondus au centimètre), arêtes pendantes retirées, puis tour de chaque face (face à
+ * gauche). Une face gardée est dans la zone (hors trous) ; un contour sans arête qui le relie
+ * (trou isolé) devient le trou de la face qui l'entoure. Renvoie [contour, ...trous] par face.
+ */
+function splitFaces(rings: P3[][], edges: P3[][]): P3[][][] {
+  const pos = new Map<string, P3>();
+  const adj = new Map<string, Set<string>>();
+  const key = (p: P3) => {
+    const k = KEY(p[0], p[2]);
+    if (!pos.has(k)) pos.set(k, p);
+    return k;
+  };
+  const link = (a: P3, b: P3) => {
+    const ka = key(a);
+    const kb = key(b);
+    if (ka === kb) return;
+    if (!adj.has(ka)) adj.set(ka, new Set());
+    if (!adj.has(kb)) adj.set(kb, new Set());
+    adj.get(ka)!.add(kb);
+    adj.get(kb)!.add(ka);
+  };
+  for (const r of rings) r.forEach((p, i) => link(p, r[(i + 1) % r.length]));
+  for (const e of edges) for (let i = 0; i + 1 < e.length; i++) link(e[i], e[i + 1]);
+  // Arêtes pendantes (une extrémité libre) : sans effet sur les faces.
+  const leaves = [...adj.keys()].filter((k) => adj.get(k)!.size < 2);
+  while (leaves.length) {
+    const k = leaves.pop()!;
+    const ns = adj.get(k);
+    if (!ns) continue;
+    for (const n of ns) {
+      const m = adj.get(n)!;
+      m.delete(k);
+      if (m.size < 2) leaves.push(n);
+    }
+    adj.delete(k);
+  }
+  // Voisins triés par angle (sens trigonométrique, vue de dessus).
+  const order = new Map<string, string[]>();
+  for (const [k, ns] of adj) {
+    const p = pos.get(k)!;
+    order.set(k, [...ns].sort((a, b) => Math.atan2(pos.get(a)![2] - p[2], pos.get(a)![0] - p[0]) - Math.atan2(pos.get(b)![2] - p[2], pos.get(b)![0] - p[0])));
+  }
+  const used = new Set<string>();
+  const cycles: P3[][] = [];
+  for (const [u, ns] of order)
+    for (const v of ns) {
+      if (used.has(`${u}>${v}`)) continue;
+      const cyc: P3[] = [];
+      let a = u;
+      let b = v;
+      for (let guard = 0; guard < 100000 && !used.has(`${a}>${b}`); guard++) {
+        used.add(`${a}>${b}`);
+        cyc.push(pos.get(a)!);
+        const around = order.get(b)!;
+        const idx = around.indexOf(a);
+        const c = around[(idx - 1 + around.length) % around.length];
+        a = b;
+        b = c;
+      }
+      if (cyc.length >= 3) cycles.push(cyc);
+    }
+  const [outline, ...holes] = rings;
+  const inZone = (x: number, z: number) => insidePoly(x, z, outline) && !holes.some((h) => insidePoly(x, z, h));
+  const faces: P3[][] = [];
+  const bounds: P3[][] = [];
+  for (const c of cycles) {
+    if (signedArea(c) > 0) {
+      const ip = innerPoint(c);
+      if (ip && inZone(ip[0], ip[1])) faces.push(c);
+    } else bounds.push(c);
+  }
+  // Trous isolés : contour extérieur d'un bloc posé dans une face.
+  const out = faces.map((f) => [f]);
+  const onFace = new Set(faces.flatMap((f) => f.map((q) => KEY(q[0], q[2]))));
+  for (const b of bounds) {
+    // Contour d'un bloc relié à une face (contour de la zone, trou raccordé) : déjà pris en compte.
+    if (b.some((q) => onFace.has(KEY(q[0], q[2])))) continue;
+    const p = b[0];
+    let best = -1;
+    let bestA = Infinity;
+    faces.forEach((f, i) => {
+      if (insidePoly(p[0], p[2], f)) {
+        const a = Math.abs(signedArea(f));
+        if (a < bestA) (bestA = a), (best = i);
+      }
+    });
+    if (best >= 0) out[best].push(b);
+  }
+  return out;
+}
+
 export function buildNavMesh(def: NavigationDef | undefined) {
   const verts: P3[] = [];
   const index = new Map<string, number>();
@@ -40,7 +170,11 @@ export function buildNavMesh(def: NavigationDef | undefined) {
     const rings = [zone.outline, ...(zone.holes ?? [])].map((r) => (r.length > 3 && KEY(r[0][0], r[0][2]) === KEY(r.at(-1)![0], r.at(-1)![2]) ? r.slice(0, -1) : r));
     const flat = rings.flat();
     const ids = flat.map(vertex);
-    const v2 = rings.map((r) => r.map((p) => new Vector2(p[0], p[2])));
+    // Avec des arêtes : chaque face (découpée par les arêtes) est triangulée à part ; sans
+    // arête, la zone entière comme avant.
+    const pieces: { rings: P3[][]; ids: number[] }[] = zone.edges?.length ? splitFaces(rings, zone.edges).map((rs) => ({ rings: rs, ids: rs.flat().map(vertex) })) : [{ rings, ids }];
+    for (const piece of pieces) {
+    const v2 = piece.rings.map((r) => r.map((p) => new Vector2(p[0], p[2])));
     let faces: number[][] = [];
     try {
       faces = ShapeUtils.triangulateShape(v2[0], v2.slice(1));
@@ -48,11 +182,12 @@ export function buildNavMesh(def: NavigationDef | undefined) {
       faces = [];
     }
     for (const f of faces) {
-      let [a, b, c] = f.map((k) => ids[k]);
+      let [a, b, c] = f.map((k) => piece.ids[k]);
       if (a === b || b === c || c === a) continue;
       // Sens commun (anti-horaire vu de dessus) pour tous les triangles.
       if (cross(verts[a][0], verts[a][2], verts[b][0], verts[b][2], verts[c][0], verts[c][2]) < 0) [b, c] = [c, b];
       tris.push({ v: [a, b, c], n: [-1, -1, -1], cx: (verts[a][0] + verts[b][0] + verts[c][0]) / 3, cz: (verts[a][2] + verts[b][2] + verts[c][2]) / 3 });
+    }
     }
   }
   // Voisins par arête partagée (dans une zone et entre zones).

@@ -53,7 +53,11 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
   useEffect(() => {
     if (!nav || !open) return;
     nav.setRectHandler((ring) => addRing(zonesRef.current, ring));
-    return () => nav.setRectHandler(null);
+    nav.setEdgeTool(true);
+    return () => {
+      nav.setRectHandler(null);
+      nav.setEdgeTool(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, open]);
   const patch = (id: string, p: Partial<NavZone>) => set(zones.map((z) => (z.id === id ? { ...z, ...p } : z)));
@@ -98,8 +102,8 @@ export function NavZones({ navigation, onChange }: { navigation: NavigationDef |
     <div className="bo-import__form">
       <small className="bo-scn__hint">
         Zones où le visiteur pourra marcher. Pointage sur la surface visible (maillages et splats). Tracé : un clic par point, clic sur le premier point ou Entrée pour
-        fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner ; glisser fait tourner la vue. Retouche : glisser un sommet (lâché sur un voisin, il fusionne), glisser un milieu de côté pour ajouter un sommet. Sélection : clic sur un point,
-        Maj + clic pour en ajouter, outil de sélection à droite de la vue ; Suppr ou la corbeille les supprime. Rectangle projeté (à droite) : un rectangle tiré à l’écran devient une zone posée sur la surface. Un point posé sur un sommet d’une autre zone raccorde les deux zones.
+        fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner ; glisser fait tourner la vue. Retouche : glisser un sommet (lâché sur un autre point, il fusionne : d’une autre forme, les deux restent soudés et bougent ensemble ; de la même forme, elle se coupe à ce point : la partie entourée devient un trou, une partie extérieure une forme séparée ; sur son voisin direct, il n’en reste qu’un), glisser un milieu de côté pour ajouter un sommet. Sélection : clic sur un point,
+        Maj + clic pour en ajouter, outil de sélection à droite de la vue ; Suppr ou la corbeille les supprime. Rectangle projeté (à droite) : un rectangle tiré à l’écran devient une zone posée sur la surface. Arête (à droite, en jaune) : une ligne tracée dans la zone ; partie d’un point ou d’un côté du contour et arrivée sur un autre, elle découpe la zone pour que la pente suive ses points (sinon, c’est une simple mesure). Un point posé sur un sommet d’une autre zone raccorde les deux zones.
       </small>
       {busy && busy !== 'path' && (
         <p className="bo-warn">

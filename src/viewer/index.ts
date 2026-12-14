@@ -1,9 +1,9 @@
-import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D, type Texture } from 'three';
+import { Box3, Box3Helper, BoxGeometry, Color, GridHelper, Group, DoubleSide, MathUtils, Matrix3, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Ray, Raycaster, SphereGeometry, Timer, Vector2, Vector3, VSMShadowMap, type Camera, type Object3D, type Texture } from 'three';
 import { DEFAULT_REVEAL, DEFAULT_WALK, type SceneConfig, type TourConfig, type UiConfig, type Vec3, type ScenarioConfig, type StartConfig, type CutPreset, type PassageId, type TransitionId } from './config/types';
 import { buildNavMesh, type P3 } from './nav/navmesh';
 import { createNavDrop } from './nav/navDrop';
 import { createWalk } from './nav/walk';
-import type { GeoDef, NavigationDef, SplatLodDef } from './config/scene-model';
+import type { GeoDef, NavigationDef, SplatLodDef, VectorsDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
 import { createCutaway } from './cutaway/cutaway';
@@ -50,7 +50,10 @@ import { createTour, type Tour } from './tour/tour';
 import { createTourUi, type TourUi } from './ui/tourUi';
 import { capturedMinimap, renderMinimap, type MinimapImage } from './ui/minimap';
 import { createMinimapCapture } from './ui/minimapCapture';
-import { createMapView, enableLayer, LAYER_PLAN, LAYER_WALLS } from './map/mapView';
+import { buildStrata, disposeStrata } from './map/strata';
+import { buildVectors, disposeVectors } from './map/vectors';
+import { DEFAULT_STRATA, type MapView } from './config/types';
+import { createMapView, enableLayer, LAYER_ARROW, LAYER_FOCUS, LAYER_IGN, LAYER_PLAN, LAYER_WALLS } from './map/mapView';
 import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
 import { newFrame } from './frameBudget';
@@ -104,6 +107,8 @@ export interface Viewer {
   readonly renderMode: RenderMode;
   /** Zones de marche (back-office : essai sans enregistrer). */
   setNavigation(def: NavigationDef | undefined): void;
+  /** Calques vectoriels de la carte (back-office : essai sans enregistrer). */
+  setVectors(def: VectorsDef | undefined): void;
   /** Déplacement au sol. */
   readonly walk: { readonly available: boolean; readonly active: boolean; enter(): void; leave(): void };
   /** Effets de post-traitement réellement actifs (qualité comprise). */
@@ -167,7 +172,17 @@ export interface Viewer {
   /** Visite guidée : démarrer, naviguer, quitter. */
   tour: Pick<Tour, 'start' | 'goTo' | 'next' | 'prev' | 'stop' | 'togglePause' | 'status' | 'onChange' | 'cancel'>;
   /** Carte interactive : ouvrir une vue (0 : plan, 1–4 : murs), fermer, cadrer une vue depuis la caméra. */
-  map: { open(view?: number): void; close(): void; frameFromCamera(): { center: Vec3; yaw: number } };
+  map: {
+    open(view?: number): void;
+    close(): void;
+    frameFromCamera(): { center: Vec3; yaw: number };
+    /** Vue de la carte telle qu'affichée (null : carte fermée ou en transition). */
+    capture(): { view: number; center: Vec3; orient: { az: number; el: number }; zoom: number } | null;
+    /** Point de focus de la vue affichée (null : carte fermée ou en transition). */
+    readonly focus: Vec3 | null;
+    /** Vue affichée (-1 : carte fermée). */
+    readonly view: number;
+  };
   /** Sphère de découpe autour de la caméra en vol libre (back-office). */
   /** Découpe de la vue de contrôle du back-office (formes de la bibliothèque), en orbite et en vol libre. */
   setObserverCut(cut: { orbit: string[]; fly: string[] }): void;
@@ -409,10 +424,16 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const zoneShade = createZoneShade(cfg.tour.zone);
   // Apparition par vagues des nuages affichés seulement au sol.
   const reveal = createSplatReveal();
+  // Raccord avec la carte : maillage et splats retirés hors du tracé de découpe (fondu ou net).
+  const scanFade = createScanFade();
   const splats = createSplats({
     onSpark: (s) => {
+      // Moteur des splats visible aussi par la caméra de la carte (chaque nuage, lui, n'y est
+      // que s'il est coché « Carte »).
+      s.layers.enable(LAYER_WALLS);
       zoneShade.applyToSpark(s as never);
       reveal.applyToSpark(s as never);
+      scanFade.applyToSpark(s as never);
     },
     renderer,
     scene,
@@ -794,6 +815,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 400) return;
     const cm = scenarioCfg.orbit.clickMove;
     if (cm && !cm.enabled) return;
+    // Tracé vectoriel ouvert (back-office) : le clic pose des points, la vue ne bouge pas.
+    if (editorTools?.nav.active) return;
     if (!orbit.controls.enabled || tour.active || walk.active || scenario.driving || scenario.state !== 'control') return;
     // Aide du bonhomme ouverte : le clic sert à descendre au sol.
     if (container.querySelector('.is-peghelp, .is-pegging')) return;
@@ -907,7 +930,36 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
    * `targets`) et nuages de splats (profondeur relue sur la carte graphique) ; la plus proche.
    */
   const surfaceRay = new Raycaster();
+  /**
+   * Visée dans la carte (caméra orthogonale) : maillages affichés dans la vue, à partir du plan
+   * de coupe (ce qui est devant est retiré de l'image).
+   */
+  /** Carte (créée plus bas) : la visée et l'outil de tracé s'en servent quand elle est ouverte. */
+  let mapViewRef: ReturnType<typeof createMapView> | null = null;
+  function mapPick(ray: Ray): Vector3 | null {
+    const m = mapViewRef;
+    if (!m) return null;
+    const clip = m.clip;
+    if (clip && clip.distanceToPoint(ray.origin) < 0) {
+      const t = ray.distanceToPlane(clip);
+      if (t !== null) ray.origin.addScaledVector(ray.direction, t);
+    }
+    let best: number | null = null;
+    for (const r of meshRoots()) {
+      if (!shown(r) || !r.layers.test(m.camera.layers)) continue;
+      const d = gridOf(r).nearest(ray.origin, ray.direction, 1e5);
+      if (d !== null && (best === null || d < best)) best = d;
+    }
+    return best === null ? null : ray.at(best, new Vector3());
+  }
   function pickSurface(cam: Camera, ndc: Vector2, targets?: Object3D[], withSplats = true): Vector3 | null {
+    // Carte ouverte (tracé des calques) : visée avec sa caméra, coupe comprise.
+    if (mapViewRef?.active && cam === mapViewRef.camera && !targets) {
+      const ray = new Ray();
+      ray.origin.set(ndc.x, ndc.y, -1).unproject(cam);
+      cam.getWorldDirection(ray.direction);
+      return mapPick(ray);
+    }
     surfaceRay.setFromCamera(ndc, cam);
     const far = (cam as PerspectiveCamera).far ?? 1e4;
     let best: number | null = null;
@@ -991,6 +1043,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         reference,
         pickTargets: meshRoots,
         pickSurface,
+        mapCamera: () => (mapViewRef?.active ? mapViewRef.camera : null),
+        mapSurface: () => (mapViewRef?.active ? container.querySelector<HTMLElement>('.pv-map__surface') : null),
         // Zones de marche : tout maillage affiché sert de sol (les nuages passent par la profondeur).
         // Vue de contrôle : l'expérience continue sans recevoir les gestes (la souris
         // pilote l'autre caméra) ; de retour sur l'expérience, ses commandes reviennent.
@@ -1054,9 +1108,117 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
   // Carte interactive : rendu orthogonal en direct de la scène (plan, vues de face).
   // Version mobile selon la largeur du conteneur (même seuil que l'interface).
-  const mapView = createMapView({ renderer, scene, box: reference.box, config: () => uiCfg.map, mobile: () => container.clientWidth <= 719 });
+  const mapView = createMapView({ renderer, scene, box: reference.box, config: () => uiCfg.map, mobile: () => container.clientWidth <= 719, mode: () => scenarioCfg.map, focusMarker: !!opts.editor,
+    // Clic sur la carte : surface visée parmi les maillages affichés dans la vue.
+    pick: (ray) => mapPick(ray),
+    // Outil de tracé ouvert : le clic pose des points, la vue ne glisse pas.
+    clickBlocked: () => !!editorTools?.nav.active,
+    // Découpes de la vue : formes « cylindre » de Rendu, visées sur le point de focus.
+    cut: (ids, cam, target, scale) => {
+      const p = ids?.length ? cutaway.settings.presets.find((x) => x.kind === 'cylinder' && ids.includes(x.id)) : undefined;
+      cutaway.update(cam, target, p ?? null, scale, true);
+    },
+    onFocusClick: ({ hit, from, to, surface, flat }) => {
+      const cm = scenarioCfg.orbit.clickMove;
+      // Vue figée (image 2D) : pas de flèche à plat, elle serait vue par la tranche.
+      if (!flat || cm?.arrow === false || to.distanceTo(from) < 0.05) return;
+      const fa = designCfg.elements.focusarrow;
+      // Hors de toute surface, le point est sur le plan de coupe : un peu dessous, sinon coupé.
+      mapArrow.show(new Vector3(hit.x, hit.y + (surface ? 0.05 : -0.3), hit.z), { x: to.x - from.x, z: to.z - from.z }, Math.max(1.2, (cm?.durationMs ?? 1200) / 1000), {
+        svg: fa?.icon ? cleanSvg(fa.icon) : undefined,
+        sizePx: fa?.arrowSize ?? 44,
+        outlinePx: fa?.arrowOutline ?? 3,
+      });
+    },
+    onView: (v) => {
+    if (!v) {
+      mapArrow.hide();
+      setIgnFade(1);
+    }
+    // Carte ouverte depuis la vue au sol : elle montre la vue aérienne (carte IGN, terrain,
+    // arbres ; pas le nuage du sol), puis rend la vue au sol à la fermeture.
+    if (v && groundView && !groundHeld) {
+      groundHeld = true;
+      setGroundView(false);
+    } else if (!v && groundHeld) {
+      groundHeld = false;
+      setGroundView(true);
+    }
+    editorTools?.nav.syncSurface();
+    zoneShade.suspend(!!v);
+    applyMapObjects(v?.objects);
+    applyStrata(v);
+    showVectors(v);
+  } });
+  mapViewRef = mapView;
+  /** Flèche du clic sur la carte (calque propre : invisible de la caméra principale). */
+  const mapArrow = createFocusArrow(scene, LAYER_ARROW);
+  /** Calques vectoriels : un groupe par calque, affiché dans les vues qui le demandent. */
+  let vectorsDef: VectorsDef | undefined = model.vectors;
+  let vectorsGroup: Group | null = null;
+  let vectorsView: MapView | null = null;
+  function showVectors(v: MapView | null) {
+    vectorsView = v;
+    const want = v?.layers ?? [];
+    if (want.length && !vectorsGroup) {
+      vectorsGroup = buildVectors(vectorsDef, () => mapView.zoom);
+      scene.add(vectorsGroup);
+    }
+    if (!vectorsGroup) return;
+    const hidden = new Set((vectorsDef?.layers ?? []).filter((l) => l.hidden).map((l) => l.id));
+    for (const g of vectorsGroup.children) g.visible = want.includes(g.userData.layer) && !hidden.has(g.userData.layer);
+  }
+  /**
+   * Couches stratigraphiques (vue de la carte qui les demande, carte IGN masquée) : volume tiré
+   * du tracé de découpe, et maillage du raccord coupé net au tracé. Ailleurs (autres vues, carte
+   * fermée), le fondu réglé revient.
+   */
+  let strataMesh: Mesh | null = null;
+  let strataKey = '';
+  function applyStrata(v: MapView | null) {
+    // La coupe nette suit `mapView.strataCut` à chaque image (fondu d'une vue à l'autre).
+    const on = !!v?.strata && v.ign !== true;
+    if (!v) {
+      scanFade.setHard(0);
+      placeAltitudes();
+    }
+    if (!on) return;
+    const cut = visitorGeo?.map?.cut;
+    const def = uiCfg.map.strata ?? DEFAULT_STRATA;
+    const parent = blendWanted()?.parent ?? new Matrix4();
+    const key = cut?.length ? JSON.stringify([cut, def, parent.elements]) : '';
+    if (key === strataKey) return;
+    disposeStrata(strataMesh);
+    strataMesh = null;
+    strataKey = key;
+    if (!key) return;
+    strataMesh = buildStrata(cut!.flatMap((z) => [z.outline, ...(z.holes ?? [])]), parent, def);
+    if (strataMesh) scene.add(strataMesh);
+  }
+  /**
+   * Objets propres à une vue de la carte : affichés ou masqués dans son calque, puis rendus à
+   * leur réglage « Carte » (onglet Scène) à la vue suivante ou à la fermeture.
+   */
+  const mapViewsFlag = new Map<string, boolean>();
+  let mapOverride: string[] = [];
+  const setWallsLayer = (id: string, on: boolean) =>
+    objectRoots.get(id)?.traverse((x) => (on ? x.layers.enable(LAYER_WALLS) : x.layers.disable(LAYER_WALLS)));
+  const mapFlagOf = (id: string) => mapViewsFlag.get(id) ?? !!model.objects.find((o) => o.id === id)?.map?.views;
+  function applyMapObjects(objects: Record<string, boolean> | undefined) {
+    // Nuages de splats : leur contenu arrive après le chargement, le calque est donc reposé à
+    // chaque vue (quelques nœuds seulement).
+    for (const o of splatObjects) if (!(o.id in (objects ?? {}))) setWallsLayer(o.id, mapFlagOf(o.id));
+    for (const id of mapOverride) setWallsLayer(id, mapFlagOf(id));
+    mapOverride = [];
+    for (const [id, on] of Object.entries(objects ?? {})) {
+      if (!objectRoots.has(id)) continue;
+      setWallsLayer(id, on);
+      mapOverride.push(id);
+    }
+  }
   // Scénario d'ouverture : intro → boucle d'attente → prise en main (voir scene/scenario.ts).
   const scenario = createScenario({
+    openMap: () => tourUi?.openMap(0),
     camera,
     dom: renderer.domElement,
     controls: orbit.controls,
@@ -1494,6 +1656,27 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // dans la brume, n'a ni ombre ni lumière, et n'entre pas dans les sondes. Masquée pendant
   // l'onglet de géoréférencement (qui a sa propre carte).
   let visitorMap: IgnMap | null = null;
+  /**
+   * Fondu de la carte IGN entre deux vues de la carte : transparence tramée (alphaHash),
+   * sans tri ni ordre de rendu à gérer ; 1 = opaque (aucun fragment retiré).
+   */
+  let ignFade = 1;
+  const fadeTile = (o: Object3D, a: number) =>
+    o.traverse((m) => {
+      const mat = (m as Mesh).material as MeshBasicMaterial | undefined;
+      if (!mat || !('opacity' in mat)) return;
+      if (!mat.alphaHash) {
+        mat.alphaHash = true;
+        mat.needsUpdate = true;
+      }
+      mat.opacity = a;
+    });
+  function setIgnFade(a: number) {
+    // Petits écarts ignorés, sauf aux bornes (0 et 1 exacts : aucun point tramé qui reste).
+    if (a === ignFade || (Math.abs(a - ignFade) < 0.002 && a !== 0 && a !== 1)) return;
+    ignFade = a;
+    if (visitorMap) fadeTile(visitorMap.group, a);
+  }
   /** Raccord carte ↔ scan (champ partagé entre les cartes successives) et sa clé (tracé, maillage). */
   let blendField: BlendField | null = null;
   let blendKey = '';
@@ -1611,6 +1794,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (changed) shadows.invalidate();
   }
   let groundView = false;
+  /** Vue au sol suspendue le temps de la carte (rétablie à sa fermeture). */
+  let groundHeld = false;
   let navDrawing = false;
   /**
    * Nuages affichés seulement au sol, rendus visibles mais cachés (splats retirés du dessin)
@@ -1791,8 +1976,6 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       blendSeenAt = now;
     } else if (now - blendSeenAt > 300) refreshBlend(true);
   }
-  const scanFade = createScanFade();
-
   function setVisitorMap(g: GeoDef | undefined) {
     geoNow = g;
     const m = g?.map;
@@ -1808,6 +1991,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     const withMist = m.mist !== false;
     visitorMap ??= createIgnMap({ maxLevel: m.maxLevel, radius: m.radius, toneMapped: true, onTile: (t) => {
+      // Carte interactive : la carte IGN n'est rendue que dans les vues qui la demandent.
+      t.layers.enable(LAYER_IGN);
+      fadeTile(t, ignFade);
       if (withMist) mist.apply(t);
       zoneShade.apply(t);
     } });
@@ -1834,6 +2020,52 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
   setVisitorMap(model.geo);
 
+  // Repères d'altitude des couches (points le plus haut et le plus bas du tracé) dans la carte.
+  const altTags = (['high', 'low'] as const).map((k) => {
+    const d = document.createElement('div');
+    d.className = 'pv-map-alt';
+    d.dataset.alt = k;
+    Object.assign(d.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      pointerEvents: 'none',
+      padding: '2px 7px',
+      borderRadius: '8px',
+      background: 'rgba(0,0,0,.72)',
+      color: '#fff',
+      font: '600 11px/1.3 system-ui, sans-serif',
+      whiteSpace: 'nowrap',
+      display: 'none',
+      zIndex: '3',
+    });
+    container.appendChild(d);
+    return { k, d };
+  });
+  const altP = new Vector3();
+  function placeAltitudes() {
+    const m = strataMesh;
+    const on = !!m && mapView.active && mapView.strataCut > 0.5 && !!m.userData.high;
+    for (const { k, d } of altTags) {
+      if (!on) {
+        d.style.display = 'none';
+        continue;
+      }
+      const p = m!.userData[k] as Vector3;
+      altP.copy(p).project(mapView.camera);
+      const x = ((altP.x + 1) / 2) * container.clientWidth;
+      const y = ((1 - altP.y) / 2) * container.clientHeight;
+      // Altitude réelle (NGF) si la scène est géoréférencée ; sinon hauteur dans la scène.
+      const l = visitorMap?.toLambert(p);
+      const h = l ? l[2] : p.y;
+      d.textContent = `${k === 'high' ? '▲' : '▼'} ${h.toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} m`;
+      d.style.display = '';
+      d.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${k === 'high' ? '-130%' : '30%'})`;
+    }
+  }
+  const tileCam = new PerspectiveCamera(50, 1, 0.5, 1e5);
+  tileCam.up.set(0, 0, -1);
+  const tileAim = new Vector3();
   function frame(delta: number) {
     // Nouvelle image : la place du calcul lourd de l'image est libre (voir frameBudget).
     newFrame();
@@ -1842,8 +2074,26 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // Carte ouverte : la visite est en pause, seule la vue orthogonale est rendue.
     if (mapView.active) {
       mapView.update(delta);
+      mapArrow.updateOrtho(delta, mapView.camera, container.clientWidth);
+      setIgnFade(mapView.ignOpacity);
+      scanFade.setHard(mapView.strataCut);
+      // Carte IGN dans la vue : tuiles choisies pour la zone affichée (une caméra virtuelle
+      // au-dessus du centre de la vue, qui embrasse sa largeur).
+      if (visitorMap?.group.parent && mapView.ignOpacity > 0) {
+        const mc = mapView.camera;
+        const span = (mc.right - mc.left) / mc.zoom;
+        mc.getWorldDirection(tileAim);
+        tileAim.multiplyScalar(1500).add(mc.position);
+        tileCam.aspect = container.clientWidth / Math.max(container.clientHeight, 1);
+        tileCam.position.set(tileAim.x, tileAim.y + span / (2 * Math.tan(MathUtils.degToRad(tileCam.fov / 2))), tileAim.z);
+        tileCam.lookAt(tileAim);
+        tileCam.updateProjectionMatrix();
+        visitorMap.update(tileCam);
+      }
+      placeAltitudes();
+      // Tracé vectoriel ouvert : ses repères se voient aussi dans la carte (calque du back-office).
+      if (editorTools?.nav.active) editorTools.nav.helpers.traverse((o) => o.layers.enable(LAYER_FOCUS));
       tourUi?.update(delta);
-      cutaway.update(camera.position, orbit.controls.target, null);
       scan?.update(mapView.camera, null, undefined, mapView.clip);
       // Heure réglée depuis la carte (tirette) : lumières et ombre suivent.
       timeOfDay.update(delta);
@@ -1852,6 +2102,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       mapView.render();
       return;
     }
+    // Carte fermée : carte IGN pleinement visible, quel que soit le chemin de sortie.
+    setIgnFade(1);
     navDrop.update(delta);
     if (scenario.driving) {
       // Intro, boucle d'attente ou raccord : le scénario pilote la caméra (figé derrière
@@ -2185,6 +2437,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       navMesh = buildNavMesh(def);
       if (walk.active && !navMesh.triangles) leaveWalk();
     },
+    setVectors(def) {
+      if (JSON.stringify(def) === JSON.stringify(vectorsDef)) return;
+      vectorsDef = structuredClone(def);
+      disposeVectors(vectorsGroup);
+      vectorsGroup = null;
+      showVectors(vectorsView);
+    },
     walk: {
       get available() {
         return walkAvailable();
@@ -2372,6 +2631,13 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       open: (view = 0) => tourUi?.openMap(view),
       close: () => tourUi?.closeMap(),
       frameFromCamera: () => mapView.frameFromCamera(camera),
+      capture: () => mapView.capture(),
+      get focus() {
+        return mapView.focus;
+      },
+      get view() {
+        return mapView.active ? mapView.view : -1;
+      },
     },
     setObserverCut(cut) {
       observerCut = { orbit: [...cut.orbit], fly: [...cut.fly] };
@@ -2453,6 +2719,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
           if (flags?.views) x.layers.enable(LAYER_WALLS);
           else x.layers.disable(LAYER_WALLS);
         });
+        mapViewsFlag.set(id, !!flags?.views);
       },
       setColor(id, color) {
         objectGrade.set(id, color);

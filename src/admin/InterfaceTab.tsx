@@ -123,13 +123,13 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
 
       {screen === 'map' && (
         <>
-          <FieldGroup label="Textes et fond" defaultExpanded>
-            {fields.mapTitle}
-            {fields.mapSubtitle}
-            {fields.mapHint}
+          <FieldGroup label="Fond" defaultExpanded>
             {fields.mapBackground}
+            <p className="bo-scn__help">Titre, sous-titre et consigne : élément « Titre et consigne » ci-dessous (ou sélectionnez-le dans l’aperçu).</p>
           </FieldGroup>
           <FieldGroup label="Points de vue">{fields.mapViews}</FieldGroup>
+          <FieldGroup label="Couches stratigraphiques">{fields.mapStrata}</FieldGroup>
+          <FieldGroup label="Données du lieu (météo, air)">{fields.mapHud}</FieldGroup>
           {elements}
           <FieldGroup label="Plan (vue de dessus)">
             {fields.mapPlanRotDesktop}

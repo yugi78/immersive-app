@@ -1310,6 +1310,92 @@
   max-width: min(440px, calc(100% - 60px));
   pointer-events: none;
 }
+/* Données du lieu (Open-Meteo) : panneau en haut à droite de la carte. */
+.pv-map__hud {
+  position: absolute;
+  top: clamp(16px, 3.5cqh, 30px);
+  right: 30px;
+  z-index: 2;
+  width: 220px;
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+  background: rgba(16, 18, 22, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  font: 400 12px/1.35 var(--pv-font, system-ui, sans-serif);
+  pointer-events: auto;
+}
+/* Les graphiques gardent leur propre taille et leurs couleurs (pas celles des icônes). */
+.pv-ui .pv-map__hud svg {
+  width: auto;
+  height: auto;
+  stroke: none;
+  stroke-width: initial;
+  fill: none;
+  flex: none;
+}
+.pv-ui .pv-map__hud .pv-hud__chart svg,
+.pv-ui .pv-map__hud .pv-hud__air svg {
+  width: 100%;
+}
+.pv-map__hud[hidden] {
+  display: none;
+}
+.pv-map__hud section {
+  display: grid;
+  gap: 3px;
+}
+.pv-map__hud small {
+  opacity: 0.72;
+  font-size: 10.5px;
+}
+.pv-hud__wx {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+}
+.pv-hud__temp {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+}
+.pv-hud__temp small {
+  font-size: 13px;
+  margin-left: 1px;
+}
+.pv-hud__lbl {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.pv-hud__row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.pv-hud__wind {
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 6px;
+}
+.pv-hud__sun {
+  justify-items: center;
+}
+.pv-hud__src {
+  color: inherit;
+  opacity: 0.55;
+  font-size: 9.5px;
+  text-decoration: none;
+}
+.pv-hud__src:hover {
+  opacity: 0.9;
+  text-decoration: underline;
+}
 .pv-map__title {
   margin: 0;
   font-size: clamp(32px, 3.6cqw, 46px);
@@ -1400,6 +1486,7 @@
   pointer-events: auto;
 }
 .pv-map__view {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 0;
@@ -1422,6 +1509,19 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* Mention 2D / 3D d'une vignette (vue figée ou orientable). */
+.pv-map__dim {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 600 10px/1.4 var(--pv-font, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  pointer-events: none;
 }
 .pv-map__back {
   position: absolute;
@@ -1521,6 +1621,22 @@
 }
 
 @container pv (max-width: 719px) {
+  /* Mobile : version compacte (ciel, température, air), à droite sous le titre. */
+  .pv-map__hud {
+    top: calc(max(24px, env(safe-area-inset-top)) + 96px);
+    right: 12px;
+    width: auto;
+    max-width: 52%;
+    padding: 8px 10px 6px;
+    gap: 5px;
+  }
+  .pv-hud__chart,
+  .pv-hud__row {
+    display: none !important;
+  }
+  .pv-hud__temp {
+    font-size: 22px;
+  }
   .pv-map__head {
     top: max(24px, env(safe-area-inset-top));
     left: 24px;
@@ -3743,13 +3859,22 @@
 .pv-zone .pv-bar__corner:empty {
   display: none;
 }
+/* Carte : en bas, à droite de la colonne des vignettes (écran large), au-dessus des vignettes
+   (mobile) ; là où étaient ses boutons. */
 .pv-xbar[data-bar='map'] .pv-zone {
-  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 64px);
+  bottom: 37px;
+  left: 214px;
+  right: 44px;
 }
 @container pv (max-width: 719px) {
   .pv-zone {
     left: 14px;
     right: 14px;
+  }
+  .pv-xbar[data-bar='map'] .pv-zone {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 106px);
+    left: 16px;
+    right: 16px;
   }
 }
 
@@ -3886,4 +4011,11 @@
   .pv-dock.is-notl > .pv-dock__side--r {
     grid-area: 1 / 3;
   }
+}
+
+/* Carte sur mobile : l'encart d'une œuvre prend la place des boutons du bas. */
+.pv-xbar.is-undercard .pv-zone {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
 }

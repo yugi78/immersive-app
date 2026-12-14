@@ -2,7 +2,7 @@ import { createUsePuck, FieldGroup, FieldTab, Puck, type Config, type CustomFiel
 import '@puckeditor/core/puck.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createViewer, type Viewer } from '../viewer';
-import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneConfig, type StartConfig, type MapView, type TourBounds, type TourConfig, type TourHotspot, type UiConfig, type Vec3 } from '../viewer/config/types';
+import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneConfig, type StartConfig, type MapHud, type MapView, type StrataDef, type TourBounds, type TourConfig, type TourHotspot, type UiConfig, type Vec3 } from '../viewer/config/types';
 import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
 import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
@@ -14,7 +14,7 @@ import { Button, focusOffsetField, pointField } from './tourFields';
 import { Icon } from './icons';
 import { imageField, WorkSummary } from './workFields';
 import { workEditorField } from './workEditor';
-import { mapViewsField } from './mapFields';
+import { mapHudField, mapStrataField, mapViewsField } from './mapFields';
 import { observerCutField, scenarioField } from './scenarioFields';
 import { cutawayField, tourCutsField, type TourCuts } from './cutawayFields';
 import { designField } from './designFields';
@@ -145,6 +145,8 @@ type SceneProps = {
   mapPlanRotDesktop: number;
   mapPlanRotMobile: number;
   mapViews: MapView[];
+  mapStrata?: StrataDef;
+  mapHud?: MapHud;
   // Debug (non enregistré).
   // Vue de contrôle (préférences d'édition de ce navigateur, jamais publiées).
   flySpeed: number;
@@ -255,6 +257,8 @@ const SCENE_KEYS = [
   'mapPlanRotDesktop',
   'mapPlanRotMobile',
   'mapViews',
+  'mapStrata',
+  'mapHud',
   'tourHub',
   'tourViaHub',
   'tourThroughWalls',
@@ -411,6 +415,8 @@ function uiFromProps(p: SceneProps): UiConfig {
       planRotationDesktop: p.mapPlanRotDesktop,
       planRotationMobile: p.mapPlanRotMobile,
       views: p.mapViews ?? [],
+      ...(p.mapStrata ? { strata: p.mapStrata } : {}),
+      ...(p.mapHud ? { hud: p.mapHud } : {}),
     },
   };
 }
@@ -628,6 +634,8 @@ const config: Config<{}, Record<string, unknown>> = {
       mapPlanRotDesktop: slider('Plan : rotation (écran large)', -180, 180, 1, '°'),
       mapPlanRotMobile: slider('Plan : rotation (mobile)', -180, 180, 1, '°'),
       mapViews: mapViewsField,
+      mapStrata: mapStrataField,
+      mapHud: mapHudField,
       tourHub: pointField('Point central (passage entre deux œuvres)', { key: () => 'hub', pick: true, capture: true }),
       tourWorks: {
         type: 'array',
@@ -874,6 +882,8 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       mapPlanRotDesktop: ui.map.planRotationDesktop,
       mapPlanRotMobile: ui.map.planRotationMobile,
       mapViews: ui.map.views,
+      mapStrata: ui.map.strata,
+      mapHud: ui.map.hud,
       flySpeed: flyPrefs.flySpeed ?? 3,
       observerCut: flyPrefs.observerCut ?? [],
       observerCutFly: flyPrefs.observerCutFly ?? [],

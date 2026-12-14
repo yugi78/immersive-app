@@ -88,7 +88,7 @@ export interface DesignIcon {
   svg: string;
 }
 /** Boutons d'une barre d'écran : actions disponibles. */
-export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit' | 'back' | 'walk';
+export type BarAction = 'tour' | 'motion' | 'map' | 'collection' | 'exit' | 'pause' | 'about' | 'share' | 'tourpause' | 'orbit' | 'back' | 'walk' | 'mapback';
 export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?: BarScreen[] }[] = [
   { id: 'tour', name: 'Visite guidée', hint: 'Lance la visite guidée', screens: ['exterior', 'walk', 'motion', 'map', 'collection', 'about'] },
   { id: 'motion', name: 'Parcours animé', hint: 'Lance le parcours animé (s’il est activé)', screens: ['exterior', 'walk', 'tour', 'map', 'collection', 'about'] },
@@ -101,6 +101,7 @@ export const BAR_ACTIONS: { id: BarAction; name: string; hint: string; screens?:
   { id: 'share', name: 'Partager', hint: 'Partage le lien de l’œuvre', screens: ['tour'] },
   { id: 'orbit', name: 'Observer', hint: 'Visite : tourner autour de l’œuvre ; parcours : regarder autour (le parcours s’arrête)', screens: ['tour', 'motion'] },
   { id: 'back', name: 'Retour au parcours', hint: 'Revient au parcours animé, là où on l’avait quitté pour l’œuvre', screens: ['tour'] },
+  { id: 'mapback', name: 'Lancer / Retour à la visite', hint: 'Ferme la carte et lance la visite guidée, ou y revient', screens: ['map'] },
   { id: 'walk', name: 'Au sol / Vue aérienne', hint: 'Déplacement au sol dans les zones de marche (affiché s’il y en a) ; pendant la marche : retour à la vue aérienne', screens: ['exterior', 'walk', 'map', 'collection', 'about'] },
 ];
 /** Groupes d'une barre (de gauche à droite), et placement libre (n'importe où à l'écran). */
@@ -124,6 +125,7 @@ const ELEMENT_ITEM: Record<string, BarAction> = {
   back: 'back',
   walk: 'walk',
   walkback: 'walk',
+  mapback: 'mapback',
 };
 /**
  * Placement libre d'origine de certains boutons (centre en % [x, y]) : le monument en haut
@@ -295,6 +297,8 @@ export interface DesignConfig {
   panels: DesignPanels;
   /** Contenu de la mini-carte. */
   minimap: MinimapDesign;
+  /** Boutons de la carte entrés dans ses compartiments (reprise faite une fois). */
+  mapBar?: boolean;
 }
 
 /** Écrans de l'interface publique (onglets de l'onglet Interface). */
@@ -386,7 +390,7 @@ export const UI_ELEMENTS: UiElementDef[] = [
   { id: 'maptitle', name: 'Titre et consigne', kind: 'text', component: 'legende', screens: ['map'] },
   { id: 'mapcard', name: 'Encart d’une œuvre', kind: 'panel', component: 'encart', screens: ['map'] },
   { id: 'mapgo', name: 'Bouton « Voir l’œuvre »', kind: 'button', component: 'bouton-clair', label: 'Voir l’œuvre', screens: ['map'], icon: true },
-  { id: 'mapback', name: 'Bouton « Lancer / Retour à la visite »', kind: 'button', component: 'bouton-sombre', screens: ['map'], icon: true },
+  { id: 'mapback', name: 'Bouton « Lancer / Retour à la visite »', kind: 'button', component: 'bouton-sombre', screens: ['map'], icon: true, shape: true, hint: 'Texte selon la visite : « Lancer la visite » ou « Retour à la visite »' },
   { id: 'mapdot', name: 'Points des œuvres', kind: 'point', component: 'point', screens: ['map'], fixed: true, work: 'index', workTab: 'infos' },
   // Collection
   { id: 'collpanel', name: 'Fenêtre Collection', kind: 'panel', component: 'menu', screens: ['collection'] },
@@ -443,7 +447,8 @@ export const DEFAULT_DESIGN: DesignConfig = {
     // à droite (place de « à propos »). La carte : mini-carte (écran large), bouton (mobile).
     motion: { left: [], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },
     tour: { left: ['back'], center: [], right: ['collection', 'orbit'], free: [], corner: null, top: 'exit' },
-    map: { left: [], center: [], right: [], free: [], corner: null, top: null },
+    // Carte : « Lancer / Retour à la visite » et le monument, en bas à droite.
+    map: { left: [], center: [], right: ['mapback', 'exit'], free: [], corner: null, top: null },
     collection: { left: [], center: [], right: [], free: [], corner: null, top: null },
     about: { left: [], center: [], right: [], free: [], corner: null, top: null },
   },
@@ -488,7 +493,27 @@ export function normalizeDesign(raw: Partial<DesignConfig> | undefined): DesignC
     if (!barItems(b).includes('map'))
       out.bars = { ...out.bars, [sc]: b.cells?.length ? { ...b, cells: b.cells.map((c, i) => (i === 0 ? { ...c, items: ['map', ...c.items] } : c)) } : { ...b, left: ['map', ...b.left] } };
   }
+  // Carte : ses deux boutons (visite, monument) étaient posés à part ; ils entrent une fois dans
+  // ses compartiments, en bas à droite (retirés ensuite, ils le restent).
+  if (!raw?.mapBar) {
+    const b = out.bars.map;
+    const add = (['mapback', 'exit'] as BarItem[]).filter((x) => !barItems(b).includes(x));
+    if (add.length)
+      out.bars = {
+        ...out.bars,
+        map: b.cells?.length
+          ? { ...b, cells: addEnd(b.cells, add), ...(b.cellsMobile?.length ? { cellsMobile: addEnd(b.cellsMobile, add) } : {}) }
+          : { ...b, right: [...b.right, ...add] },
+      };
+  }
+  out.mapBar = true;
   return out;
+}
+/** Ajoute des boutons au dernier compartiment aligné à droite (ou à un nouveau). */
+function addEnd(cells: BarCell[], add: BarItem[]): BarCell[] {
+  const i = cells.map((c) => c.align).lastIndexOf('end');
+  if (i < 0) return [...cells, { items: add, align: 'end' }];
+  return cells.map((c, j) => (j === i ? { ...c, items: [...c.items, ...add] } : c));
 }
 function normalizeDesignBase(raw: Partial<DesignConfig> | undefined): DesignConfig {
   const d = DEFAULT_DESIGN;
@@ -617,7 +642,7 @@ export const UI_SELECTORS: Record<string, string> = {
   share: '[data-el="share"], .pv-headshare',
   pause: '[data-el="pause"]',
   orbit: '[data-el="orbit"]',
-  home: '[data-el="home"], [data-map="home"]',
+  home: '[data-el="home"]',
   resume: '.pv-resume',
   strip: '.pv-strip',
   thumb: '.pv-thumb',
@@ -626,7 +651,7 @@ export const UI_SELECTORS: Record<string, string> = {
   maptitle: '.pv-map__head',
   mapcard: '.pv-map__card',
   mapgo: '.pv-map__card-go',
-  mapback: '.pv-map__back',
+  mapback: '[data-el="mapback"]',
   mapdot: '.pv-map__dots .pv-map__dot',
   collpanel: '.pv-collection__panel',
   card: '.pv-card',

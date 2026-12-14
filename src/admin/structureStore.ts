@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { contentDirty } from './draftState';
-import { normalizeScene, type LightingDef, type MaterialDef, type GeoDef, type NavigationDef, type RenderMode, type SceneObject, type SplatLodDef } from '../viewer/config/scene-model';
+import { normalizeScene, type VectorsDef, type LightingDef, type MaterialDef, type GeoDef, type NavigationDef, type RenderMode, type SceneObject, type SplatLodDef } from '../viewer/config/scene-model';
 import { activeProject } from './project';
 
 /**
@@ -20,12 +20,14 @@ export interface Structure {
   geo?: GeoDef;
   /** LOD des nuages de splats par appareil. */
   splatLod?: SplatLodDef;
+  /** Calques vectoriels (carte). */
+  vectors?: VectorsDef;
 }
 export type SaveStatus = { kind: 'ok' | 'error' | 'busy'; text: string } | null;
 
 const initial = (): Structure => {
   const m = normalizeScene(activeProject().cfg as unknown as Parameters<typeof normalizeScene>[0]);
-  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode, navigation: structuredClone(m.navigation), geo: structuredClone(m.geo), splatLod: structuredClone(m.splatLod) };
+  return { objects: structuredClone(m.objects), materials: structuredClone(m.materials), lighting: structuredClone(m.lighting), renderMode: m.renderMode, navigation: structuredClone(m.navigation), geo: structuredClone(m.geo), splatLod: structuredClone(m.splatLod), ...(m.vectors ? { vectors: structuredClone(m.vectors) } : {}) };
 };
 
 let state: Structure | null = null;

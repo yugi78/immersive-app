@@ -265,6 +265,7 @@ export function createZoneShade(initial?: TourZoneConfig) {
     uniforms.uZoneFieldBox.value.copy(f.box);
   }
 
+  let suspended = false;
   const hasZone = (h: TourHotspot | null) => !!h && h.kind === 'zone' && !!(h.shapes?.length || h.traces?.length);
 
   return {
@@ -286,9 +287,21 @@ export function createZoneShade(initial?: TourZoneConfig) {
       if (target && current && target.id === current.id && keyOf(target) !== builtKey) load(target);
       else if (target && current && target.id === current.id) current = target;
     },
+    /**
+     * Surbrillance suspendue (carte ouverte) : coupée aussitôt, le point actif est gardé et la
+     * zone revient en fondu à la reprise.
+     */
+    suspend(on: boolean) {
+      suspended = on;
+      if (on) uniforms.uZoneAmt.value = 0;
+    },
     /** À chaque image. */
     update(dt: number) {
       const a = uniforms.uZoneAmt;
+      if (suspended) {
+        a.value = 0;
+        return;
+      }
       const same = target?.id === current?.id;
       if (same && target) a.value = Math.min(1, a.value + dt / FADE_S);
       else if (a.value > 0) a.value = Math.max(0, a.value - dt / FADE_S);

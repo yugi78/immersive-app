@@ -1,4 +1,4 @@
-import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type PerspectiveCamera, type Scene, type Vector3 } from 'three';
+import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type OrthographicCamera, type PerspectiveCamera, type Scene, type Vector3 } from 'three';
 
 /** Flèche d'origine : noire et pleine (forme « navigation-2 » de Lucide). */
 /** Flèche par défaut : « navigation-vertical » de Lucide, remplie en noir. */
@@ -22,7 +22,7 @@ const PAD = 40;
  * déplacement du point de focus. Elle apparaît puis s'efface pendant le trajet de la caméra.
  * Toujours visible (sans test de profondeur), taille constante à l'écran.
  */
-export function createFocusArrow(scene: Scene) {
+export function createFocusArrow(scene: Scene, layer?: number) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = TEX;
   const tex = new CanvasTexture(canvas);
@@ -36,6 +36,7 @@ export function createFocusArrow(scene: Scene) {
   mesh.renderOrder = 2000;
   mesh.frustumCulled = false;
   mesh.visible = false;
+  if (layer !== undefined) mesh.layers.set(layer);
   scene.add(mesh);
 
   let drawn = '';
@@ -102,6 +103,16 @@ export function createFocusArrow(scene: Scene) {
       // Taille constante à l'écran : sizePx pour l'icône (l'image a une marge autour).
       const d = camera.position.distanceTo(mesh.position);
       const perPx = (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(viewH, 1);
+      mesh.scale.setScalar(look.sizePx * perPx * (TEX / (TEX - 2 * PAD)));
+    },
+    /** Même chose pour une caméra orthogonale (carte) : `viewW` = largeur de la vue en px. */
+    updateOrtho(dt: number, camera: OrthographicCamera, viewW: number) {
+      if (!anim) return;
+      anim.t += dt;
+      const u = anim.t / anim.dur;
+      if (u >= 1) return this.hide();
+      mat.opacity = u < 0.25 ? u / 0.25 : u < 0.5 ? 1 : 1 - (u - 0.5) / 0.5;
+      const perPx = (camera.right - camera.left) / camera.zoom / Math.max(viewW, 1);
       mesh.scale.setScalar(look.sizePx * perPx * (TEX / (TEX - 2 * PAD)));
     },
     dispose() {

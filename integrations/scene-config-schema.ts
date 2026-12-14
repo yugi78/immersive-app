@@ -253,6 +253,30 @@ OBJECT_KEYS.ui = {
       background: str(m.background, `${n}.background`, /^#[0-9a-f]{6}$/i),
       planRotationDesktop: num(m.planRotationDesktop, `${n}.planRotationDesktop`),
       planRotationMobile: num(m.planRotationMobile, `${n}.planRotationMobile`),
+      ...(() => {
+        if (m.hud == null) return {};
+        if (typeof m.hud !== 'object' || Array.isArray(m.hud)) throw new Error(`${n}.hud doit être un objet`);
+        const h = m.hud as Record<string, unknown>;
+        const out: Record<string, false> = {};
+        for (const [k, v] of Object.entries(h)) {
+          if (!['weather', 'chart', 'wind', 'sun', 'air'].includes(k)) throw new Error(`${n}.hud.${k} : bloc inconnu`);
+          if (v === undefined) continue;
+          if (v !== false) throw new Error(`${n}.hud.${k} : seule la valeur faux est permise`);
+          out[k] = false;
+        }
+        return { hud: out };
+      })(),
+      ...(() => {
+        if (m.strata == null) return {};
+        const q = m.strata as Record<string, unknown>;
+        if (!Array.isArray(q.stops) || q.stops.length < 1 || q.stops.length > 16) throw new Error(`${n}.strata.stops : de 1 à 16 couleurs`);
+        const stops = q.stops.map((x: unknown, i: number) => {
+          const o = (x ?? {}) as Record<string, unknown>;
+          return { at: Math.round(within(o.at, `${n}.strata.stops[${i}].at`, 0, 1) * 1000) / 1000, color: str(o.color, `${n}.strata.stops[${i}].color`, /^#[0-9a-f]{6}$/i) };
+        });
+        stops.sort((a: { at: number }, b: { at: number }) => a.at - b.at);
+        return { strata: { depth: within(q.depth, `${n}.strata.depth`, 0, 500), stops, ...(q.hard === true ? { hard: true } : {}) } };
+      })(),
       views: m.views.map((x: unknown, i: number) => {
         const w = (x ?? {}) as Record<string, unknown>;
         const p = `${n}.views[${i}]`;
@@ -260,7 +284,49 @@ OBJECT_KEYS.ui = {
         const height = num(w.height, `${p}.height`);
         if (width <= 0 || height <= 0) throw new Error(`${p} : cadre vide`);
         const kind = str(w.kind ?? 'wall', `${p}.kind`, /^(plan|wall|ceiling)$/);
-        return { name: str(w.name ?? '', `${p}.name`), kind, center: vec3(w.center, `${p}.center`), yaw: num(w.yaw, `${p}.yaw`), width, height };
+        if (w.free !== undefined && typeof w.free !== 'boolean') throw new Error(`${p}.free doit être vrai/faux`);
+        const out: Record<string, unknown> = { name: str(w.name ?? '', `${p}.name`), kind, center: vec3(w.center, `${p}.center`), yaw: num(w.yaw, `${p}.yaw`), width, height };
+        if (w.free && kind !== 'ceiling') out.free = true;
+        if (w.orient != null) {
+          const q = w.orient as Record<string, unknown>;
+          out.orient = { az: Math.round(num(q.az, `${p}.orient.az`) * 10) / 10, el: within(q.el, `${p}.orient.el`, -90, 90) };
+        }
+        if (w.zoom != null) out.zoom = within(w.zoom, `${p}.zoom`, 0.1, 60);
+        for (const k of ['spin', 'dots', 'cut'] as const) {
+          if (w[k] === undefined) continue;
+          if (w[k] !== false) throw new Error(`${p}.${k} : seule la valeur faux est permise`);
+          out[k] = false;
+        }
+        if (w.cuts != null) {
+          const cs = [...new Set(cutIds(w.cuts, `${p}.cuts`))];
+          if (cs.length) out.cuts = cs;
+        }
+        if (w.layers != null) {
+          if (!Array.isArray(w.layers) || w.layers.length > 64) throw new Error(`${p}.layers : liste de 64 calques au plus`);
+          const ls = [...new Set(w.layers.map((x: unknown, k: number) => str(x, `${p}.layers[${k}]`, /^[\w-]{1,60}$/)))];
+          if (ls.length) out.layers = ls;
+        }
+        if (w.strata !== undefined) {
+          if (w.strata !== true) throw new Error(`${p}.strata : seule la valeur vrai est permise`);
+          out.strata = true;
+        }
+        if (w.ign !== undefined) {
+          if (w.ign !== true) throw new Error(`${p}.ign : seule la valeur vrai est permise`);
+          out.ign = true;
+        }
+        if (w.objects != null) {
+          if (typeof w.objects !== 'object' || Array.isArray(w.objects)) throw new Error(`${p}.objects doit être un objet`);
+          const o: Record<string, boolean> = {};
+          const ents = Object.entries(w.objects as Record<string, unknown>);
+          if (ents.length > 200) throw new Error(`${p}.objects : 200 objets au plus`);
+          for (const [id, on] of ents) {
+            if (!/^[\w-]{1,80}$/.test(id)) throw new Error(`${p}.objects : identifiant invalide`);
+            if (typeof on !== 'boolean') throw new Error(`${p}.objects.${id} doit être vrai/faux`);
+            o[id] = on;
+          }
+          if (Object.keys(o).length) out.objects = o;
+        }
+        return out;
       }),
     };
   },
@@ -440,7 +506,22 @@ OBJECT_KEYS.scenario = {
       })(),
     };
   },
-  firstMode: (v, n) => str(v, n, /^(orbit|tour|motion)$/),
+  firstMode: (v, n) => str(v, n, /^(orbit|tour|motion|map)$/),
+  // Mode carte : rotation automatique, zoom, inclinaison, clic.
+  map: (v, n) => {
+    const q = (v ?? {}) as Record<string, unknown>;
+    const a = (q.autoRotate ?? {}) as Record<string, unknown>;
+    const zoomMin = within(q.zoomMin ?? 1, `${n}.zoomMin`, 0.2, 10);
+    const zoomMax = within(q.zoomMax ?? 14, `${n}.zoomMax`, 1, 60);
+    if (zoomMax < zoomMin) throw new Error(`${n} : zoom max inférieur au zoom min`);
+    return {
+      autoRotate: { enabled: bool(a.enabled ?? true, `${n}.autoRotate.enabled`), afterMs: within(a.afterMs ?? 6000, `${n}.autoRotate.afterMs`, 500, 300000), speed: within(a.speed ?? 4, `${n}.autoRotate.speed`, 0.2, 60) },
+      zoomMin,
+      zoomMax,
+      minElevationDeg: within(q.minElevationDeg ?? 25, `${n}.minElevationDeg`, 0, 89),
+      clickMove: bool(q.clickMove ?? true, `${n}.clickMove`),
+    };
+  },
   // Déplacement au sol : hauteur des yeux, vitesse, point de départ (facultatif).
   walk: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
@@ -652,6 +733,7 @@ const idMap = <T>(v: unknown, n: string, max: number, item: (x: Record<string, u
 };
 const refId = (v: unknown, n: string) => str(v ?? '', n, /^[\w-]{0,40}$/);
 OBJECT_KEYS.design = {
+  mapBar: (v, n) => bool(v, n),
   colors: (v, n) => idList(v, n, 32, (q, p) => ({ value: str(q.value, `${p}.value`, /^#[0-9a-f]{6}$/i) })),
   radii: (v, n) => idList(v, n, 32, (q, p) => ({ value: Math.min(positive(q.value, `${p}.value`), 999) })),
   fonts: (v, n) =>
@@ -678,7 +760,7 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|btn:[\w-]{1,40})$/;
+    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|mapback|btn:[\w-]{1,40})$/;
     const list = (v: unknown, m: string) => {
       if (v == null) return [];
       if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);

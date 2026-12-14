@@ -1,3 +1,4 @@
+import { hudHtml, siteWeather } from './siteData';
 import { gsap } from 'gsap';
 import { Vector3 } from 'three';
 import type { TourWork, UiConfig } from '../config/types';
@@ -26,9 +27,18 @@ export interface MapUiOptions {
   /** Main « Déplacez-vous librement » (avec texte, durée en s). */
   showHand: (withText: boolean, seconds: number) => void;
   hideHand: () => void;
+  /**
+   * Haut des boutons de la barre de la carte (px de la vue, depuis le haut de la carte), ou
+   * null : la zone libre s'arrête au-dessus.
+   */
+  barTop?: () => number | null;
+  /** Mobile : l'encart d'une œuvre prend la place de la barre. */
+  hideBar?: (hide: boolean) => void;
   goToWork: (i: number) => void;
   /** Ouverture / fermeture : l'interface de la visite se masque ou revient. */
   onToggle: (open: boolean) => void;
+  /** Point de la scène → coordonnées GPS (données du lieu) ; absent : pas de HUD. */
+  geoAt?: (p: Vector3) => { lat: number; lon: number; alt: number } | null;
 }
 
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -55,6 +65,7 @@ export function createMapUi(o: MapUiOptions) {
       <p class="pv-map__sub"></p>
       <p class="pv-map__hint"></p>
     </header>
+    <aside class="pv-map__hud" aria-label="Données du lieu" hidden></aside>
     <div class="pv-map__dots"></div>
     <div class="pv-map__card" role="group">
       <div class="pv-map__card-img"></div>
@@ -67,8 +78,6 @@ export function createMapUi(o: MapUiOptions) {
     </div>
     <div class="pv-map__views" role="tablist" aria-label="Vues">
     </div>
-    <button type="button" class="pv-pill pv-pill--dark pv-map__back" data-map="back"><i>${ICONS.play}</i><span class="pv-map__back-text"></span></button>
-    <button type="button" class="pv-round pv-round--dark pv-home pv-map__home" data-map="home" aria-label="Revenir à la vue extérieure">${ICONS.monument}</button>
     <div class="pv-map__time" hidden>
       <label class="pv-map__time-label"><span>Heure</span><output class="pv-map__time-out"></output></label>
       <input class="pv-map__time-range" type="range" min="0" max="24" step="0.25" aria-label="Heure de la journée">
@@ -89,10 +98,8 @@ export function createMapUi(o: MapUiOptions) {
     cardTitle: $('.pv-map__card-title'),
     cardAuthor: $('.pv-map__card-author'),
     views: $('.pv-map__views'),
-    back: $('.pv-map__back'),
-    backText: $('.pv-map__back-text'),
-    home: $('.pv-map__home'),
     bg: $('.pv-map__bg'),
+    hud: $('.pv-map__hud'),
   };
   // Une vignette par vue de la configuration (plan, vues de face, plafonds).
   let viewBtns: HTMLButtonElement[] = [];
@@ -100,7 +107,12 @@ export function createMapUi(o: MapUiOptions) {
   function buildViews() {
     const views = o.ui().map.views;
     e.views.innerHTML = views
-      .map((v, i) => `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)}"><canvas width="240" height="200"></canvas></button>`)
+      .map((v, i) => {
+        // 3D : orientation libre (on tourne autour) ; 2D : orientation figée (image à plat).
+        const d3 = !!v.free && v.kind !== 'ceiling';
+        const tip = d3 ? 'Vue 3D : on peut tourner autour' : 'Vue 2D : orientation fixe';
+        return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}"><canvas width="240" height="200"></canvas><span class="pv-map__dim" aria-hidden="true">${d3 ? '3D' : '2D'}</span></button>`;
+      })
       .join('');
     viewBtns = [...e.views.querySelectorAll<HTMLButtonElement>('.pv-map__view')];
     canvases = viewBtns.map((b) => b.querySelector('canvas')!);
@@ -130,7 +142,29 @@ export function createMapUi(o: MapUiOptions) {
     o.time?.setHour(Number(time.range.value));
     time.out.textContent = fmtHour(Number(time.range.value));
   });
-  const chrome = () => [e.head, e.dots, e.views, e.back, e.home, time.box];
+  const chrome = () => [e.head, e.hud, e.dots, e.views, time.box];
+  /** Données du lieu (Open-Meteo) : demandées à l'ouverture, au plus tous les quarts d'heure. */
+  let hudReq = 0;
+  function renderHud() {
+    const m = o.ui().map;
+    const v0 = m.views[0];
+    const g = m.hud && v0 && o.geoAt ? o.geoAt(new Vector3(...v0.center)) : null;
+    const req = ++hudReq;
+    if (!m.hud || !g) {
+      e.hud.hidden = true;
+      e.hud.innerHTML = '';
+      return;
+    }
+    const blocks = m.hud;
+    void siteWeather(g.lat, g.lon).then((d) => {
+      if (req !== hudReq) return;
+      const html = d ? hudHtml(d, blocks) : '';
+      e.hud.innerHTML = html;
+      e.hud.hidden = !html;
+      // Réglage activé carte ouverte (ou réponse après l'apparition) : le panneau se montre.
+      if (html && open && !tl?.isActive()) gsap.to(e.hud, { autoAlpha: 1, duration: D(0.3) });
+    });
+  }
 
   let open = false;
   /** Visite mise en pause par l'ouverture de la carte (reprise à la fermeture). */
@@ -186,7 +220,7 @@ export function createMapUi(o: MapUiOptions) {
   /** Mobile : l'encart prend la place des boutons du bas. */
   function fadeButtons() {
     const hide = card >= 0 && o.mobile();
-    gsap.to([e.back, e.home], { autoAlpha: hide ? 0 : 1, duration: D(0.25), overwrite: true });
+    o.hideBar?.(hide);
   }
 
   // ---- Vues -------------------------------------------------------------------------
@@ -214,15 +248,16 @@ export function createMapUi(o: MapUiOptions) {
     const r = { left: 0, top: 0, width: el.clientWidth, height: el.clientHeight };
     const head = box(e.head);
     const views = box(e.views);
-    const back = box(e.back);
+    // Haut des boutons de la barre (compartiments de la carte), sinon le bas de l'écran.
+    const barTop = o.barTop?.() ?? r.height - 24;
     if (o.mobile()) {
       const top = head.bottom - r.top + 12;
-      const bottom = Math.min(views.top, back.top) - r.top - 12;
+      const bottom = Math.min(views.top, barTop) - r.top - 12;
       map.setSafeRect({ left: 16, top, width: r.width - 32, height: Math.max(bottom - top, 50) });
     } else {
       const left = views.right - r.left + 40;
       const top = Math.max(head.bottom - r.top + 4, 24);
-      const bottom = back.top - r.top - 16;
+      const bottom = barTop - r.top - 16;
       map.setSafeRect({ left, top, width: Math.max(r.width - left - 40, 50), height: Math.max(bottom - top, 50) });
     }
   }
@@ -231,6 +266,12 @@ export function createMapUi(o: MapUiOptions) {
   const pointers = new Map<number, { x: number; y: number }>();
   let moved = 0;
   let pinch = 0;
+  let twist = 0;
+  /**
+   * Glisser qui fait tourner (vue libre), comme la vue extérieure : bouton gauche ou un doigt ;
+   * bouton droit (ou Maj / Ctrl + glisser) : déplacement.
+   */
+  let rotating = false;
   const pos = (ev: PointerEvent) => {
     const r = o.root.getBoundingClientRect();
     return { x: ev.clientX - r.left, y: ev.clientY - r.top };
@@ -238,10 +279,22 @@ export function createMapUi(o: MapUiOptions) {
   e.surface.addEventListener('pointerdown', (ev) => {
     e.surface.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, pos(ev));
-    if (pointers.size === 1) moved = 0;
-    if (pointers.size === 2) pinch = spread();
+    if (pointers.size === 1) {
+      moved = 0;
+      rotating = map.free && ev.button === 0 && !ev.ctrlKey && !ev.shiftKey;
+    }
+    if (pointers.size === 2) {
+      pinch = spread();
+      twist = angle();
+      rotating = false;
+    }
     o.hideHand();
   });
+  e.surface.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  const angle = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.atan2(b.y - a.y, b.x - a.x);
+  };
   const spread = () => {
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -255,7 +308,8 @@ export function createMapUi(o: MapUiOptions) {
     if (!prev) return;
     const p = pos(ev);
     if (pointers.size === 1) {
-      map.panBy(p.x - prev.x, p.y - prev.y, true);
+      if (rotating) map.rotateBy(p.x - prev.x, p.y - prev.y);
+      else map.panBy(p.x - prev.x, p.y - prev.y, true);
       moved += Math.hypot(p.x - prev.x, p.y - prev.y);
       pointers.set(ev.pointerId, p);
       return;
@@ -267,13 +321,27 @@ export function createMapUi(o: MapUiOptions) {
     if (pinch > 0) map.zoomAt(m1.x, m1.y, s / pinch);
     map.panBy(m1.x - m0.x, m1.y - m0.y, true);
     pinch = s;
+    // Deux doigts qui tournent : la carte tourne (vue libre).
+    const a = angle();
+    let da = a - twist;
+    if (da > Math.PI) da -= Math.PI * 2;
+    if (da < -Math.PI) da += Math.PI * 2;
+    if (map.free) map.rotateBy((da * 180) / Math.PI / 0.3, 0);
+    twist = a;
     moved += 10;
   });
   const up = (ev: PointerEvent) => {
     pointers.delete(ev.pointerId);
     if (pointers.size < 2) pinch = 0;
-    // Simple clic sur la carte : ferme l'encart.
-    if (pointers.size === 0 && moved < 5) closeCard();
+    // Simple clic sur la carte : ferme l'encart, sinon la vue glisse vers l'endroit cliqué.
+    if (pointers.size === 0 && moved < 5) {
+      if (card >= 0) closeCard();
+      else {
+        const p = pos(ev);
+        map.focusAt(p.x, p.y);
+      }
+    }
+    if (pointers.size === 0) rotating = false;
   };
   e.surface.addEventListener('pointerup', up);
   e.surface.addEventListener('pointercancel', up);
@@ -288,8 +356,12 @@ export function createMapUi(o: MapUiOptions) {
     { passive: false },
   );
   e.surface.addEventListener('dblclick', (ev) => {
+    if (map.clickBlocked) return;
     const p = pos(ev as unknown as PointerEvent);
-    map.zoomAt(p.x, p.y, 2);
+    // Le premier clic a déjà centré l'endroit visé : on zoome sur le centre de la vue.
+    const r = map.safeCenter();
+    if (r) map.zoomAt(r.x, r.y, 2);
+    else map.zoomAt(p.x, p.y, 2);
   });
 
   el.addEventListener('click', (ev) => {
@@ -299,18 +371,7 @@ export function createMapUi(o: MapUiOptions) {
     const v = t.closest<HTMLElement>('[data-view]');
     if (v) return selectView(Number(v.dataset.view), true);
     const act = t.closest<HTMLElement>('[data-map]')?.dataset.map;
-    if (act === 'back') {
-      if (tour.active) close();
-      else {
-        close();
-        tour.start(0);
-      }
-    } else if (act === 'home') {
-      // En visite : retour à la vue extérieure ; dehors : simple fermeture.
-      const stop = tour.active;
-      close(false);
-      if (stop) tour.stop();
-    } else if (act === 'neutral' && o.time) {
+    if (act === 'neutral' && o.time) {
       o.time.setNeutral(!o.time.neutral());
       syncTime();
     } else if (act === 'card-close') closeCard();
@@ -328,6 +389,7 @@ export function createMapUi(o: MapUiOptions) {
     if (open) return selectView(view, true);
     open = true;
     renderTexts();
+    renderHud();
     buildDots();
     buildViews();
     // Visite : on rend la main au parcours puis on met en pause le temps de la carte.
@@ -339,7 +401,6 @@ export function createMapUi(o: MapUiOptions) {
         pausedByMap = true;
       }
     }
-    e.backText.innerHTML = tour.active ? 'Retour à<br>la visite' : 'Lancer<br>la visite';
     syncTime();
     e.bg.style.background = o.ui().map.background;
     o.onToggle(true);
@@ -362,7 +423,7 @@ export function createMapUi(o: MapUiOptions) {
       })
       .to(e.bg, { autoAlpha: 0, duration: D(0.55), ease: 'power1.inOut' })
       .fromTo(
-        [e.head, e.views, e.back, e.home, e.dots],
+        [e.head, e.hud, e.views, e.dots],
         { autoAlpha: 0, y: 12 },
         { autoAlpha: 1, y: 0, duration: D(0.5), ease: 'power2.out', stagger: D(0.05), clearProps: 'transform' },
         '<0.1',
@@ -420,7 +481,7 @@ export function createMapUi(o: MapUiOptions) {
     // Points des œuvres et encart suivent la vue (zoom, déplacement).
     let cardPos: { x: number; y: number } | null = null;
     dots.forEach((d, i) => {
-      const p = map.project(d.pos, tmp);
+      const p = map.dotsShown ? map.project(d.pos, tmp) : null;
       d.el.style.visibility = p ? '' : 'hidden';
       if (p) d.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
       if (i === card) cardPos = p;
@@ -440,8 +501,15 @@ export function createMapUi(o: MapUiOptions) {
     e.card.style.top = `${y}px`;
   }
 
+  /** « Lancer / Retour à la visite » (barre de la carte) : ferme la carte, lance la visite. */
+  function back() {
+    const was = tour.active;
+    close();
+    if (!was) tour.start(0);
+  }
   return {
     open: openMap,
+    back,
     close,
     get isOpen() {
       return open;
@@ -451,6 +519,7 @@ export function createMapUi(o: MapUiOptions) {
     refresh() {
       if (!open) return;
       renderTexts();
+      renderHud();
       buildDots();
       const current = map.view;
       buildViews();

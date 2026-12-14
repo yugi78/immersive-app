@@ -1446,6 +1446,32 @@ function ShapeEditor<S extends string>({
   );
 }
 
+/** Textes de la carte (réglages de l'écran, enregistrés avec lui) : élément « Titre et consigne ». */
+function MapTexts({ readOnly }: { readOnly?: boolean }) {
+  type P = { mapTitle?: string; mapSubtitle?: string; mapHint?: string };
+  const props = usePuck((st) => st.appState.data.root?.props) as P | undefined;
+  const dispatch = usePuck((st) => st.dispatch);
+  const set = (k: keyof P, v: string) =>
+    dispatch({ type: 'setData', data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [k]: v } } }) });
+  const row = (k: keyof P, label: string, area = false) => (
+    <label className="bo-cut__row bo-cut__row--top bo-cut__row--stack">
+      <span>{label}</span>
+      {area ? (
+        <textarea className="bo-input" rows={3} value={props?.[k] ?? ''} disabled={readOnly} onChange={(e) => set(k, e.currentTarget.value)} />
+      ) : (
+        <input className="bo-input" value={props?.[k] ?? ''} disabled={readOnly} onChange={(e) => set(k, e.currentTarget.value)} />
+      )}
+    </label>
+  );
+  return (
+    <>
+      {row('mapTitle', 'Titre')}
+      {row('mapSubtitle', 'Sous-titre (souligné)')}
+      {row('mapHint', 'Consigne', true)}
+    </>
+  );
+}
+
 function ElementEditor({ elementId, screen, design, onChange, readOnly }: { elementId: string; screen?: ScreenId; design: D; onChange: (v: D) => void; readOnly?: boolean }) {
   const def = uiElements(design).find((e) => e.id === elementId);
   const [cmpOpen, setCmpOpen] = useState(false);
@@ -1466,6 +1492,7 @@ function ElementEditor({ elementId, screen, design, onChange, readOnly }: { elem
   return (
     <div className="bo-ds__el">
       {def.hint && <small className="bo-scn__hint">{def.hint}</small>}
+      {elementId === 'maptitle' && <MapTexts readOnly={readOnly} />}
       {def.label !== undefined && (
         <label className="bo-cut__row">
           <span>Texte</span>

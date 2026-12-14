@@ -2301,6 +2301,9 @@ export function createTourUi(o: TourUiOptions) {
         return screen === 'tour' ? { act: 'back-motion', el: 'back', label: 'Retour à la visite', icon: ICONS.arrowLeft, shape: 'pill', light: true } : null;
       case 'map':
         return { act: 'map', el: 'map', label: 'Carte', icon: ICONS.map, shape: 'round' };
+      case 'mapback':
+        // Carte : ferme la carte et lance la visite, ou y revient.
+        return screen === 'map' ? { act: 'map-back', el: 'mapback', label: tour.active ? 'Retour à la visite' : 'Lancer la visite', icon: ICONS.play, shape: 'pill' } : null;
       case 'collection':
         // Parcours et visite : icône seule sur écran large, pilule sur mobile.
         return { act: 'collection', el: 'collection', label: 'Collection', icon: ICONS.grid, shape: docked ? ['round', 'pill'] : 'round', cls: 'pv-coll' };
@@ -2400,7 +2403,7 @@ export function createTourUi(o: TourUiOptions) {
     const bars = o.design?.().bars;
     if (!bars) return;
     // Formes par appareil : reconstruites au passage écran large ↔ mobile.
-    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches, walkState()]);
+    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches, walkState(), tour.active]);
     if (key === barsKey) return;
     barsKey = key;
     for (const screen of BAR_SCREENS) {
@@ -2935,6 +2938,7 @@ export function createTourUi(o: TourUiOptions) {
     'look-resume': () => o.motion?.resume(),
     // Provisoire : carte interactive (étape « Carte ») et orbite libre (étape « Cube »).
     map: () => mapUi?.open(0),
+    'map-back': () => mapUi?.back(),
     // Cube : orbite libre, main qui secoue 1 s (sans texte), à chaque fois.
     orbit: () => {
       tour.orbit();
@@ -2955,8 +2959,25 @@ export function createTourUi(o: TourUiOptions) {
       mobile: () => MOBILE.matches,
       showHand,
       hideHand,
+      // Haut des boutons affichés de la barre de la carte, dans la moitié basse (px de la vue :
+      // l'aperçu du back-office est réduit).
+      barTop: () => {
+        const bar = xbars.map;
+        if (!bar) return null;
+        const rr = root.getBoundingClientRect();
+        if (rr.height <= 0) return null;
+        const k = root.clientHeight / rr.height;
+        let top = Infinity;
+        bar.querySelectorAll<HTMLElement>('.pv-zone button, .pv-zone .pv-mapslot').forEach((b) => {
+          const r = b.getBoundingClientRect();
+          if (r.height > 0 && r.top - rr.top > rr.height / 2) top = Math.min(top, r.top);
+        });
+        return top === Infinity ? null : (top - rr.top) * k;
+      },
+      hideBar: (hide) => xbars.map?.classList.toggle('is-undercard', hide),
       goToWork,
       time: o.time,
+      geoAt: o.geoAt,
       onToggle: (on) => {
         mapOpen = on;
         applyDesign();

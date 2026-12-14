@@ -125,7 +125,44 @@ function splatLod(v: unknown) {
   };
 }
 
-function navigation(v: unknown) {
+/** Calques vectoriels : calques (nom, couleur) et formes (îlots rangés dans un calque). */
+function vectors(v: unknown) {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v) || !Array.isArray(v.layers) || !Array.isArray(v.shapes)) throw new Error('vectors : { layers: [...], shapes: [...] } attendu');
+  if (v.layers.length > 64) throw new Error('vectors.layers : 64 calques au plus');
+  const ids = new Set<string>();
+  const layers = v.layers.map((l, i) => {
+    const n = `vectors.layers[${i}]`;
+    if (!isObj(l)) throw new Error(`${n} : objet attendu`);
+    const id = str(l.id, `${n}.id`);
+    if (!/^[\w-]{1,60}$/.test(id)) throw new Error(`${n}.id invalide`);
+    if (ids.has(id)) throw new Error(`${n}.id : « ${id} » en double`);
+    ids.add(id);
+    const color = str(l.color, `${n}.color`);
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error(`${n}.color : #rrggbb attendu`);
+    const name = typeof l.name === 'string' ? l.name.trim().slice(0, 80) : '';
+    if (l.hidden !== undefined && l.hidden !== true) throw new Error(`${n}.hidden : seule la valeur vrai est permise`);
+    for (const k of ['area', 'lengths'] as const) if (l[k] !== undefined && l[k] !== true) throw new Error(`${n}.${k} : seule la valeur vrai est permise`);
+    const labelZoom = l.labelZoom === undefined || l.labelZoom === null ? undefined : Math.round((range(l.labelZoom, `${n}.labelZoom`, 1, 60) as number) * 10) / 10;
+    return clean({ id, name: name || id, color, hidden: l.hidden === true ? true : undefined, area: l.area === true ? true : undefined, lengths: l.lengths === true ? true : undefined, labelZoom: labelZoom && labelZoom > 1 ? labelZoom : undefined });
+  });
+  // Les formes ont la même géométrie que les zones de marche (contour, trous, arêtes).
+  const shapes = v.shapes.map((s, i) => {
+    if (!isObj(s)) throw new Error(`vectors.shapes[${i}] : objet attendu`);
+    const layer = str(s.layer, `vectors.shapes[${i}].layer`);
+    if (!ids.has(layer)) throw new Error(`vectors.shapes[${i}].layer : calque « ${layer} » inconnu`);
+    const { zones } = navigation({ zones: [{ ...s, layer: undefined }] }, `vectors.shapes[${i}]`)!;
+    return { ...zones[0], layer };
+  });
+  const shapeIds = new Set<string>();
+  for (const s of shapes) {
+    if (shapeIds.has(s.id)) throw new Error(`vectors.shapes : « ${s.id} » en double`);
+    shapeIds.add(s.id);
+  }
+  return layers.length || shapes.length ? { layers, shapes } : undefined;
+}
+
+function navigation(v: unknown, label?: string) {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v) || !Array.isArray(v.zones)) throw new Error('navigation : { zones: [...] } attendu');
   const cm = (p: [number, number, number]) => p.map((x) => Math.round(x * 100) / 100) as [number, number, number];
@@ -136,13 +173,21 @@ function navigation(v: unknown) {
   };
   const ids = new Set<string>();
   const zones = v.zones.map((z, i) => {
-    const n = `navigation.zones[${i}]`;
+    const n = label ?? `navigation.zones[${i}]`;
     if (!isObj(z)) throw new Error(`${n} : objet attendu`);
     const id = str(z.id, `${n}.id`);
     if (ids.has(id)) throw new Error(`${n}.id : « ${id} » en double`);
     ids.add(id);
     const holes = z.holes === undefined ? [] : Array.isArray(z.holes) ? z.holes.map((h, k) => ring(h, `${n}.holes[${k}]`)) : [];
-    return clean({ id, name: typeof z.name === 'string' && z.name.trim() ? z.name.trim() : undefined, outline: ring(z.outline, `${n}.outline`), holes: holes.length ? holes : undefined });
+    if (z.edges !== undefined && !Array.isArray(z.edges)) throw new Error(`${n}.edges : liste attendue`);
+    const rawEdges = (z.edges ?? []) as unknown[];
+    if (rawEdges.length > 200) throw new Error(`${n}.edges : 200 arêtes au plus`);
+    const edges = rawEdges.map((e, k) => {
+      if (!Array.isArray(e) || e.length < 2) throw new Error(`${n}.edges[${k}] : au moins 2 points attendus`);
+      if (e.length > 500) throw new Error(`${n}.edges[${k}] : 500 points au plus`);
+      return e.map((p, j) => cm(vec3(p, `${n}.edges[${k}][${j}]`)));
+    });
+    return clean({ id, name: typeof z.name === 'string' && z.name.trim() ? z.name.trim() : undefined, outline: ring(z.outline, `${n}.outline`), holes: holes.length ? holes : undefined, edges: edges.length ? edges : undefined });
   });
   return zones.length ? { zones } : undefined;
 }
@@ -802,5 +847,5 @@ export function sanitizeStructure(body: unknown) {
   // Mode de rendu (maillages seuls / splats + maillages).
   if (body.renderMode !== undefined && body.renderMode !== 'mesh' && body.renderMode !== 'splat') throw new Error('renderMode : « mesh » ou « splat » attendu');
   const renderMode = body.renderMode as 'mesh' | 'splat' | undefined;
-  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation), geo: geo(body.geo), splatLod: splatLod(body.splatLod) };
+  return { objects, materials, lighting: lighting(body.lighting), hasLighting: 'lighting' in body, renderMode, navigation: navigation(body.navigation), geo: geo(body.geo), splatLod: splatLod(body.splatLod), vectors: vectors(body.vectors) };
 }

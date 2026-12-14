@@ -58,6 +58,10 @@ export interface EditorContext {
    * rayon sur `pickTargets`.
    */
   pickSurface?: (camera: Camera, ndc: Vector2, targets?: Object3D[], withSplats?: boolean) => Vector3 | null;
+  /** Carte ouverte : sa caméra, pour tracer les formes depuis la carte. */
+  mapCamera?: () => Camera | null;
+  /** Carte ouverte : la surface qui reçoit ses gestes. */
+  mapSurface?: () => HTMLElement | null;
 }
 
 /** Ce qui est affiché dans la vue 3D, selon l'onglet Puck et l'œuvre ouverte. */
@@ -612,7 +616,8 @@ export function createEditorTools(ctx: EditorContext) {
   const nav = createNavEditor({
     scene,
     dom,
-    camera: () => viewCam,
+    camera: () => ctx.mapCamera?.() ?? viewCam,
+    extraDom: () => ctx.mapSurface?.() ?? null,
     pickSurface: (cam, ndc, withSplats = true) => {
       if (ctx.pickSurface) return ctx.pickSurface(cam, ndc, undefined, withSplats);
       raycaster.setFromCamera(ndc, cam);

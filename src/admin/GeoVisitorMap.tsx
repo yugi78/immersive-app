@@ -165,7 +165,7 @@ export function GeoVisitorMap({ geo, setGeo, mapOrigin, k }: { geo: GeoDef; setG
           <small className="bo-field__hint">
             Zones où la carte est retirée, pour qu’elle ne passe pas à travers le sol de la scène. Tracé comme les zones de marche : un clic par point (sur la scène ou sur
             la carte), clic sur le premier point ou Entrée pour fermer, Retour arrière pour annuler le dernier point, Échap pour abandonner. Retouche : glisser un sommet (lâché
-            sur un voisin, il fusionne), glisser un milieu de côté pour en ajouter un ; sélection au clic ou au rectangle, Suppr pour supprimer. Rectangle projeté
+            sur un autre point, il fusionne : d’une autre forme, les deux restent soudés et bougent ensemble ; de la même forme, elle se coupe à ce point : la partie entourée devient un trou, une partie extérieure une forme séparée ; sur son voisin direct, il n’en reste qu’un), glisser un milieu de côté pour en ajouter un ; sélection au clic ou au rectangle, Suppr pour supprimer. Rectangle projeté
             (à droite de la vue) : un rectangle tiré à l’écran devient une zone posée sur la surface.
           </small>
           {!editing ? (

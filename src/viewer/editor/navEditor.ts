@@ -39,9 +39,16 @@ export interface NavEditorContext {
   camera: () => Camera;
   /** `withSplats` (vrai par défaut) : faux pour ne viser que les maillages (rapide). */
   pickSurface: (camera: Camera, ndc: Vector2, withSplats?: boolean) => Vector3 | null;
+  /**
+   * Autre surface qui reçoit les gestes par-dessus la vue (la carte ouverte) : le tracé s'y
+   * fait aussi, avec la caméra que donne `camera()`.
+   */
+  extraDom?: () => HTMLElement | null;
 }
 
-const COLORS = { fill: '#20c997', outline: '#0ca678', hole: '#fa5252', draft: '#fcc419', path: '#339af0', selected: '#ffffff', picked: '#ff8a00' };
+const COLORS = { fill: '#20c997', outline: '#0ca678', hole: '#fa5252', draft: '#fcc419', path: '#339af0', selected: '#ffffff', picked: '#ff8a00', edge: '#ffd43b' };
+/** Deux points confondus (2 cm près). */
+const sameP = (a: P3, b: P3) => Math.abs(a[0] - b[0]) < 0.02 && Math.abs(a[1] - b[1]) < 0.02 && Math.abs(a[2] - b[2]) < 0.02;
 /**
  * Aimantation adaptive (pixels à l'écran) : large de loin (les points voisins sont absorbés
  * facilement), fine de près (les détails restent possibles sans fusion gênante).
@@ -65,7 +72,14 @@ function dotTexture() {
   return new CanvasTexture(c);
 }
 
+/** Ligne d'une zone : 0 contour, 1… trous, −1, −2… arêtes (lignes ouvertes). */
 type Ring = { zone: number; ring: number };
+/** Lignes d'une zone, avec leur indice et leur nature (fermée ou ouverte). */
+const linesOf = (z: NavZone) => [
+  { ring: 0, pts: z.outline, closed: true },
+  ...(z.holes ?? []).map((pts, k) => ({ ring: k + 1, pts, closed: true })),
+  ...(z.edges ?? []).map((pts, k) => ({ ring: -(k + 1), pts, closed: false })),
+];
 
 export function createNavEditor(ctx: NavEditorContext) {
   const { scene, dom } = ctx;
@@ -81,8 +95,11 @@ export function createNavEditor(ctx: NavEditorContext) {
     selected: new LineBasicMaterial({ color: COLORS.selected, transparent: true, opacity: 1, depthTest: false }),
     pickedLine: new LineBasicMaterial({ color: COLORS.picked, transparent: true, opacity: 1, depthTest: false }),
     hole: new LineBasicMaterial({ color: COLORS.hole, transparent: true, opacity: 0.95, depthTest: false }),
+    edge: new LineBasicMaterial({ color: COLORS.edge, transparent: true, opacity: 1, depthTest: false }),
+    edgeVertex: new PointsMaterial({ color: COLORS.edge, size: 11, sizeAttenuation: false, map: dot, alphaTest: 0.5, depthTest: false, transparent: true }),
     draft: new LineBasicMaterial({ color: COLORS.draft, depthTest: false, transparent: true }),
     path: new LineBasicMaterial({ color: COLORS.path, depthTest: false, transparent: true }),
+    snap: new PointsMaterial({ color: '#ffffff', size: 24, sizeAttenuation: false, map: dot, alphaTest: 0.5, depthTest: false, transparent: true, opacity: 0.9 }),
     picked: new PointsMaterial({ color: COLORS.picked, size: 15, sizeAttenuation: false, map: dot, alphaTest: 0.5, depthTest: false, transparent: true }),
     vertex: new PointsMaterial({ color: COLORS.outline, size: 11, sizeAttenuation: false, map: dot, alphaTest: 0.5, depthTest: false, transparent: true }),
     mid: new PointsMaterial({ color: '#ffffff', size: 7, sizeAttenuation: false, map: dot, alphaTest: 0.5, depthTest: false, transparent: true, opacity: 0.8 }),
@@ -102,6 +119,12 @@ export function createNavEditor(ctx: NavEditorContext) {
   let selected: string | null = null;
   /** Sommets sélectionnés : « zone:anneau:indice ». */
   const picked = new Set<string>();
+  /** Dernière arête tracée (décrite dans le cadre d'infos tant que rien n'est sélectionné). */
+  let lastEdge: Ring | null = null;
+  /** Outil « Arête » proposé (zones de marche seulement). */
+  let edgesOn = false;
+  /** Point visé par l'aimant pendant un glisser (anneau blanc). */
+  let snapHint: P3 | null = null;
   /** Formes entières sélectionnées (clic dans la forme), par identifiant. */
   const pickedZones = new Set<string>();
   /** Formes visées par les opérations : sélectionnées, ou dont un sommet est sélectionné. */
@@ -126,33 +149,70 @@ export function createNavEditor(ctx: NavEditorContext) {
   group.add(zonesGroup, draftGroup, pathGroup);
   for (const g of [zonesGroup, draftGroup, pathGroup]) g.renderOrder = 999;
 
+  /** Couleur propre à chaque forme (calques) ; absente : couleurs des zones de marche. */
+  let zoneColors: Record<string, string> | null = null;
+  const colorMats = new Map<string, { fill: MeshBasicMaterial; line: LineBasicMaterial }>();
+  const matsOf = (c: string) => {
+    let m = colorMats.get(c);
+    if (!m) {
+      m = {
+        fill: new MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, side: DoubleSide }),
+        line: new LineBasicMaterial({ color: c, depthTest: false, transparent: true }),
+      };
+      colorMats.set(c, m);
+    }
+    return m;
+  };
+  /** Forme désignée par la sélection (dernier point choisi, ou une seule forme choisie). */
+  let onPick: ((id: string | null) => void) | null = null;
+  let pickedSent: string | null | undefined;
+  function reportPick() {
+    if (!onPick) return;
+    const last = [...picked].at(-1);
+    const id = last ? (zones[parseKey(last).at.zone]?.id ?? null) : pickedZones.size === 1 ? [...pickedZones][0] : null;
+    if (id === pickedSent) return;
+    pickedSent = id;
+    onPick(id);
+  }
+
   function redraw() {
     clearGroup(zonesGroup);
-    const def = zones.length ? { zones } : undefined;
-    const mesh = buildNavMesh(def);
-    const { verts, tris } = mesh.geometry();
-    if (tris.length) {
+    const fillOf = (list: NavZone[], material: MeshBasicMaterial) => {
+      const { verts, tris } = buildNavMesh(list.length ? { zones: list } : undefined).geometry();
+      if (!tris.length) return;
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(new Float32Array(verts.flatMap((p) => lift(p, 0.03))), 3));
       g.setIndex(tris.flat());
-      const m = new Mesh(g, mat.fill);
+      const m = new Mesh(g, material);
       m.renderOrder = 998;
       zonesGroup.add(m);
-    }
+    };
+    if (zoneColors) for (const z of zones) fillOf([z], matsOf(zoneColors[z.id] ?? COLORS.fill).fill);
+    else fillOf(zones, mat.fill);
     const vpts: P3[] = [];
+    const epts: P3[] = [];
     const mids: P3[] = [];
     zones.forEach((z) => {
-      [z.outline, ...(z.holes ?? [])].forEach((r, k) => {
-        const line = new LineLoop(geo(r), k ? mat.hole : pickedZones.has(z.id) ? mat.pickedLine : z.id === selected ? mat.selected : mat.outline);
-        line.renderOrder = 1000;
+      for (const { ring: k, pts: r, closed } of linesOf(z)) {
+        const line = closed
+          ? new LineLoop(geo(r), k ? mat.hole : pickedZones.has(z.id) ? mat.pickedLine : z.id === selected ? mat.selected : zoneColors?.[z.id] ? matsOf(zoneColors[z.id]).line : mat.outline)
+          : new Line(geo(r), mat.edge);
+        line.renderOrder = closed ? 1000 : 1001;
         zonesGroup.add(line);
-        vpts.push(...r);
-        r.forEach((p, i) => {
+        (closed ? vpts : epts).push(...r);
+        const n = closed ? r.length : r.length - 1;
+        for (let i = 0; i < n; i++) {
+          const p = r[i];
           const q = r[(i + 1) % r.length];
           mids.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]);
-        });
-      });
+        }
+      }
     });
+    if (epts.length) {
+      const pts = new Points(geo(epts), mat.edgeVertex);
+      pts.renderOrder = 1002;
+      zonesGroup.add(pts);
+    }
     if (vpts.length) {
       const pts = new Points(geo(vpts), mat.vertex);
       pts.renderOrder = 1001;
@@ -172,9 +232,15 @@ export function createNavEditor(ctx: NavEditorContext) {
       pts.renderOrder = 1004;
       zonesGroup.add(pts);
     }
+    if (snapHint) {
+      const h = new Points(geo([snapHint]), mat.snap);
+      h.renderOrder = 1000;
+      zonesGroup.add(h);
+    }
     hud.update();
   }
-  const ringAt = (at: Ring): P3[] | undefined => (at.ring === 0 ? zones[at.zone]?.outline : zones[at.zone]?.holes?.[at.ring - 1]);
+  const ringAt = (at: Ring): P3[] | undefined =>
+    at.ring === 0 ? zones[at.zone]?.outline : at.ring > 0 ? zones[at.zone]?.holes?.[at.ring - 1] : zones[at.zone]?.edges?.[-at.ring - 1];
 
   // ---- Pointage -------------------------------------------------------------------
   const ndcOf = (e: PointerEvent | MouseEvent) => {
@@ -193,29 +259,25 @@ export function createNavEditor(ctx: NavEditorContext) {
   };
   /** Sommet existant sous le pointeur (zones, puis tracé en cours). */
   function vertexAt(e: PointerEvent | MouseEvent): { at: Ring; i: number; p: P3 } | null {
-    for (let zi = 0; zi < zones.length; zi++) {
-      const rings = [zones[zi].outline, ...(zones[zi].holes ?? [])];
-      for (let ri = 0; ri < rings.length; ri++) {
-        const i = rings[ri].findIndex((p) => near(p, e));
-        if (i >= 0) return { at: { zone: zi, ring: ri }, i, p: rings[ri][i] };
+    for (let zi = 0; zi < zones.length; zi++)
+      for (const { ring, pts } of linesOf(zones[zi])) {
+        const i = pts.findIndex((p) => near(p, e));
+        if (i >= 0) return { at: { zone: zi, ring }, i, p: pts[i] };
       }
-    }
     return null;
   }
   function midAt(e: PointerEvent): { at: Ring; i: number } | null {
-    for (let zi = 0; zi < zones.length; zi++) {
-      const rings = [zones[zi].outline, ...(zones[zi].holes ?? [])];
-      for (let ri = 0; ri < rings.length; ri++) {
-        const r = rings[ri];
-        for (let i = 0; i < r.length; i++) {
+    for (let zi = 0; zi < zones.length; zi++)
+      for (const { ring, pts: r, closed } of linesOf(zones[zi])) {
+        const n = closed ? r.length : r.length - 1;
+        for (let i = 0; i < n; i++) {
           const q = r[(i + 1) % r.length];
-          if (near([(r[i][0] + q[0]) / 2, (r[i][1] + q[1]) / 2, (r[i][2] + q[2]) / 2], e, 8)) return { at: { zone: zi, ring: ri }, i };
+          if (near([(r[i][0] + q[0]) / 2, (r[i][1] + q[1]) / 2, (r[i][2] + q[2]) / 2], e, 8)) return { at: { zone: zi, ring }, i };
         }
       }
-    }
     return null;
   }
-  const ringOf = (z: NavZone[], at: Ring) => (at.ring === 0 ? z[at.zone].outline : z[at.zone].holes![at.ring - 1]);
+  const ringOf = (z: NavZone[], at: Ring) => (at.ring === 0 ? z[at.zone].outline : at.ring > 0 ? z[at.zone].holes![at.ring - 1] : z[at.zone].edges![-at.ring - 1]);
   const pick = (e: PointerEvent | MouseEvent) => {
     const p = ctx.pickSurface(ctx.camera(), ndcOf(e));
     return p ? round(p) : null;
@@ -228,6 +290,7 @@ export function createNavEditor(ctx: NavEditorContext) {
     if (undoStack.length > 50) undoStack.shift();
   };
   const emit = () => {
+    autoSplit();
     pushUndo(saved);
     saved = structuredClone(zones);
     redraw();
@@ -255,28 +318,271 @@ export function createNavEditor(ctx: NavEditorContext) {
     picked.clear();
     next.forEach((k) => picked.add(k));
   }
+  /** Sommets à la même position (2 cm près), du même contour ou d'un autre : fusionnés avec celui-ci. */
+  function coincident(at: Ring, i: number): { at: Ring; i: number }[] {
+    const p = ringOf(zones, at)[i];
+    const out: { at: Ring; i: number }[] = [];
+    zones.forEach((z, zi) =>
+      linesOf(z).forEach(({ ring: ri, pts: r }) =>
+        r.forEach((q, k) => {
+          if (zi === at.zone && ri === at.ring && k === i) return;
+          if (Math.abs(q[0] - p[0]) < 0.02 && Math.abs(q[1] - p[1]) < 0.02 && Math.abs(q[2] - p[2]) < 0.02) out.push({ at: { zone: zi, ring: ri }, i: k });
+        }),
+      ),
+    );
+    return out;
+  }
   /**
-   * Sommet lâché près d'un autre (aimantation adaptive) : il prend sa place ; dans le même
-   * anneau, les deux fusionnent (un seul point reste) ; dans un autre, ils restent raccordés.
+   * Aimant pendant le glisser (rayon adaptatif à la distance) : le sommet le plus proche sous le
+   * pointeur, de n'importe quelle forme. Au lâcher : même contour, les deux points n'en font
+   * plus qu'un ; autre forme, ils sont collés et bougent ensemble ensuite.
    */
-  function fuse(at: Ring, i: number, e: PointerEvent) {
-    const ring = ringOf(zones, at);
-    const p = ring[i];
-    for (let zi = 0; zi < zones.length; zi++) {
-      const rings = [zones[zi].outline, ...(zones[zi].holes ?? [])];
-      for (let ri = 0; ri < rings.length; ri++) {
-        const j = rings[ri].findIndex((q, k) => !(zi === at.zone && ri === at.ring && k === i) && near(q, e));
-        if (j < 0) continue;
-        const q = rings[ri][j];
-        if (zi === at.zone && ri === at.ring) {
-          if (ring.length <= 3) return;
-          ring.splice(i, 1);
-          picked.delete(keyOf(at, i));
-          shiftPicked(at, i + 1, -1);
-        } else ring[i] = [...q] as P3;
-        void p;
+  function snapTarget(e: PointerEvent, d: NonNullable<typeof drag>): { at: Ring; i: number; p: P3; side?: number } | null {
+    let best: { at: Ring; i: number; p: P3 } | null = null;
+    let bestD = Infinity;
+    zones.forEach((z, zi) =>
+      linesOf(z).forEach(({ ring: ri, pts: r, closed }) => {
+        const same = zi === d.at.zone && ri === d.at.ring;
+        // Même contour : pas de fusion sous 4 points (il en resterait moins de 3) ; une arête
+        // ne se soude pas sur elle-même.
+        if (same && (!closed || r.length <= 3)) return;
+        r.forEach((q, k) => {
+          if (same && k === d.i) return;
+          if (d.linked.some((l) => l.at.zone === zi && l.at.ring === ri && l.i === k)) return;
+          if (!near(q, e)) return;
+          const sp = screenOf(q);
+          const dd = Math.hypot(sp.x - e.clientX, sp.y - e.clientY);
+          if (dd < bestD) (bestD = dd), (best = { at: { zone: zi, ring: ri }, i: k, p: [...q] as P3 });
+        });
+      }),
+    );
+    // Extrémité d'arête sans sommet visé : elle s'accroche sur un côté (un point y sera ajouté).
+    if (!best && d.at.ring < 0) {
+      const len = ringOf(zones, d.at).length;
+      if (d.i === 0 || d.i === len - 1) {
+        const sd = sideAt(e);
+        if (sd) return { at: sd.at, i: -1, p: sd.p, side: sd.i };
+      }
+    }
+    return best;
+  }
+  /**
+   * Côté de contour ou de trou sous le pointeur (aimant adaptatif) : le segment et le point
+   * visé dessus (hauteur interpolée).
+   */
+  function sideAt(e: PointerEvent | MouseEvent): { at: Ring; i: number; p: P3 } | null {
+    let best: { at: Ring; i: number; p: P3 } | null = null;
+    let bestD = Infinity;
+    zones.forEach((z, zi) =>
+      linesOf(z).forEach(({ ring, pts: r, closed }) => {
+        if (!closed) return;
+        r.forEach((a, i) => {
+          const b = r[(i + 1) % r.length];
+          const sa = screenOf(a);
+          const sb = screenOf(b);
+          if (!sa.front || !sb.front) return;
+          const dx = sb.x - sa.x;
+          const dy = sb.y - sa.y;
+          const l2 = dx * dx + dy * dy;
+          if (l2 < 1) return;
+          const u = Math.min(1, Math.max(0, ((e.clientX - sa.x) * dx + (e.clientY - sa.y) * dy) / l2));
+          if (u < 0.02 || u > 0.98) return;
+          const dd = Math.hypot(sa.x + dx * u - e.clientX, sa.y + dy * u - e.clientY);
+          const mid: P3 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+          if (dd <= snapPx(ctx.camera().position.distanceTo(new Vector3(...mid))) && dd < bestD) {
+            bestD = dd;
+            best = { at: { zone: zi, ring }, i, p: [r2(mid[0]), r2(mid[1]), r2(mid[2])] };
+          }
+        });
+      }),
+    );
+    return best;
+  }
+  /** Point posé sur un côté (2 cm près, vu de dessus) : indice du côté, ou −1. */
+  function sideIndex(r: P3[], p: P3): number {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i];
+      const b = r[(i + 1) % r.length];
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const l2 = dx * dx + dz * dz;
+      if (!l2) continue;
+      const u = ((p[0] - a[0]) * dx + (p[2] - a[2]) * dz) / l2;
+      if (u <= 0 || u >= 1) continue;
+      if (Math.hypot(a[0] + dx * u - p[0], a[2] + dz * u - p[2]) < 0.03) return i;
+    }
+    return -1;
+  }
+  /** Raccorde une extrémité d'arête : point du contour confondu, sinon point ajouté sur le côté. */
+  function anchorEnd(z: NavZone, p: P3) {
+    const rings = [z.outline, ...(z.holes ?? [])];
+    if (rings.some((r) => r.some((q) => sameP(q, p)))) return;
+    for (const r of rings) {
+      const i = sideIndex(r, p);
+      if (i >= 0) {
+        r.splice(i + 1, 0, [...p] as P3);
         return;
       }
+    }
+  }
+  /** Nouvelle arête : rangée dans la zone qu'elle touche (ou qui contient son début). */
+  function attachEdge(pts: P3[]) {
+    const ends = [pts[0], pts.at(-1)!];
+    const touches = (z: NavZone) => ends.some((p) => [z.outline, ...(z.holes ?? [])].some((r) => r.some((q) => sameP(q, p)) || sideIndex(r, p) >= 0));
+    const insideXZ = (p: P3, poly: P3[]) => {
+      let c = false;
+      for (let k = 0, l = poly.length - 1; k < poly.length; l = k++) {
+        const [xi, , zi] = poly[k];
+        const [xj, , zj] = poly[l];
+        if (zi > p[2] !== zj > p[2] && p[0] < ((xj - xi) * (p[2] - zi)) / (zj - zi) + xi) c = !c;
+      }
+      return c;
+    };
+    let z = zones.find(touches) ?? zones.find((q) => insideXZ(pts[0], q.outline)) ?? zones.find((q) => q.id === selected);
+    if (!z) {
+      window.alert('Tracez l’arête dans une zone de marche.');
+      return;
+    }
+    for (const p of ends) anchorEnd(z, p);
+    z.edges = [...(z.edges ?? []), pts.map((p) => [...p] as P3)];
+    lastEdge = { zone: zones.indexOf(z), ring: -z.edges.length };
+    emit();
+  }
+  /** Fusion au lâcher dans le même contour : le point glissé disparaît dans le point visé. */
+  function mergeSameRing(at: Ring, i: number, target: number) {
+    const ring = ringOf(zones, at);
+    const wasPicked = picked.has(keyOf(at, i));
+    picked.delete(keyOf(at, i));
+    ring.splice(i, 1);
+    shiftPicked(at, i + 1, -1);
+    if (wasPicked) picked.add(keyOf(at, target > i ? target - 1 : target));
+  }
+  /** Retire les doublons consécutifs et les « aller-retour » (A → B → A) : côtés de largeur nulle. */
+  function cleanRing(r: P3[]): P3[] {
+    const same = (a: P3, b: P3) => Math.abs(a[0] - b[0]) < 0.02 && Math.abs(a[1] - b[1]) < 0.02 && Math.abs(a[2] - b[2]) < 0.02;
+    const out = r.map((p) => [...p] as P3);
+    let changed = true;
+    while (changed && out.length >= 3) {
+      changed = false;
+      for (let i = 0; i < out.length && out.length >= 3; i++) {
+        const n = out.length;
+        if (same(out[i], out[(i + 1) % n])) {
+          out.splice((i + 1) % n, 1);
+          changed = true;
+          break;
+        }
+        if (same(out[(i + n - 1) % n], out[(i + 1) % n])) {
+          // Pointe d'un aller-retour : on retire la pointe et le retour.
+          const a = i;
+          const b = (i + 1) % n;
+          out.splice(Math.max(a, b), 1);
+          out.splice(Math.min(a, b), 1);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+  function areaXZ(r: P3[]): number {
+    let a = 0;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i];
+      const q = r[(i + 1) % r.length];
+      a += p[0] * q[2] - q[0] * p[2];
+    }
+    return Math.abs(a) / 2;
+  }
+  /**
+   * Deux points non voisins d'un même contour soudés : le contour se coupe au point de soudure
+   * (le tracé qui reliait les deux parties disparaît). Une partie entourée par la plus grande
+   * devient un trou ; une partie extérieure devient une nouvelle zone ; un trou donne deux
+   * trous. Les morceaux sans surface sont retirés.
+   */
+  function splitRing(at: Ring, i: number, t: number) {
+    const z = zones[at.zone];
+    const r = ringOf(zones, at);
+    const a = Math.min(i, t);
+    const b = Math.max(i, t);
+    const parts = [r.slice(a, b), [...r.slice(b), ...r.slice(0, a)]]
+      .map(cleanRing)
+      .filter((p) => p.length >= 3 && areaXZ(p) > 0.05)
+      .sort((p, q) => areaXZ(q) - areaXZ(p));
+    picked.clear();
+    if (at.ring > 0) {
+      const holes = [...(z.holes ?? [])];
+      holes.splice(at.ring - 1, 1, ...parts);
+      z.holes = holes.length ? holes : undefined;
+      if (!z.holes) delete z.holes;
+      return;
+    }
+    if (!parts.length) return;
+    const inside = (p: P3, poly: P3[]) => {
+      let c = false;
+      for (let k = 0, l = poly.length - 1; k < poly.length; l = k++) {
+        const [xi, , zi] = poly[k];
+        const [xj, , zj] = poly[l];
+        if (zi > p[2] !== zj > p[2] && p[0] < ((xj - xi) * (p[2] - zi)) / (zj - zi) + xi) c = !c;
+      }
+      return c;
+    };
+    const [main, ...rest] = parts;
+    // Une partie entourée par la forme principale (contour qui passait autour d'un bâtiment)
+    // devient un trou : la forme reste creuse. Sinon, c'est une forme séparée.
+    const weld = r[i];
+    const probe = (o: P3[]) => {
+      const q = o.find((p) => Math.hypot(p[0] - weld[0], p[2] - weld[2]) > 0.05) ?? o[0];
+      return inside(q, main);
+    };
+    const newHoles = rest.filter(probe);
+    const others = rest.filter((o) => !probe(o));
+    const oldHoles = z.holes ?? [];
+    z.outline = main;
+    const keep = [...oldHoles.filter((h) => !others.some((o) => inside(h[0], o))), ...newHoles];
+    // Arêtes : suivent la partie qui les contient.
+    const edgeProbe = (e: P3[]): P3 => [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2, (e[0][2] + e[1][2]) / 2];
+    const movedEdges = (z.edges ?? []).filter((e) => others.some((o) => inside(edgeProbe(e), o)));
+    if (movedEdges.length) {
+      z.edges = (z.edges ?? []).filter((e) => !movedEdges.includes(e));
+      if (!z.edges.length) delete z.edges;
+    }
+    z.holes = keep.length ? keep : undefined;
+    if (!z.holes) delete z.holes;
+    const taken = new Set(zones.map((q) => q.id));
+    const prefix = z.id.replace(/-?\d+$/, '') || 'zone';
+    const made = others.map((o, k) => {
+      let n = 1;
+      while (taken.has(`${prefix}-${n}`)) n++;
+      const id = `${prefix}-${n}`;
+      taken.add(id);
+      const hs = oldHoles.filter((h) => inside(h[0], o));
+      const es = movedEdges.filter((e) => inside(edgeProbe(e), o));
+      const nz: NavZone = { ...z, id, outline: o, holes: hs.length ? hs : undefined, edges: es.length ? es : undefined };
+      if (!nz.holes) delete nz.holes;
+      if (!nz.edges) delete nz.edges;
+      if (z.name) nz.name = `${z.name} (${k + 2})`;
+      return nz;
+    });
+    zones.splice(at.zone + 1, 0, ...made);
+  }
+  /** Tout contour qui repasse par un même point (deux sommets non voisins soudés) est séparé. */
+  function autoSplit() {
+    const same = (a: P3, b: P3) => Math.abs(a[0] - b[0]) < 0.02 && Math.abs(a[1] - b[1]) < 0.02 && Math.abs(a[2] - b[2]) < 0.02;
+    for (let guard = 0; guard < 50; guard++) {
+      let hit: { at: Ring; i: number; j: number } | null = null;
+      zones.forEach((z, zi) =>
+        [z.outline, ...(z.holes ?? [])].forEach((r, ri) => {
+          const n = r.length;
+          for (let i = 0; i < n && !hit; i++)
+            for (let j = i + 2; j < n && !hit; j++) {
+              if (i === 0 && j === n - 1) continue;
+              if (same(r[i], r[j])) hit = { at: { zone: zi, ring: ri }, i, j };
+            }
+        }),
+      );
+      if (!hit) return;
+      const h = hit as { at: Ring; i: number; j: number };
+      splitRing(h.at, h.i, h.j);
     }
   }
   /** Supprime les sommets sélectionnés ; un anneau de moins de 3 points disparaît (une zone sans contour aussi). */
@@ -290,11 +596,18 @@ export function createNavEditor(ctx: NavEditorContext) {
     }
     const deadZones = new Set<number>();
     const deadHoles = new Map<number, Set<number>>();
+    const deadEdges = new Map<number, Set<number>>();
     for (const [rk, idx] of byRing) {
       const [zone, ring] = rk.split(':').map(Number);
-      const r = ringOf(zones, { zone, ring });
+      const r = ringAt({ zone, ring });
       if (!r) continue;
       const left = r.length - new Set(idx).size;
+      if (ring < 0) {
+        // Arête : retirée sous 2 points.
+        if (left < 2) deadEdges.set(zone, new Set([...(deadEdges.get(zone) ?? []), -ring - 1]));
+        else for (const i of [...new Set(idx)].sort((a, b) => b - a)) r.splice(i, 1);
+        continue;
+      }
       if (left < 3) {
         if (ring === 0) deadZones.add(zone);
         else deadHoles.set(zone, new Set([...(deadHoles.get(zone) ?? []), ring - 1]));
@@ -309,6 +622,8 @@ export function createNavEditor(ctx: NavEditorContext) {
     zones = zones
       .map((z, zi) => (deadHoles.has(zi) ? { ...z, holes: z.holes?.filter((_, hi) => !deadHoles.get(zi)!.has(hi)) } : z))
       .map((z) => (z.holes && !z.holes.length ? { ...z, holes: undefined } : z))
+      .map((z, zi) => (deadEdges.has(zi) ? { ...z, edges: z.edges?.filter((_, ei) => !deadEdges.get(zi)!.has(ei)) } : z))
+      .map((z) => (z.edges && !z.edges.length ? { ...z, edges: undefined } : z))
       .filter((_, zi) => !deadZones.has(zi));
     picked.clear();
     emit();
@@ -384,9 +699,12 @@ export function createNavEditor(ctx: NavEditorContext) {
         id = `${prefix}-${n}`;
         taken.add(id);
       }
-      const z: NavZone = { ...base, id, outline, holes: holes.length ? holes : undefined };
+      // Arêtes des formes d'origine : gardées sur la première forme obtenue.
+      const edges = k ? [] : src.flatMap((q) => q.edges ?? []);
+      const z: NavZone = { ...base, id, outline, holes: holes.length ? holes : undefined, edges: edges.length ? edges : undefined };
       if (k && base.name) z.name = `${base.name} (${k + 1})`;
       if (!z.holes) delete z.holes;
+      if (!z.edges) delete z.edges;
       return z;
     });
     const at = idx[0];
@@ -463,6 +781,11 @@ export function createNavEditor(ctx: NavEditorContext) {
         update();
       },
     );
+    const edgeBtn = btn(
+      'Arête : tracer une ligne dans la zone (départ et arrivée sur le contour pour découper la pente)',
+      icon('<path d="M4 18 10 8l5 6 5-9"/><circle cx="4" cy="18" r="1.8" fill="currentColor"/><circle cx="10" cy="8" r="1.8" fill="currentColor"/><circle cx="15" cy="14" r="1.8" fill="currentColor"/><circle cx="20" cy="5" r="1.8" fill="currentColor"/>'),
+      () => (draft?.edge ? finishDraft(false) : startEdge()),
+    );
     const selBtn = btn(
       'Sélection : tirer un rectangle pour sélectionner les points (Maj : ajouter)',
       icon('<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>'),
@@ -511,7 +834,8 @@ export function createNavEditor(ctx: NavEditorContext) {
       if (ops.parentElement !== h) h.appendChild(ops);
     }
     function update() {
-      const canRect = !!draft || !!onRect;
+      reportPick();
+      const canRect = draft ? !draft.edge : !!onRect;
       const show = active && (zones.length > 0 || !!draft || !!onRect);
       if (show) mount();
       box.style.display = bar.style.display = show ? '' : 'none';
@@ -521,6 +845,10 @@ export function createNavEditor(ctx: NavEditorContext) {
       rectBtn.style.background = rectTool ? '#20c997' : '#16181d';
       rectBtn.setAttribute('aria-pressed', String(rectTool));
       selBtn.style.display = zones.length ? '' : 'none';
+      edgeBtn.style.display = edgesOn && onEdit && zones.length && (!draft || draft.edge) ? '' : 'none';
+      edgeBtn.style.background = draft?.edge ? COLORS.edge : '#16181d';
+      edgeBtn.style.color = draft?.edge ? '#16181d' : '#fff';
+      edgeBtn.setAttribute('aria-pressed', String(!!draft?.edge));
       delBtn.style.display = zones.length ? '' : 'none';
       selBtn.style.background = marqueeTool ? '#ff8a00' : '#16181d';
       selBtn.setAttribute('aria-pressed', String(marqueeTool));
@@ -555,6 +883,22 @@ export function createNavEditor(ctx: NavEditorContext) {
       if (lastZone) z ??= zones.find((x) => x.id === lastZone);
       z ??= zones.find((x) => x.id === selected);
       const lines: string[] = [`<b style="color:#ff8a00">Points sélectionnés : ${picked.size}</b>`];
+      // Arête : celle du tracé en cours, du dernier point sélectionné, ou la dernière tracée.
+      const lastAt = last ? parseKey(last).at : null;
+      const edgePts = draft?.edge ? (draft.cursor ? [...draft.points, draft.cursor] : draft.points) : lastAt && lastAt.ring < 0 ? ringAt(lastAt) : !picked.size && !pickedZones.size && lastEdge ? ringAt(lastEdge) : undefined;
+      if (edgePts && edgePts.length >= 2) {
+        let len = 0;
+        let flat = 0;
+        for (let k = 1; k < edgePts.length; k++) {
+          const a = edgePts[k - 1];
+          const b = edgePts[k];
+          len += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+          flat += Math.hypot(b[0] - a[0], b[2] - a[2]);
+        }
+        const rise = edgePts.at(-1)![1] - edgePts[0][1];
+        lines.push(`<span style="color:${COLORS.edge}">Arête : ${fmt(len, 2)} m · ${edgePts.length} points</span>`);
+        lines.push(`<span style="color:${COLORS.edge}">Dénivelé : ${rise >= 0 ? '+' : ''}${fmt(rise, 2)} m · pente ${flat > 0 ? fmt((Math.abs(rise) / flat) * 100) : '0'} %</span>`);
+      } else if (draft?.edge) lines.push(`<span style="color:${COLORS.edge}">Arête : cliquez un point ou un côté du contour pour commencer</span>`);
       if (pickedZones.size) lines.push(`<b style="color:#ff8a00">Formes sélectionnées : ${pickedZones.size}</b>`);
       const ring = z?.outline ?? draft?.points;
       if (ring?.length) {
@@ -577,7 +921,16 @@ export function createNavEditor(ctx: NavEditorContext) {
 
   // ---- Tracé d'un contour ---------------------------------------------------------
   /** `open` : Entrée termine une ligne ouverte (2 points au moins) ; un clic sur le 1er point la ferme. */
-  let draft: { points: P3[]; resolve: (r: P3[] | null, closed: boolean) => void; cursor: P3 | null; open?: boolean } | null = null;
+  let draft: { points: P3[]; resolve: (r: P3[] | null, closed: boolean) => void; cursor: P3 | null; open?: boolean; edge?: boolean } | null = null;
+  /** Tracé d'une arête : ligne ouverte, terminée en touchant un point ou un côté (ou Entrée). */
+  function startEdge() {
+    cancel();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    picked.clear();
+    pickedZones.clear();
+    draft = { points: [], cursor: null, open: true, edge: true, resolve: (pts) => pts && attachEdge(pts) };
+    redraw();
+  }
   function drawDraft() {
     clearGroup(draftGroup);
     hud.update();
@@ -635,7 +988,17 @@ export function createNavEditor(ctx: NavEditorContext) {
 
   // ---- Gestes ---------------------------------------------------------------------
   let down: { x: number; y: number } | null = null;
-  let drag: { at: Ring; i: number; insert: boolean; moved: boolean; shift: boolean } | null = null;
+  /** `linked` : sommets fusionnés avec celui-ci (même position, autres contours) : ils bougent ensemble. */
+  let drag: {
+    at: Ring;
+    i: number;
+    insert: boolean;
+    moved: boolean;
+    shift: boolean;
+    linked: { at: Ring; i: number }[];
+    /** Sommet attrapé par l'aimant (fusion au lâcher) ; `side` : côté où ajouter un point. */
+    target: { at: Ring; i: number; p: P3; side?: number } | null;
+  } | null = null;
   /** Outil « sélection » : cliquer-glisser tire un rectangle qui sélectionne les sommets. */
   let marqueeTool = false;
   /** Rectangle projeté : remplit le tracé en cours, sinon crée une forme (voir `setRectHandler`). */
@@ -711,7 +1074,7 @@ export function createNavEditor(ctx: NavEditorContext) {
       el.style.cssText = 'position:fixed;z-index:50;pointer-events:none;border:2px dashed #20c997;background:rgba(32,201,151,.14)';
       document.body.appendChild(el);
       rect = { x: e.clientX, y: e.clientY, el };
-      dom.setPointerCapture(e.pointerId);
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     if (draft || pathTest) return;
@@ -720,8 +1083,8 @@ export function createNavEditor(ctx: NavEditorContext) {
     if (v) {
       e.stopPropagation();
       e.stopImmediatePropagation();
-      drag = { at: v.at, i: v.i, insert: false, moved: false, shift: e.shiftKey };
-      dom.setPointerCapture(e.pointerId);
+      drag = { at: v.at, i: v.i, insert: false, moved: false, shift: e.shiftKey, linked: coincident(v.at, v.i), target: null };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     if (marqueeTool) {
@@ -731,7 +1094,7 @@ export function createNavEditor(ctx: NavEditorContext) {
       el.style.cssText = 'position:fixed;z-index:50;pointer-events:none;border:1px dashed #ff8a00;background:rgba(255,138,0,.12)';
       document.body.appendChild(el);
       marquee = { x: e.clientX, y: e.clientY, add: e.shiftKey, el };
-      dom.setPointerCapture(e.pointerId);
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     const m = midAt(e);
@@ -742,9 +1105,9 @@ export function createNavEditor(ctx: NavEditorContext) {
       const a = r[m.i];
       const b = r[(m.i + 1) % r.length];
       r.splice(m.i + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
-      drag = { at: m.at, i: m.i + 1, insert: true, moved: false, shift: false };
+      drag = { at: m.at, i: m.i + 1, insert: true, moved: false, shift: false, linked: [], target: null };
       shiftPicked(m.at, m.i + 1, 1);
-      dom.setPointerCapture(e.pointerId);
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       redraw();
     }
   };
@@ -770,9 +1133,12 @@ export function createNavEditor(ctx: NavEditorContext) {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (!drag || !dragPending) return;
-        const p = pick(dragPending);
+        drag.target = snapTarget(dragPending, drag);
+        snapHint = drag.target?.p ?? null;
+        const p = drag.target ? ([...drag.target.p] as P3) : pick(dragPending);
         if (p) {
           ringOf(zones, drag.at)[drag.i] = p;
+          for (const l of drag.linked) ringOf(zones, l.at)[l.i] = [...p] as P3;
           redraw();
         }
       });
@@ -781,7 +1147,7 @@ export function createNavEditor(ctx: NavEditorContext) {
     if (rect) {
       const m = rect;
       rect = null;
-      dom.releasePointerCapture?.(e.pointerId);
+      (e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId);
       down = null;
       const x0 = Math.min(m.x, e.clientX);
       const x1 = Math.max(m.x, e.clientX);
@@ -819,7 +1185,7 @@ export function createNavEditor(ctx: NavEditorContext) {
       const m = marquee;
       marquee = null;
       m.el.remove();
-      dom.releasePointerCapture?.(e.pointerId);
+      (e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId);
       down = null;
       const x0 = Math.min(m.x, e.clientX);
       const x1 = Math.max(m.x, e.clientX);
@@ -840,8 +1206,9 @@ export function createNavEditor(ctx: NavEditorContext) {
     if (drag) {
       const d = drag;
       drag = null;
-      dom.releasePointerCapture?.(e.pointerId);
+      (e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId);
       down = null;
+      snapHint = null;
       if (!d.moved && !d.insert) {
         // Clic sur un sommet : sélection (Maj : ajoute ou retire).
         const k = keyOf(d.at, d.i);
@@ -854,7 +1221,18 @@ export function createNavEditor(ctx: NavEditorContext) {
         redraw();
         return;
       }
-      if (d.moved) fuse(d.at, d.i, e);
+      const t = d.moved ? d.target : null;
+      // Même contour : un voisin direct n'en fait plus qu'un ; sinon le contour se referme
+      // en deux formes séparées au point de soudure.
+      if (t && t.side !== undefined) {
+        const r = ringOf(zones, t.at);
+        r.splice(t.side + 1, 0, [...t.p] as P3);
+        shiftPicked(t.at, t.side + 1, 1);
+      } else if (t && t.at.ring >= 0 && t.at.zone === d.at.zone && t.at.ring === d.at.ring) {
+        const n = ringOf(zones, d.at).length;
+        if (t.i === (d.i + 1) % n || d.i === (t.i + 1) % n) mergeSameRing(d.at, d.i, t.i);
+
+      }
       emit();
       return;
     }
@@ -883,12 +1261,17 @@ export function createNavEditor(ctx: NavEditorContext) {
       }
     }
     if (draft) {
-      if (draft.points.length >= 3 && near(draft.points[0], e)) return finishDraft(true, true);
-      // Aimantation : un sommet existant est repris tel quel (raccord entre zones).
-      const p = vertexAt(e)?.p ?? draft.points.find((q) => near(q, e)) ?? pick(e);
+      if (!draft.edge && draft.points.length >= 3 && near(draft.points[0], e)) return finishDraft(true, true);
+      // Aimantation : un sommet existant est repris tel quel (raccord entre zones) ; une arête
+      // s'accroche aussi sur un côté.
+      const v = vertexAt(e)?.p;
+      const sd = draft.edge && !v ? sideAt(e)?.p : undefined;
+      const p = v ?? sd ?? draft.points.find((q) => near(q, e)) ?? pick(e);
       if (p) {
         draft.points.push([...p] as P3);
         draft.cursor = null;
+        // Arête : touchée sur un point ou un côté après le départ, elle est terminée.
+        if (draft.edge && draft.points.length >= 2 && (v || sd)) return finishDraft(true);
         drawDraft();
       }
       return;
@@ -948,6 +1331,26 @@ export function createNavEditor(ctx: NavEditorContext) {
   dom.addEventListener('pointerdown', onDown, { capture: true });
   dom.addEventListener('pointermove', onMove);
   dom.addEventListener('pointerup', onUp);
+  // Carte ouverte : ses gestes passent d'abord par l'outil (phase de capture), qui garde
+  // ceux qu'il prend (sommet, rectangle…) ; les autres déplacent ou tournent la carte.
+  let extra: HTMLElement | null = null;
+  const attachExtra = () => {
+    const el = ctx.extraDom?.() ?? null;
+    if (el === extra) return;
+    detachExtra();
+    extra = el;
+    if (!el) return;
+    el.addEventListener('pointerdown', onDown, { capture: true });
+    el.addEventListener('pointermove', onMove, { capture: true });
+    el.addEventListener('pointerup', onUp, { capture: true });
+  };
+  const detachExtra = () => {
+    if (!extra) return;
+    extra.removeEventListener('pointerdown', onDown, { capture: true });
+    extra.removeEventListener('pointermove', onMove, { capture: true });
+    extra.removeEventListener('pointerup', onUp, { capture: true });
+    extra = null;
+  };
   // Capture : Entrée ne doit pas aussi activer le bouton du panneau qui a le focus.
   window.addEventListener('keydown', onKey, { capture: true });
 
@@ -966,9 +1369,19 @@ export function createNavEditor(ctx: NavEditorContext) {
     get active() {
       return active;
     },
+    /** Repères dessinés dans la scène (zones, tracé en cours, chemin). */
+    get helpers() {
+      return group;
+    },
+    /** La carte s'ouvre ou se ferme : ses gestes passent (ou non) par l'outil. */
+    syncSurface() {
+      if (active) attachExtra();
+    },
     /** Affiche les zones et active les gestes de dessin ; `edit` reçoit chaque retouche. */
     setActive(on: boolean, edit?: (def: NavigationDef | undefined) => void) {
       active = on;
+      if (on) attachExtra();
+      else detachExtra();
       group.visible = on;
       onEdit = on ? (edit ?? null) : null;
       if (!on) {
@@ -979,6 +1392,9 @@ export function createNavEditor(ctx: NavEditorContext) {
         undoStack.length = 0;
         marqueeTool = false;
         rectTool = false;
+        // Réglages propres à l'outil qui ferme (calques) : l'outil suivant repart des défauts.
+        zoneColors = null;
+        onPick = null;
       }
       hud.update();
     },
@@ -986,11 +1402,13 @@ export function createNavEditor(ctx: NavEditorContext) {
     setZones(def: NavigationDef | undefined) {
       const next = structuredClone(def?.zones ?? []);
       // Sélection gardée si la forme des anneaux ne change pas (retour d'une retouche).
-      const same = next.length === zones.length && next.every((z, i) => z.outline.length === zones[i].outline.length && (z.holes?.length ?? 0) === (zones[i].holes?.length ?? 0));
+      const same =
+        next.length === zones.length &&
+        next.every((z, i) => z.outline.length === zones[i].outline.length && (z.holes?.length ?? 0) === (zones[i].holes?.length ?? 0) && (z.edges?.length ?? 0) === (zones[i].edges?.length ?? 0));
       if (!same) picked.clear();
       // Changement venu du panneau (zone tracée, supprimée…) : annulable aussi ; l'écho d'une retouche ne compte pas.
       // Signature à 5 cm près : les allers-retours de coordonnées (géoréférencement) ne comptent pas.
-      const sig = (list: NavZone[]) => JSON.stringify(list.map((z) => [z.id, [z.outline, ...(z.holes ?? [])].map((r) => r.map((q) => q.map((v) => Math.round(v * 20))))]));
+      const sig = (list: NavZone[]) => JSON.stringify(list.map((z) => [z.id, linesOf(z).map((l) => l.pts.map((q) => q.map((v) => Math.round(v * 20))))]));
       if (active && sig(next) !== sig(saved)) pushUndo(saved);
       saved = structuredClone(next);
       zones = next;
@@ -1042,6 +1460,23 @@ export function createNavEditor(ctx: NavEditorContext) {
       onRect = fn;
       hud.update();
     },
+    /** Couleur de chaque forme (calques vectoriels) ; null : couleurs des zones de marche. */
+    setColors(map: Record<string, string> | null) {
+      zoneColors = map;
+      redraw();
+    },
+    /** Forme désignée par la sélection (clic sur un point : toute sa forme). */
+    setPickHandler(fn: ((id: string | null) => void) | null) {
+      onPick = fn;
+      pickedSent = undefined;
+      reportPick();
+    },
+    /** Outil « Arête » proposé dans la barre (zones de marche). */
+    setEdgeTool(on: boolean) {
+      edgesOn = on;
+      if (!on && draft?.edge) finishDraft(false);
+      hud.update();
+    },
     /** Nombre de points du tracé en cours (null : pas de tracé). */
     draftCount: () => draft?.points.length ?? null,
     cancel,
@@ -1051,6 +1486,7 @@ export function createNavEditor(ctx: NavEditorContext) {
       dom.removeEventListener('pointerdown', onDown, { capture: true });
       dom.removeEventListener('pointermove', onMove);
       dom.removeEventListener('pointerup', onUp);
+      detachExtra();
       window.removeEventListener('keydown', onKey, { capture: true });
       clearGroup(zonesGroup);
       clearGroup(draftGroup);

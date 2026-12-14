@@ -209,7 +209,78 @@ export interface MapView {
   /** Cadre (m) avant zoom. Murs seulement (plan et plafonds : emprise du Panthéon). */
   width: number;
   height: number;
+  /**
+   * Orientation libre (réglages : Expérience › Mode carte) : la caméra tourne autour du
+   * point de la vue (rotation automatique, inclinaison). Absent : figée (plan, murs, plafonds
+   * comme avant). Jamais pour les plafonds.
+   */
+  free?: boolean;
+  /** Orientation prise sur la carte (degrés) : remplace celle du type de vue. Le plan de coupe reste celui du type. */
+  orient?: { az: number; el: number };
+  /** Zoom de départ (absent : 1, la vue entière). */
+  zoom?: number;
+  /** Rotation automatique coupée pour cette vue (orientation libre). */
+  spin?: false;
+  /** Points des œuvres masqués dans cette vue. */
+  dots?: false;
+  /** Ancienne coupe (plan passant par le point de la vue) ; faux : aucune. Remplacée par `cuts`. */
+  cut?: false;
+  /**
+   * Découpes de Rendu (formes « cylindre ») appliquées dans cette vue, visées sur le point de
+   * focus comme en vue extérieure : tout ce qui est entre la caméra et le point est retiré.
+   */
+  cuts?: string[];
+  /** Carte IGN affichée dans cette vue (absent : non). */
+  ign?: true;
+  /** Objets affichés (true) ou masqués (false) dans cette vue ; absent : réglage « Carte » de l'objet. */
+  objects?: Record<string, boolean>;
+  /**
+   * Couches stratigraphiques sous le tracé de découpe (carte IGN masquée) : le maillage du
+   * raccord est coupé net au tracé, et ses bords descendent en couches (Interface › Carte).
+   */
+  strata?: true;
+  /** Calques vectoriels affichés dans cette vue (identifiants ; absent : aucun). */
+  layers?: string[];
 }
+
+/** Couches stratigraphiques de la carte : profondeur et couleurs le long de la profondeur. */
+export interface StrataDef {
+  /**
+   * Socle (m) sous le point le plus bas du tracé : le bloc va du point le plus haut du sol à
+   * celui le plus bas, plus ce socle.
+   */
+  depth: number;
+  /** Couleurs selon l'altitude : 0 au point le plus haut, 1 au bas du socle, #rrggbb. */
+  stops: { at: number; color: string }[];
+  /** Couches nettes (sinon dégradé entre les couleurs). */
+  hard?: boolean;
+}
+
+export const DEFAULT_STRATA: StrataDef = {
+  depth: 1,
+  stops: [
+    { at: 0, color: '#4a3a2a' },
+    { at: 0.12, color: '#6b4f33' },
+    { at: 0.35, color: '#9a7449' },
+    { at: 0.65, color: '#b39b78' },
+    { at: 1, color: '#77736c' },
+  ],
+};
+
+/** Mode carte (Expérience) : caméra orthogonale des vues à orientation libre. */
+export interface MapMode {
+  /** Rotation automatique autour du point de la vue après une inactivité. */
+  autoRotate: { enabled: boolean; afterMs: number; /** degrés par seconde */ speed: number };
+  /** Zoom (1 : la vue entière) : minimum et maximum. */
+  zoomMin: number;
+  zoomMax: number;
+  /** Inclinaison la plus basse (degrés au-dessus de l'horizon) : jamais sous le sol. */
+  minElevationDeg: number;
+  /** Clic sur la carte : la vue glisse pour centrer l'endroit cliqué. */
+  clickMove: boolean;
+}
+
+export const DEFAULT_MAP_MODE: MapMode = { autoRotate: { enabled: true, afterMs: 6000, speed: 4 }, zoomMin: 1, zoomMax: 14, minElevationDeg: 25, clickMove: true };
 
 export interface MapConfig {
   title: string;
@@ -222,6 +293,26 @@ export interface MapConfig {
   planRotationMobile: number;
   /** Vues dans l'ordre des vignettes : plan, vues de face, plafonds. */
   views: MapView[];
+  /** Couches stratigraphiques (vues qui les affichent). Absent : réglages par défaut. */
+  strata?: StrataDef;
+  /**
+   * Données du lieu en direct (Open-Meteo) dans la carte ; absent : masquées. Chaque bloc
+   * s'affiche sauf s'il vaut faux.
+   */
+  hud?: MapHud;
+}
+
+export interface MapHud {
+  /** Température, ciel, humidité, heure locale. */
+  weather?: false;
+  /** Courbe des températures du jour. */
+  chart?: false;
+  /** Rose du vent (direction, vitesse). */
+  wind?: false;
+  /** Lever et coucher du soleil, position du soleil. */
+  sun?: false;
+  /** Qualité de l'air (indice européen, particules, ozone). */
+  air?: false;
 }
 
 export interface UiConfig {
@@ -476,8 +567,8 @@ export interface ScenarioConfig {
   intro: IntroConfig;
   /** Boucle d'attente : à l'accueil (avant le premier geste) et sur inactivité en vue extérieure. */
   loop: { enabled: boolean; shots: Shot[]; cut: string[] };
-  /** Mode où arrive le visiteur après l'accueil. */
-  firstMode: ModeId;
+  /** Mode où arrive le visiteur après l'accueil (map : la carte, ouverte sur la vue extérieure). */
+  firstMode: ModeId | 'map';
   orbit: OrbitMode;
   tour: TourMode;
   motion: MotionMode;
@@ -488,6 +579,8 @@ export interface ScenarioConfig {
   blend: { durationMs: number; cut: string[]; cutFade: Record<string, number> };
   /** Déplacement au sol (absent : réglages par défaut). */
   walk?: WalkMode;
+  /** Mode carte (absent : réglages par défaut). */
+  map?: MapMode;
 }
 
 /** Écran de démarrage : titre, description, image de fond, bouton (« Entrer »). */

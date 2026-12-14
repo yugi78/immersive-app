@@ -7,6 +7,7 @@ import {
   HalfFloatType,
   DataUtils,
   LinearFilter,
+  Matrix4,
   Mesh,
   RGBAFormat,
   type Texture,
@@ -407,7 +408,21 @@ export function createScanFade() {
     uScanFadeBox: { value: new Vector4(0, 0, 1, 1) },
     uScanFadeN: { value: 1 },
     uScanFadeWidth: { value: 0 },
+    uScanFadeHard: { value: 0 },
+    /** Caméra du dessin des splats (leur centre est en repère vue dans le shader de Spark). */
+    uScanFadeCamWorld: { value: new Matrix4() },
   };
+  /** Largeur du fondu demandée (rétablie quand la coupe nette s'arrête). */
+  let width = 0;
+  /** Coupe nette (0–1) : 1 au tracé, sinon le fondu réglé se resserre vers le tracé. */
+  let hard = 0;
+  let ready = false;
+  function applyWidth() {
+    const on = ready && (width > 0 || hard > 0);
+    const full = hard >= 0.999;
+    uniforms.uScanFadeHard.value = on && full ? 1 : 0;
+    uniforms.uScanFadeWidth.value = on ? (full ? 1 : Math.max(width * (1 - hard), 0.05)) : 0;
+  }
   const done = new WeakSet<Material>();
   let root: Object3D | null = null;
 
@@ -430,7 +445,8 @@ varying vec2 vScanFadeXZ;
 uniform sampler2D uScanFade;
 uniform vec4 uScanFadeBox;
 uniform float uScanFadeN;
-uniform float uScanFadeWidth;`,
+uniform float uScanFadeWidth;
+uniform float uScanFadeHard;`,
         )
         .replace(
           'void main() {',
@@ -442,10 +458,15 @@ uniform float uScanFadeWidth;`,
     vec2 ff = fp - floor(fp);
     float d = mix(mix(texelFetch(uScanFade, f0, 0).r, texelFetch(uScanFade, f0 + ivec2(1, 0), 0).r, ff.x),
                   mix(texelFetch(uScanFade, f0 + ivec2(0, 1), 0).r, texelFetch(uScanFade, f0 + ivec2(1, 1), 0).r, ff.x), ff.y);
-    float keep = 1.0 - smoothstep(0.0, uScanFadeWidth, d);
-    // Bruit de gradient entrelacé (fixe à l'écran) : trame régulière, sans motif visible.
-    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    if (keep <= n) discard;
+    if (uScanFadeHard > 0.5) {
+      // Coupe nette (carte, couches stratigraphiques) : rien au-delà du tracé.
+      if (d > 0.0) discard;
+    } else {
+      float keep = 1.0 - smoothstep(0.0, uScanFadeWidth, d);
+      // Bruit de gradient entrelacé (fixe à l'écran) : trame régulière, sans motif visible.
+      float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (keep <= n) discard;
+    }
   }`,
         );
     };
@@ -453,15 +474,65 @@ uniform float uScanFadeWidth;`,
     m.needsUpdate = true;
   }
 
+  /**
+   * Splats (moteur Spark) : chaque splat dont le centre sort du tracé est retiré, comme le
+   * maillage du raccord — net en coupe nette, tramé (par splat) sur la largeur du fondu sinon.
+   */
+  function applyToSpark(s: Object3D & { material: Material }) {
+    const mat = s.material as unknown as { vertexShader: string; uniforms: Record<string, unknown>; needsUpdate: boolean };
+    const vs = mat.vertexShader;
+    const at = 'vRgba = rgba;\n';
+    if (!vs.includes(at) || !/uint splatIndex = /.test(vs) || !vs.includes('viewCenter')) {
+      console.warn('[raccord] shader Spark inattendu : splats non coupés par le tracé');
+      return;
+    }
+    const head = vs.indexOf('void main');
+    mat.vertexShader = `${vs.slice(0, head)}uniform sampler2D uScanFade;
+uniform vec4 uScanFadeBox;
+uniform float uScanFadeN;
+uniform float uScanFadeWidth;
+uniform float uScanFadeHard;
+uniform mat4 uScanFadeCamWorld;
+${vs.slice(head)}`.replace(
+      at,
+      `${at}    if (uScanFadeWidth > 0.0) {
+      vec2 sfXZ = (uScanFadeCamWorld * vec4(viewCenter, 1.0)).xz;
+      vec2 sfP = (sfXZ - uScanFadeBox.xy) / uScanFadeBox.zw * uScanFadeN - 0.5;
+      if (any(lessThan(sfP, vec2(0.0))) || any(greaterThanEqual(sfP, vec2(uScanFadeN - 1.0)))) return;
+      ivec2 sf0 = ivec2(floor(sfP));
+      vec2 sff = sfP - floor(sfP);
+      float sfD = mix(mix(texelFetch(uScanFade, sf0, 0).r, texelFetch(uScanFade, sf0 + ivec2(1, 0), 0).r, sff.x),
+                      mix(texelFetch(uScanFade, sf0 + ivec2(0, 1), 0).r, texelFetch(uScanFade, sf0 + ivec2(1, 1), 0).r, sff.x), sff.y);
+      if (uScanFadeHard > 0.5) {
+        if (sfD > 0.0) return;
+      } else {
+        float sfKeep = 1.0 - smoothstep(0.0, uScanFadeWidth, sfD);
+        float sfN = float((splatIndex * 2654435761u) >> 8u) / 16777216.0;
+        if (sfKeep <= sfN) return;
+      }
+    }
+`,
+    );
+    Object.assign(mat.uniforms, uniforms);
+    mat.needsUpdate = true;
+    const prev = s.onBeforeRender.bind(s);
+    s.onBeforeRender = (renderer, scene, camera, ...rest) => {
+      if (uniforms.uScanFadeWidth.value > 0) uniforms.uScanFadeCamWorld.value.copy(camera.matrixWorld);
+      prev(renderer, scene, camera, ...rest);
+    };
+  }
+
   return {
+    applyToSpark,
     /** Champ de raccord, largeur du fondu (0 : aucun) et maillage concerné. */
-    set(field: BlendField | null, width: number, target: Object3D | null) {
-      const on = !!field && width > 0 && !!target;
+    set(field: BlendField | null, w: number, target: Object3D | null) {
+      width = w;
       // Ancien maillage : fondu coupé (ses matériaux gardent l'injection, inactive).
       if (root && root !== target) uniforms.uScanFadeWidth.value = 0;
       root = target;
-      uniforms.uScanFadeWidth.value = on ? width : 0;
-      if (!on) return;
+      ready = !!field && !!target;
+      applyWidth();
+      if (!ready) return;
       uniforms.uScanFade.value = field!.texture;
       uniforms.uScanFadeBox.value.copy(field!.box);
       uniforms.uScanFadeN.value = field!.size;
@@ -470,6 +541,20 @@ uniform float uScanFadeWidth;`,
         if (!mesh.isMesh) return;
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) inject(m);
       });
+    },
+    /**
+     * Coupe nette au tracé (carte, vue avec couches stratigraphiques) : le maillage est retiré
+     * dès qu'on sort du tracé, sans fondu. Désactivée : le fondu réglé revient.
+     */
+    setHard(on: boolean | number) {
+      const k = typeof on === 'number' ? Math.min(Math.max(on, 0), 1) : on ? 1 : 0;
+      if (k === hard) return;
+      hard = k;
+      applyWidth();
+    },
+    /** La coupe nette est-elle possible (champ de raccord et maillage prêts) ? */
+    get ready() {
+      return ready;
     },
   };
 }

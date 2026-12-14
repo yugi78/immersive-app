@@ -1,6 +1,7 @@
 import { createUsePuck, type CustomField } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_EDGE_RANGE, DEFAULT_FADE, DEFAULT_TURN, defaultRanges, MODES, modeLabel, newTransition, TRANSITIONS } from '../viewer/config/scenario';
+import { DEFAULT_MAP_MODE, type MapMode, type MapView } from '../viewer/config/types';
 import type { CutPreset, ModeId, ModeTransition, Passage, PassageId, ScenarioConfig, TransitionId, Vec3, WalkMode } from '../viewer/config/types';
 import { DEFAULT_REVEAL, DEFAULT_WALK, DEFAULT_WALK_EASE, type WalkReveal } from '../viewer/config/types';
 import { playableShots, playableZones } from '../viewer/config/motion';
@@ -12,6 +13,7 @@ import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { Button, GizmoButton, XYZ } from './tourFields';
 import { useStructure } from './structureStore';
+import { FocusFields, useMapFocus } from './mapFields';
 import { isSplat } from '../viewer/config/scene-model';
 
 /**
@@ -463,6 +465,84 @@ function RevealFields({ walk, onChange, readOnly }: { walk: WalkMode; onChange: 
   );
 }
 
+/** Mode carte : caméra orthogonale des vues à orientation libre (Interface › Carte). */
+/**
+ * Point de focus de la vue affichée par la carte (sinon de la première) : il se règle vue par
+ * vue (Interface › Carte › Points de vue) ; repris ici pour le voir et l'ajuster sur place.
+ */
+function MapFocusOfView({ readOnly }: { readOnly?: boolean }) {
+  const views = usePuck((st) => st.appState.data.root?.props?.mapViews) as MapView[] | undefined;
+  const dispatch = usePuck((st) => st.dispatch);
+  const focus = useMapFocus();
+  const i = focus.view >= 0 ? focus.view : 0;
+  const v = views?.[i];
+  if (!v) return null;
+  const patch = (p: Partial<MapView>) =>
+    dispatch({
+      type: 'setData',
+      data: (prev) => {
+        const list = [...(((prev.root?.props as { mapViews?: MapView[] })?.mapViews ?? []) as MapView[])];
+        if (list[i]) list[i] = { ...list[i], ...p };
+        return { ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), mapViews: list } } };
+      },
+    });
+  return (
+    <>
+      <span className="bo-scn__help">
+        Vue « {v.name} »{focus.view >= 0 ? ' (affichée)' : ' (première vue)'} : les autres se règlent dans Interface › Carte › Points de vue.
+      </span>
+      <FocusFields v={v} onPatch={patch} live={focus.view === i ? focus.focus : null} readOnly={readOnly} />
+    </>
+  );
+}
+
+function MapModeCard({ map, onChange, readOnly }: { map: MapMode | undefined; onChange: (v: MapMode) => void; readOnly?: boolean }) {
+  const viewer = useViewer();
+  const m = { ...DEFAULT_MAP_MODE, ...map, autoRotate: { ...DEFAULT_MAP_MODE.autoRotate, ...map?.autoRotate } };
+  const set = (v: Partial<MapMode>) => onChange({ ...m, ...v });
+  const rot = (v: Partial<MapMode['autoRotate']>) => set({ autoRotate: { ...m.autoRotate, ...v } });
+  return (
+    <Card
+      icon={<Icon.map size={15} />}
+      tone="control"
+      title="Carte"
+      summary={`Vue orthogonale · zoom ×${m.zoomMin}–×${m.zoomMax}${m.autoRotate.enabled ? ` · rotation après ${fmtS(m.autoRotate.afterMs)}` : ''}`}
+    >
+      <p className="bo-scn__help">
+        S’applique aux points de vue de la carte en orientation libre (Interface › Carte) : la caméra tourne autour du point de la vue, à sa hauteur. Les vues figées
+        gardent leur orientation. Comme la vue extérieure : glisser (clic gauche ou un doigt) fait tourner ; clic droit (ou Maj + glisser), et deux doigts, déplacent ; un clic amène le point de focus à l’endroit visé, avec la flèche.
+      </p>
+      <div className="bo-scn__sub">
+        <b>Rotation automatique</b>
+      </div>
+      <Switch label="Tourner seule après une inactivité" value={m.autoRotate.enabled} readOnly={readOnly} onChange={(enabled) => rot({ enabled })} />
+      {m.autoRotate.enabled && (
+        <>
+          <Slider label="Après" min={0.5} max={120} step={0.5} unit="s" value={sec(m.autoRotate.afterMs)} readOnly={readOnly} onChange={(v) => rot({ afterMs: ms(v) })} />
+          <Slider label="Vitesse" min={0.2} max={30} step={0.2} unit="°/s" value={m.autoRotate.speed} readOnly={readOnly} onChange={(speed) => rot({ speed })} />
+        </>
+      )}
+      <div className="bo-scn__sub">
+        <b>Zoom et inclinaison</b>
+      </div>
+      <Slider label="Zoom minimum (1 : la vue entière)" min={0.2} max={10} step={0.1} unit={null} value={m.zoomMin} readOnly={readOnly} onChange={(zoomMin) => set({ zoomMin, zoomMax: Math.max(m.zoomMax, zoomMin) })} />
+      <Slider label="Zoom maximum" min={1} max={60} step={0.5} unit={null} value={m.zoomMax} readOnly={readOnly} onChange={(zoomMax) => set({ zoomMax, zoomMin: Math.min(m.zoomMin, zoomMax) })} />
+      <Slider label="Inclinaison la plus basse (au-dessus de l’horizon)" min={0} max={89} step={1} unit="°" value={m.minElevationDeg} readOnly={readOnly} onChange={(minElevationDeg) => set({ minElevationDeg })} />
+      <div className="bo-scn__sub">
+        <b>Clic sur la carte</b>
+      </div>
+      <Switch label="Centrer l’endroit cliqué" hint="Le double-clic zoome ensuite sur le centre" value={m.clickMove} readOnly={readOnly} onChange={(clickMove) => set({ clickMove })} />
+      <div className="bo-scn__bar">
+        <Button icon={<Icon.eye size={15} />} disabled={!viewer} onClick={() => viewer?.map.open(0)}>
+          Ouvrir la carte
+        </Button>
+      </div>
+      <MapFocusOfView readOnly={readOnly} />
+      <p className="bo-scn__help">La découpe de la carte est celle de chaque vue (plan de coupe passant par son point) : les formes de découpe de la bibliothèque suivent une caméra en perspective et ne s’appliquent pas à une vue orthogonale.</p>
+    </Card>
+  );
+}
+
 function WalkCard({ walk, onChange, readOnly }: { walk: WalkMode | undefined; onChange: (v: WalkMode) => void; readOnly?: boolean }) {
   const viewer = useViewer();
   const ed = viewer?.editor;
@@ -706,12 +786,13 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
         <Link text={`raccord ${fmtS(s.blend.durationMs)}`} />
         <label className="bo-cut__row bo-scn__first">
           <span>Puis le visiteur arrive dans</span>
-          <select className="bo-input" value={s.firstMode} disabled={readOnly} onChange={(e) => onChange({ ...s, firstMode: e.currentTarget.value as ModeId })}>
+          <select className="bo-input" value={s.firstMode} disabled={readOnly} onChange={(e) => onChange({ ...s, firstMode: e.currentTarget.value as ModeId | 'map' })}>
             <option value="orbit">{modeLabel('orbit')}</option>
             <option value="tour">{modeLabel('tour')}</option>
             <option value="motion" disabled={!m.enabled || !motionShots.length}>
               {modeLabel('motion')}
             </option>
+            <option value="map">Carte</option>
           </select>
         </label>
         <div className="bo-scn__raccords">
@@ -865,6 +946,7 @@ function ScenarioUI({ value, onChange, readOnly }: { value: S; onChange: (v: S) 
           <p className="bo-scn__help">Boutons de l’écran, timeline et pastilles : onglet Interface › Parcours animé.</p>
         </Card>
         <WalkCard walk={s.walk} readOnly={readOnly} onChange={(walk) => onChange({ ...s, walk })} />
+        <MapModeCard map={s.map} readOnly={readOnly} onChange={(map) => onChange({ ...s, map })} />
         {MODES.filter((x) => x.soon).map((x) => (
           <Card key={x.id} icon={<Icon.fly size={15} />} tone="soon" title={x.label} summary="Bientôt" soon enabled={false} />
         ))}
