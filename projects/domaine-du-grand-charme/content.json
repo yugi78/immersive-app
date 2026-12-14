@@ -1636,6 +1636,7 @@
       "background": "#1c1c1c",
       "planRotationDesktop": -75,
       "planRotationMobile": 0,
+      "hud": {},
       "views": [
         {
           "name": "Plan",
