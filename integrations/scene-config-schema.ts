@@ -254,6 +254,15 @@ OBJECT_KEYS.ui = {
       planRotationDesktop: num(m.planRotationDesktop, `${n}.planRotationDesktop`),
       planRotationMobile: num(m.planRotationMobile, `${n}.planRotationMobile`),
       ...(() => {
+        const out: Record<string, false> = {};
+        for (const k of ['compass', 'coords'] as const) {
+          if (m[k] == null) continue;
+          if (m[k] !== false) throw new Error(`${n}.${k} : seule la valeur faux est permise`);
+          out[k] = false;
+        }
+        return out;
+      })(),
+      ...(() => {
         if (m.hud == null) return {};
         if (typeof m.hud !== 'object' || Array.isArray(m.hud)) throw new Error(`${n}.hud doit être un objet`);
         const h = m.hud as Record<string, unknown>;
@@ -305,6 +314,15 @@ OBJECT_KEYS.ui = {
           if (!Array.isArray(w.layers) || w.layers.length > 64) throw new Error(`${p}.layers : liste de 64 calques au plus`);
           const ls = [...new Set(w.layers.map((x: unknown, k: number) => str(x, `${p}.layers[${k}]`, /^[\w-]{1,60}$/)))];
           if (ls.length) out.layers = ls;
+        }
+        for (const k of ['hud', 'compass', 'coords'] as const) {
+          if (w[k] == null) continue;
+          if (w[k] !== false) throw new Error(`${p}.${k} : seule la valeur faux est permise`);
+          out[k] = false;
+        }
+        if (w.legend != null) {
+          if (w.legend !== true) throw new Error(`${p}.legend : seule la valeur vrai est permise`);
+          out.legend = true;
         }
         if (w.strata !== undefined) {
           if (w.strata !== true) throw new Error(`${p}.strata : seule la valeur vrai est permise`);

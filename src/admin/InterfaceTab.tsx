@@ -130,6 +130,10 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
           <FieldGroup label="Points de vue">{fields.mapViews}</FieldGroup>
           <FieldGroup label="Couches stratigraphiques">{fields.mapStrata}</FieldGroup>
           <FieldGroup label="Données du lieu (météo, air)">{fields.mapHud}</FieldGroup>
+          <FieldGroup label="Boussole et coordonnées">
+            {fields.mapCompass}
+            {fields.mapCoords}
+          </FieldGroup>
           {elements}
           <FieldGroup label="Plan (vue de dessus)">
             {fields.mapPlanRotDesktop}

@@ -39,6 +39,10 @@ export interface MapUiOptions {
   onToggle: (open: boolean) => void;
   /** Point de la scène → coordonnées GPS (données du lieu) ; absent : pas de HUD. */
   geoAt?: (p: Vector3) => { lat: number; lon: number; alt: number } | null;
+  /** Calques vectoriels du projet (légende des vues). */
+  vectorLayers?: () => { id: string; name: string; color: string; hidden?: true }[];
+  /** Nord de la scène, à plat (boussole) ; null sans géoréférencement. */
+  northDir?: () => Vector3 | null;
 }
 
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,7 +69,12 @@ export function createMapUi(o: MapUiOptions) {
       <p class="pv-map__sub"></p>
       <p class="pv-map__hint"></p>
     </header>
+    <ul class="pv-map__legend" aria-label="Calques affichés" hidden></ul>
     <aside class="pv-map__hud" aria-label="Données du lieu" hidden></aside>
+    <div class="pv-map__geo" hidden>
+      <div class="pv-map__compass" role="img" aria-label="Boussole"><svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18.5"/><g class="pv-map__needle"><path d="M0,-15 L4.5,0 L-4.5,0 Z" class="n"/><path d="M0,15 L4.5,0 L-4.5,0 Z" class="s"/><text y="-6.5" text-anchor="middle">N</text></g></svg></div>
+      <button type="button" class="pv-map__coords" title="Copier les coordonnées du point de focus"></button>
+    </div>
     <div class="pv-map__dots"></div>
     <div class="pv-map__card" role="group">
       <div class="pv-map__card-img"></div>
@@ -100,6 +109,11 @@ export function createMapUi(o: MapUiOptions) {
     views: $('.pv-map__views'),
     bg: $('.pv-map__bg'),
     hud: $('.pv-map__hud'),
+    geo: $('.pv-map__geo'),
+    legend: $('.pv-map__legend'),
+    compass: $('.pv-map__compass'),
+    needle: $('.pv-map__needle'),
+    coords: $<HTMLButtonElement>('.pv-map__coords'),
   };
   // Une vignette par vue de la configuration (plan, vues de face, plafonds).
   let viewBtns: HTMLButtonElement[] = [];
@@ -142,7 +156,81 @@ export function createMapUi(o: MapUiOptions) {
     o.time?.setHour(Number(time.range.value));
     time.out.textContent = fmtHour(Number(time.range.value));
   });
-  const chrome = () => [e.head, e.hud, e.dots, e.views, time.box];
+  const chrome = () => [e.head, e.hud, e.geo, e.legend, e.dots, e.views, time.box];
+  // Boussole et coordonnées du point de focus, mises à jour à chaque image carte ouverte.
+  const geoA = new Vector3();
+  const geoB = new Vector3();
+  let fullCoords = '';
+  let copiedUntil = 0;
+  let geoLoop = 0;
+  const deg = (v: number, pos: string, neg: string) => `${Math.abs(v).toLocaleString('fr-FR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}° ${v >= 0 ? pos : neg}`;
+  function geoTick() {
+    geoLoop = 0;
+    if (!open) return;
+    geoLoop = requestAnimationFrame(geoTick);
+    const m = o.ui().map;
+    const f = o.map.focus;
+    const vw = m.views[o.map.view];
+    const north = m.compass !== false && vw?.compass !== false ? o.northDir?.() : null;
+    const g = m.coords !== false && vw?.coords !== false && f ? o.geoAt?.(geoA.set(...f)) : null;
+    // Données du lieu masquées dans cette vue : le panneau reste prêt, seulement caché.
+    const hudOff = vw?.hud === false ? 'none' : '';
+    if (e.hud.style.display !== hudOff) e.hud.style.display = hudOff;
+    e.compass.hidden = !north;
+    e.coords.hidden = !g;
+    e.geo.hidden = !north && !g;
+    renderLegend(m);
+    placeLegend();
+    // Sous le panneau des données du lieu quand il est affiché.
+    const top = e.hud.hidden || hudOff ? '' : `${e.hud.offsetTop + e.hud.offsetHeight + 8}px`;
+    if (e.geo.style.top !== top) e.geo.style.top = top;
+    if (north && f) {
+      const cam = o.map.camera;
+      geoA.set(...f).project(cam);
+      geoB.set(...f).addScaledVector(north, 10).project(cam);
+      const dx = geoB.x - geoA.x;
+      const dy = (geoB.y - geoA.y) * (cam.top - cam.bottom) / Math.max(cam.right - cam.left, 1e-6);
+      // Vue de face : le nord fuit vers l'écran, l'aiguille s'estompe.
+      const len = Math.hypot(dx, dy);
+      e.needle.style.transform = `rotate(${Math.atan2(dx, dy)}rad)`;
+      e.needle.style.opacity = String(Math.min(1, len * 40 + 0.25));
+    }
+    if (g && performance.now() > copiedUntil) {
+      fullCoords = `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}`;
+      const t = `${deg(g.lat, 'N', 'S')} · ${deg(g.lon, 'E', 'O')} · ${Math.round(g.alt)} m`;
+      if (e.coords.textContent !== t) e.coords.textContent = t;
+    }
+  }
+  /** Légende de la vue affichée (ou de celle d'arrivée pendant un passage). */
+  let legendKey = '';
+  function renderLegend(m: UiConfig['map']) {
+    const v = m.views[o.map.view];
+    const all = o.vectorLayers?.() ?? [];
+    const shown = v?.legend ? (v.layers ?? []).map((id) => all.find((l) => l.id === id && !l.hidden)).filter((l) => !!l) : [];
+    const key = shown.map((l) => `${l.id}|${l.name}|${l.color}`).join(';');
+    if (key === legendKey) return;
+    legendKey = key;
+    e.legend.innerHTML = shown.map((l) => `<li><i style="background:${esc(l.color)}"></i><span style="color:${esc(l.color)}">${esc(l.name)}</span></li>`).join('');
+    e.legend.hidden = !shown.length;
+  }
+  /** Légende au-dessus des boutons affichés de la barre (sinon le bas de la carte), à droite. */
+  function placeLegend() {
+    if (e.legend.hidden) return;
+    const barTop = o.barTop?.() ?? el.clientHeight - 24;
+    const b = `${Math.max(Math.round(el.clientHeight - barTop + 10), 16)}px`;
+    if (e.legend.style.bottom !== b) e.legend.style.bottom = b;
+  }
+  e.coords.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!fullCoords) return;
+    navigator.clipboard?.writeText(fullCoords).then(
+      () => {
+        copiedUntil = performance.now() + 1200;
+        e.coords.textContent = 'Coordonnées copiées';
+      },
+      () => {},
+    );
+  });
   /** Données du lieu (Open-Meteo) : demandées à l'ouverture, au plus tous les quarts d'heure. */
   let hudReq = 0;
   function renderHud() {
@@ -390,6 +478,7 @@ export function createMapUi(o: MapUiOptions) {
     open = true;
     renderTexts();
     renderHud();
+    if (!geoLoop) geoLoop = requestAnimationFrame(geoTick);
     buildDots();
     buildViews();
     // Visite : on rend la main au parcours puis on met en pause le temps de la carte.
@@ -423,7 +512,7 @@ export function createMapUi(o: MapUiOptions) {
       })
       .to(e.bg, { autoAlpha: 0, duration: D(0.55), ease: 'power1.inOut' })
       .fromTo(
-        [e.head, e.hud, e.views, e.dots],
+        [e.head, e.hud, e.geo, e.legend, e.views, e.dots],
         { autoAlpha: 0, y: 12 },
         { autoAlpha: 1, y: 0, duration: D(0.5), ease: 'power2.out', stagger: D(0.05), clearProps: 'transform' },
         '<0.1',

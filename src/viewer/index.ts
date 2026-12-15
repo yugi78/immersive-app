@@ -1394,6 +1394,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       leaveHere: () => leaveWorkHere(),
       geoAt,
       northDir,
+      vectorLayers: () => vectorsDef?.layers ?? [],
       setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
       get minimap() {

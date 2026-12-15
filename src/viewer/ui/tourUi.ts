@@ -39,6 +39,8 @@ export interface TourUiOptions {
   geoAt?: (p: Vector3) => { lat: number; lon: number; alt: number } | null;
   /** Direction du nord dans la scène (horizontale) ; null sans géoréférencement. */
   northDir?: () => Vector3 | null;
+  /** Calques vectoriels du projet (légende de la carte). */
+  vectorLayers?: () => { id: string; name: string; color: string; hidden?: true }[];
   /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 : jamais. */
   extSpotDistance?: () => number;
   /** Point d'intérêt actif (ou null) : zone éclairée des points « zone ». Appelé à chaque image. */
@@ -2978,6 +2980,8 @@ export function createTourUi(o: TourUiOptions) {
       goToWork,
       time: o.time,
       geoAt: o.geoAt,
+      northDir: o.northDir,
+      vectorLayers: o.vectorLayers,
       onToggle: (on) => {
         mapOpen = on;
         applyDesign();

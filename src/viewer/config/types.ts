@@ -241,6 +241,12 @@ export interface MapView {
   strata?: true;
   /** Calques vectoriels affichés dans cette vue (identifiants ; absent : aucun). */
   layers?: string[];
+  /** Légende : nom de chaque calque affiché, dans sa couleur, en bas à droite de la carte. */
+  legend?: true;
+  /** Masqués dans cette vue (absent : selon les réglages de la carte). */
+  hud?: false;
+  compass?: false;
+  coords?: false;
 }
 
 /** Couches stratigraphiques de la carte : profondeur et couleurs le long de la profondeur. */
@@ -300,6 +306,10 @@ export interface MapConfig {
    * s'affiche sauf s'il vaut faux.
    */
   hud?: MapHud;
+  /** Boussole (géoréférencement requis) ; faux : masquée. */
+  compass?: false;
+  /** Coordonnées GPS du point de focus (géoréférencement requis) ; faux : masquées. */
+  coords?: false;
 }
 
 export interface MapHud {

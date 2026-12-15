@@ -147,6 +147,8 @@ type SceneProps = {
   mapViews: MapView[];
   mapStrata?: StrataDef;
   mapHud?: MapHud;
+  mapCompass: boolean;
+  mapCoords: boolean;
   // Debug (non enregistré).
   // Vue de contrôle (préférences d'édition de ce navigateur, jamais publiées).
   flySpeed: number;
@@ -259,6 +261,8 @@ const SCENE_KEYS = [
   'mapViews',
   'mapStrata',
   'mapHud',
+  'mapCompass',
+  'mapCoords',
   'tourHub',
   'tourViaHub',
   'tourThroughWalls',
@@ -417,6 +421,8 @@ function uiFromProps(p: SceneProps): UiConfig {
       views: p.mapViews ?? [],
       ...(p.mapStrata ? { strata: p.mapStrata } : {}),
       ...(p.mapHud ? { hud: p.mapHud } : {}),
+      ...(p.mapCompass === false ? { compass: false as const } : {}),
+      ...(p.mapCoords === false ? { coords: false as const } : {}),
     },
   };
 }
@@ -636,6 +642,22 @@ const config: Config<{}, Record<string, unknown>> = {
       mapViews: mapViewsField,
       mapStrata: mapStrataField,
       mapHud: mapHudField,
+      mapCompass: {
+        type: 'radio',
+        label: 'Boussole (tourne avec la vue ; géoréférencement requis)',
+        options: [
+          { label: 'Affichée', value: true },
+          { label: 'Masquée', value: false },
+        ],
+      },
+      mapCoords: {
+        type: 'radio',
+        label: 'Coordonnées GPS du point de focus (un clic les copie)',
+        options: [
+          { label: 'Affichées', value: true },
+          { label: 'Masquées', value: false },
+        ],
+      },
       tourHub: pointField('Point central (passage entre deux œuvres)', { key: () => 'hub', pick: true, capture: true }),
       tourWorks: {
         type: 'array',
@@ -884,6 +906,8 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
       mapViews: ui.map.views,
       mapStrata: ui.map.strata,
       mapHud: ui.map.hud,
+      mapCompass: ui.map.compass !== false,
+      mapCoords: ui.map.coords !== false,
       flySpeed: flyPrefs.flySpeed ?? 3,
       observerCut: flyPrefs.observerCut ?? [],
       observerCutFly: flyPrefs.observerCutFly ?? [],

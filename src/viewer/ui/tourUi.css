@@ -1328,6 +1328,106 @@
   font: 400 12px/1.35 var(--pv-font, system-ui, sans-serif);
   pointer-events: auto;
 }
+/* Légende des calques vectoriels affichés, sous le titre de la carte. */
+.pv-map__legend {
+  position: absolute;
+  right: 30px;
+  bottom: 24px;
+  z-index: 2;
+  max-width: min(60%, 520px);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 8px;
+  pointer-events: none;
+}
+@container pv (max-width: 719px) {
+  .pv-map__legend {
+    right: 16px;
+    max-width: calc(100% - 32px);
+  }
+}
+.pv-map__legend[hidden] {
+  display: none;
+}
+.pv-map__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 6px;
+  border-radius: 999px;
+  background: rgba(16, 18, 22, 0.72);
+  font: 600 12px/1.3 var(--pv-font, system-ui, sans-serif);
+}
+.pv-map__legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+/* Boussole et coordonnées du point de focus : en haut à droite, sous les données du lieu. */
+.pv-map__geo {
+  position: absolute;
+  top: clamp(16px, 3.5cqh, 30px);
+  right: 30px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.pv-map__geo[hidden],
+.pv-map__geo [hidden] {
+  display: none !important;
+}
+.pv-map__compass {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.pv-ui .pv-map__compass svg {
+  width: 44px;
+  height: 44px;
+  stroke: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
+}
+.pv-map__compass circle {
+  fill: rgba(16, 18, 22, 0.72);
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1;
+}
+.pv-map__needle {
+  transform-origin: 0 0;
+  transform-box: view-box;
+}
+.pv-map__needle .n {
+  fill: #e8452c;
+}
+.pv-map__needle .s {
+  fill: #fff;
+}
+.pv-map__needle text {
+  fill: #fff;
+  font: 700 7px/1 system-ui, sans-serif;
+}
+.pv-map__coords {
+  pointer-events: auto;
+  border: 0;
+  border-radius: 10px;
+  padding: 5px 9px;
+  background: rgba(16, 18, 22, 0.72);
+  color: #fff;
+  font: 500 11px/1.2 var(--pv-font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  cursor: copy;
+  white-space: nowrap;
+}
+.pv-map__coords:hover {
+  background: rgba(16, 18, 22, 0.88);
+}
 /* Les graphiques gardent leur propre taille et leurs couleurs (pas celles des icônes). */
 .pv-ui .pv-map__hud svg {
   width: auto;

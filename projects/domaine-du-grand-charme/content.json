@@ -1680,8 +1680,13 @@
           "cut": false,
           "layers": [
             "calque-2",
-            "calque-3"
+            "calque-3",
+            "calque-4",
+            "calque-5"
           ],
+          "hud": false,
+          "compass": false,
+          "legend": true,
           "ign": true
         }
       ]
