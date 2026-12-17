@@ -320,6 +320,7 @@ OBJECT_KEYS.ui = {
           if (w[k] !== false) throw new Error(`${p}.${k} : seule la valeur faux est permise`);
           out[k] = false;
         }
+        if (w.thumb != null) out.thumb = str(w.thumb, `${p}.thumb`, /^\/projects\/[\w-]{1,80}\/media\/[\w-]{1,80}\.(webp|jpe?g|png)$/i);
         if (w.legend != null) {
           if (w.legend !== true) throw new Error(`${p}.legend : seule la valeur vrai est permise`);
           out.legend = true;

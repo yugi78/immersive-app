@@ -1,8 +1,19 @@
 import type { AstroIntegration } from 'astro';
+import { execFile, spawn } from 'node:child_process';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants, setPriority } from 'node:os';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assistantHandler, journalHandler } from './assistant-api';
+// Conversion des splats : chargée avec la configuration, pas par le serveur de dev. Une
+// conversion dure plusieurs minutes ; si le serveur redémarre entre-temps (fichier de
+// l'intégration modifié), un module chargé par lui ne répond plus (« Vite module runner has
+// been closed ») et la conversion échoue à la fin.
+import * as splatImport from './splat-import';
+import * as splatIo from './splat-io';
 
 /**
  * API de dev pour le back-office Puck : écrit les réglages de scène directement
@@ -148,7 +159,6 @@ export default function sceneConfigApi(): AstroIntegration {
           const opt = (await server.ssrLoadModule(fileURLToPath(new URL('./model-optimizer.ts', import.meta.url)))) as typeof import('./model-optimizer');
           const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
           if (req.method === 'GET') {
-            const { execFile } = await import('node:child_process');
             const tryKtx = (bin: string) => new Promise<boolean>((ok) => execFile(bin, ['--version'], (err) => ok(!err)));
             const ktx = (await tryKtx('ktx')) || (await tryKtx('C:\\Program Files\\KTX-Software\\bin\\ktx.exe'));
             return send(200, { ktx });
@@ -240,7 +250,6 @@ export default function sceneConfigApi(): AstroIntegration {
             const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
             const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
             const models = join(publicProjects, slug, 'models');
-            const { readdir, stat } = await import('node:fs/promises');
             if (req.method === 'GET') {
               const since = Number(url.searchParams.get('since') ?? 0) || 0;
               const files = await readdir(models).catch(() => [] as string[]);
@@ -273,9 +282,6 @@ export default function sceneConfigApi(): AstroIntegration {
               const raw = (url.searchParams.get('name') ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
               const base = raw.replace(/\.glb$/i, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
               if (!base || !/\.glb$/i.test(raw)) throw new Error('Fichier .glb attendu');
-              const { createWriteStream } = await import('node:fs');
-              const { pipeline } = await import('node:stream/promises');
-              const { Transform } = await import('node:stream');
               await mkdir(join(models, 'src'), { recursive: true });
               const dest = join(models, 'src', `${base}.glb`);
               let size = 0;
@@ -289,7 +295,6 @@ export default function sceneConfigApi(): AstroIntegration {
               const tmp = `${dest}.part`;
               try {
                 await pipeline(req, limit, createWriteStream(tmp));
-                const { rename } = await import('node:fs/promises');
                 await rename(tmp, dest);
               } catch (err) {
                 await rm(tmp, { force: true });
@@ -333,13 +338,11 @@ export default function sceneConfigApi(): AstroIntegration {
             }
             if (action !== 'start') throw new Error('Action inconnue');
             if (store.__pvTilerJob?.running) throw new Error('Un tuilage est déjà en cours');
-            const { spawn } = await import('node:child_process');
             const runner = fileURLToPath(new URL('./scan-tiler/run.ts', import.meta.url));
             const child = spawn(process.execPath, [runner, models, JSON.stringify(body)], { stdio: ['ignore', 'pipe', 'pipe'] });
             // Priorité basse (héritée par les encodeurs KTX) : tous les cœurs servent au calcul
             // quand ils sont libres, mais le serveur de dev et le navigateur restent réactifs.
             try {
-              const { setPriority, constants } = await import('node:os');
               if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
             } catch {
               // priorité inchangée
@@ -467,7 +470,9 @@ export default function sceneConfigApi(): AstroIntegration {
         //   POST ?project&action=start  corps : SplatImportOptions
         //   POST ?project&action=cancel
         type SplatJob = { slug: string; events: unknown[]; running: boolean; started: number; kill: () => void };
-        const splatStore = globalThis as typeof globalThis & { __pvSplatJob?: SplatJob | null };
+        /** Copie d'un nuage depuis le disque (fichier choisi dans une fenêtre Windows), faite par le serveur. */
+        type SplatCopy = { slug: string; file: string; name: string; total: number; received: number; started: number; running: boolean; error: string; stop: () => void };
+        const splatStore = globalThis as typeof globalThis & { __pvSplatJob?: SplatJob | null; __pvSplatCopy?: SplatCopy | null };
         const repoRoot = fileURLToPath(new URL('../', import.meta.url));
         server.middlewares.use(SPLAT_IMPORT, async (req, res) => {
           const send = (status: number, data: unknown) => {
@@ -479,7 +484,7 @@ export default function sceneConfigApi(): AstroIntegration {
             const { slug, scene: sceneFile } = await projectOf(req.originalUrl ?? req.url);
             const url = new URL(req.originalUrl ?? req.url ?? '', 'http://x');
             const models = join(publicProjects, slug, 'models');
-            const S = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-import.ts', import.meta.url)))) as typeof import('./splat-import');
+            const S = splatImport;
             const cur = splatStore.__pvSplatJob;
             if (req.method === 'GET') {
               const since = Number(url.searchParams.get('since') ?? 0) || 0;
@@ -488,7 +493,9 @@ export default function sceneConfigApi(): AstroIntegration {
               const splats = (scene.objects ?? []).filter((o) => o.type === 'splat').map((o) => ({ id: o.id, name: o.name ?? o.id, file: o.file, transform: o.transform }));
               const job = cur && cur.slug === slug ? { running: cur.running, started: cur.started, count: cur.events.length } : null;
               const tool = !!(await S.findBuildLod(repoRoot));
-              return send(200, { tool, job, events: job ? cur!.events.slice(since) : [], sources, outputs, splats });
+              const cp = splatStore.__pvSplatCopy;
+              const copy = cp && cp.slug === slug ? { file: cp.file, name: cp.name, total: cp.total, received: cp.received, started: cp.started, running: cp.running, error: cp.error } : null;
+              return send(200, { tool, job, copy, events: job ? cur!.events.slice(since) : [], sources, outputs, splats });
             }
             if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
             const action = url.searchParams.get('action');
@@ -498,10 +505,6 @@ export default function sceneConfigApi(): AstroIntegration {
               const ext = S.SPLAT_EXT.exec(name)?.[0].toLowerCase();
               const base = S.slugify(name);
               if (!ext || !base) throw new Error('Fichier .ply, .spz, .splat, .ksplat ou .sog attendu');
-              const { createWriteStream } = await import('node:fs');
-              const { pipeline } = await import('node:stream/promises');
-              const { Transform } = await import('node:stream');
-              const { rename } = await import('node:fs/promises');
               await mkdir(join(models, 'src'), { recursive: true });
               const dest = join(models, 'src', `${base}${ext}`);
               let size = 0;
@@ -527,6 +530,65 @@ export default function sceneConfigApi(): AstroIntegration {
             const body = (raw ? JSON.parse(raw) : {}) as import('./splat-import').SplatImportOptions;
             if (action === 'cancel') {
               if (cur?.running) cur.kill();
+              return send(200, { ok: true });
+            }
+            // Fenêtre Windows de choix du fichier, ouverte par le serveur (local) : renvoie son chemin.
+            if (action === 'pick') {
+              if (process.platform !== 'win32') throw new Error('Fenêtre de choix : Windows uniquement');
+              const ps = [
+                '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+                'Add-Type -AssemblyName System.Windows.Forms',
+                '$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }',
+                '$d = New-Object System.Windows.Forms.OpenFileDialog',
+                "$d.Title = 'Nuage de splats à importer'",
+                "$d.Filter = 'Nuages de splats|*.ply;*.spz;*.splat;*.ksplat;*.sog'",
+                "if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.FileName) }",
+              ].join('; ');
+              const path = await new Promise<string>((ok, ko) =>
+                execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { timeout: 15 * 60_000, encoding: 'utf8' }, (err, out) => (err ? ko(err) : ok(String(out).trim()))),
+              );
+              return send(200, { path });
+            }
+            // Copie disque à disque par le serveur, en arrière-plan (suivie par GET → copy).
+            if (action === 'copy') {
+              if (splatStore.__pvSplatCopy?.running) throw new Error('Une copie est déjà en cours');
+              const from = resolve(String((body as { path?: string }).path ?? ''));
+              const ext = S.SPLAT_EXT.exec(from)?.[0].toLowerCase();
+              const base = S.slugify(basename(from));
+              if (!ext || !base) throw new Error('Fichier .ply, .spz, .splat, .ksplat ou .sog attendu');
+              const st = await stat(from).catch(() => null);
+              if (!st?.isFile()) throw new Error(`Fichier introuvable : ${from}`);
+              const srcDir = resolve(join(models, 'src'));
+              // Déjà dans models/src (copié à la main) : rien à copier.
+              if (dirname(from).toLowerCase() === srcDir.toLowerCase() && /^[\w-]+\.(ply|spz|splat|ksplat|sog)$/i.test(basename(from))) return send(200, { file: `src/${basename(from)}`, copied: false });
+              await mkdir(srcDir, { recursive: true });
+              const file = `src/${base}${ext}`;
+              const dest = join(models, file);
+              const tmp = `${dest}.part`;
+              const rs = createReadStream(from, { highWaterMark: 8 << 20 });
+              const c: SplatCopy = { slug, file, name: basename(from), total: st.size, received: 0, started: Date.now(), running: true, error: '', stop: () => rs.destroy(new Error('Copie arrêtée')) };
+              splatStore.__pvSplatCopy = c;
+              const count = new Transform({
+                transform(chunk: Buffer, _enc, cb) {
+                  c.received += chunk.length;
+                  cb(null, chunk);
+                },
+              });
+              pipeline(rs, count, createWriteStream(tmp, { highWaterMark: 8 << 20 }))
+                .then(() => rename(tmp, dest))
+                .then(() => logger.info(`splats ${slug} : ${from} copié dans ${file} (${Math.round(st.size / 1e6)} Mo, ${Math.round((Date.now() - c.started) / 1000)} s)`))
+                .catch(async (err) => {
+                  c.error = err instanceof Error ? err.message : String(err);
+                  await rm(tmp, { force: true }).catch(() => {});
+                })
+                .finally(() => {
+                  c.running = false;
+                });
+              logger.info(`splats ${slug} : copie de ${from} vers ${file}`);
+              return send(200, { file, copied: true });
+            }
+            if (action === 'copy-cancel') {
+              if (splatStore.__pvSplatCopy?.running) splatStore.__pvSplatCopy.stop();
               return send(200, { ok: true });
             }
             const source = String(body.source ?? '');
@@ -570,7 +632,7 @@ export default function sceneConfigApi(): AstroIntegration {
             };
             const convert = async () => {
               if (placement) {
-                const IO = (await server.ssrLoadModule(fileURLToPath(new URL('./splat-io.ts', import.meta.url)))) as typeof import('./splat-io');
+                const IO = splatIo;
                 log(`Lecture de ${source}…`);
                 const cloud = await IO.readSplats(join(models, source));
                 if (cancelled) throw new Error('Conversion arrêtée');
@@ -582,14 +644,12 @@ export default function sceneConfigApi(): AstroIntegration {
                 log(`Nuage placé écrit dans ${input}`);
                 if (cancelled) throw new Error('Conversion arrêtée');
               }
-              const { spawn } = await import('node:child_process');
               const child = spawn(tool, S.buildLodArgs(join(models, input), body), { stdio: ['ignore', 'pipe', 'pipe'], cwd: join(models, 'src') });
               job.kill = () => {
                 cancelled = true;
                 child.kill();
               };
               try {
-                const { setPriority, constants } = await import('node:os');
                 if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
               } catch {
                 // priorité inchangée
@@ -794,7 +854,6 @@ export default function sceneConfigApi(): AstroIntegration {
           try {
             const { slug } = await projectOf(req.originalUrl ?? req.url);
             const dir = join(publicProjects, slug, 'env');
-            const { readdir, stat } = await import('node:fs/promises');
             if (req.method === 'GET') {
               const files: { file: string; mb: number }[] = [];
               for (const f of await readdir(dir).catch(() => [] as string[])) {

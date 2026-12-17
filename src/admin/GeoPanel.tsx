@@ -230,7 +230,12 @@ export function GeoPanel() {
     // Pose des points sur la carte : scène masquée ; sur la scène : carte masquée.
     // Recalage d'un objet en cours (panneau de l'objet) : il règle lui-même l'affichage.
     if (isAligning()) return;
-    for (const o of state.objects) viewer.objects.setVisible(o.id, phase !== 'target' && isShown(o.id, o.visible));
+    for (const o of state.objects) {
+      const on = phase !== 'target' && isShown(o.id, o.visible);
+      viewer.objects.setVisible(o.id, on);
+      // Nuage réservé à la vue au sol (ou hors de sa distance d'affichage) : affiché ici aussi.
+      viewer.objects.setEditorShow(o.id, on, 'geo');
+    }
     if (viewer.geo.map) viewer.geo.map.group.visible = phase !== 'source';
   });
   const pickSources = () => {
@@ -245,7 +250,10 @@ export function GeoPanel() {
   useEffect(() => {
     if (!viewer) return;
     return () => {
-      for (const o of latestObjs.current) viewer.objects.setVisible(o.id, o.visible !== false);
+      for (const o of latestObjs.current) {
+        viewer.objects.setVisible(o.id, o.visible !== false);
+        viewer.objects.setEditorShow(o.id, false, 'geo');
+      }
     };
   }, [viewer]);
 

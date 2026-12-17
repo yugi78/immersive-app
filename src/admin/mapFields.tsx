@@ -1,6 +1,7 @@
 import { createUsePuck, FieldLabel, type CustomField } from '@puckeditor/core';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { DEFAULT_STRATA, type CutPreset, type MapHud, type MapView, type StrataDef, type Vec3 } from '../viewer/config/types';
+import { uploadImage } from './backend';
 import { useViewer } from './bridge';
 import { useStructure } from './structureStore';
 import { Icon } from './icons';
@@ -131,9 +132,21 @@ function ViewOptions({ v, i, set, readOnly }: { v: MapView; i: number; set: (i: 
           icon={<Icon.camera size={15} />}
           disabled={!viewer || readOnly}
           title="Point, orientation et zoom = la carte telle qu’elle est affichée"
-          onClick={() => {
+          onClick={async () => {
             const c = take();
-            if (c) set(i, { center: c.center, orient: c.orient, zoom: c.zoom, ...(v.kind === 'wall' ? { yaw: c.orient.az } : {}) });
+            if (!c) return;
+            const patch: Partial<MapView> = { center: c.center, orient: c.orient, zoom: c.zoom, ...(v.kind === 'wall' ? { yaw: c.orient.az } : {}) };
+            // Vignette : image de la carte telle qu'affichée (petite), au lieu d'un rendu en direct.
+            const pic = viewer?.map.snapshot(480, 400);
+            const blob = pic ? await new Promise<Blob | null>((ok) => pic.toBlob(ok, 'image/webp', 0.82)) : null;
+            if (blob) {
+              try {
+                patch.thumb = await uploadImage(blob, `carte-vue-${i + 1}-${Date.now().toString(36)}.webp`);
+              } catch (err) {
+                setMsg(`Vignette non enregistrée : ${err instanceof Error ? err.message : String(err)}`);
+              }
+            }
+            set(i, patch);
           }}
         >
           Prendre la vue de la carte
@@ -141,6 +154,11 @@ function ViewOptions({ v, i, set, readOnly }: { v: MapView; i: number; set: (i: 
         {v.orient && (
           <Button variant="ghost" disabled={readOnly} title="Revenir à l’orientation du type de vue, zoom 1" onClick={() => set(i, { orient: undefined, zoom: undefined })}>
             Orientation d’origine
+          </Button>
+        )}
+        {v.thumb && (
+          <Button variant="ghost" disabled={readOnly} title="La vignette est de nouveau rendue en direct" onClick={() => set(i, { thumb: undefined })}>
+            Retirer l’image de la vignette
           </Button>
         )}
       </div>

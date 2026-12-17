@@ -178,6 +178,8 @@ export interface Viewer {
     frameFromCamera(): { center: Vec3; yaw: number };
     /** Vue de la carte telle qu'affichée (null : carte fermée ou en transition). */
     capture(): { view: number; center: Vec3; orient: { az: number; el: number }; zoom: number } | null;
+    /** Image de la carte telle qu'affichée, w × h (null : carte fermée ou en transition). */
+    snapshot(w: number, h: number): HTMLCanvasElement | null;
     /** Point de focus de la vue affichée (null : carte fermée ou en transition). */
     readonly focus: Vec3 | null;
     /** Vue affichée (-1 : carte fermée). */
@@ -244,6 +246,11 @@ export interface Viewer {
     setMap(id: string, flags: MapFlags | undefined): void;
     /** Distance d'affichage (m ; undefined : toujours affiché), à chaud. */
     setMaxDistance(id: string, d: number | undefined): void;
+    /**
+     * Éditeur : objet affiché quoi qu'il arrive (nuage réservé à la vue au sol, hors de sa
+     * distance d'affichage), pour le placer ou le géoréférencer. Sa visibilité propre compte.
+     */
+    setEditorShow(id: string, on: boolean, by?: string): void;
     /** Priorité de détail d'un nuage de splats (1 : normale), à chaud. */
     setLodDetail(id: string, v: number | undefined): void;
     /** Distance de la caméra à la boîte de l'objet (m), ou null (boîte pas encore connue). */
@@ -1804,6 +1811,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
    * carte graphique), puis pendant la descente (Spark trie et charge leurs morceaux).
    */
   const preShow = new Set<string>();
+  /** Objets affichés de force dans l'éditeur (objet choisi, géoréférencement). */
+  const editorShow = new Map<string, Set<string>>();
   let prewarmFrames = 0;
   function groundOnlyIds() {
     const w = walkCfg();
@@ -1851,7 +1860,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (!r) return;
     const w = walkCfg();
     const shown = groundView ? !w.groundShow || w.groundShow.includes(id) : !w.aerialHide?.includes(id) || navDrawing;
-    r.visible = (baseVisible.get(id) ?? true) && ((shown && !outOfRange.has(id)) || preShow.has(id));
+    r.visible = (baseVisible.get(id) ?? true) && ((shown && !outOfRange.has(id)) || preShow.has(id) || editorShow.has(id));
   }
   const applyObjectViews = () => {
     for (const id of objectRoots.keys()) applyObjectView(id);
@@ -2633,6 +2642,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       close: () => tourUi?.closeMap(),
       frameFromCamera: () => mapView.frameFromCamera(camera),
       capture: () => mapView.capture(),
+      snapshot: (w, h) => mapView.snapshot(w, h),
       get focus() {
         return mapView.focus;
       },
@@ -2693,6 +2703,18 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       },
       setLodDetail(id, v) {
         splats.setLodDetail(id, v ?? 1);
+      },
+      setEditorShow(id, on, by = 'select') {
+        // Plusieurs demandeurs (objet choisi, géoréférencement) : affiché tant que l'un le veut.
+        const set = editorShow.get(id) ?? new Set<string>();
+        const before = set.size > 0;
+        if (on) set.add(by);
+        else set.delete(by);
+        if (set.size) editorShow.set(id, set);
+        else editorShow.delete(id);
+        if (before === set.size > 0) return;
+        applyObjectView(id);
+        shadows.invalidate();
       },
       distance(id) {
         const b = rangeBoxOf(id);

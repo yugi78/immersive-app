@@ -5,6 +5,7 @@ import { BRAND } from '../config/brand';
 import { projectName } from './project';
 import { isFull, LOCAL } from './backend';
 import { useStructure } from './structureStore';
+import { useSelectedObject } from './selectionStore';
 import { bridge, useFlash, useUiSelected, useUiSelectMode, useViewer, useViewMode } from './bridge';
 import { INTERFACE_TAB } from './InterfaceTab';
 import { UiGizmo } from './UiGizmo';
@@ -130,6 +131,14 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
     viewerForGeo?.geo.setVisitor(structure.state.geo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewerForGeo, geoKey]);
+  // Objet choisi (Scène ou Éditeur) affiché même s'il est réservé à la vue au sol ou hors de
+  // sa distance d'affichage : on le voit pour le placer ou le géoréférencer.
+  const [selObject] = useSelectedObject();
+  useEffect(() => {
+    if (!viewerForGeo || !selObject) return;
+    viewerForGeo.objects.setEditorShow(selObject, true);
+    return () => viewerForGeo.objects.setEditorShow(selObject, false);
+  }, [viewerForGeo, selObject]);
   const dirty = contentDirty || structureDirty;
   useEffect(() => setContentDirty(contentDirty), [contentDirty]);
 

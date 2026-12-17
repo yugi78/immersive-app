@@ -67,46 +67,61 @@
       "material": "scan",
       "maxDistance": 25,
       "type": "splat",
-      "file": "/projects/domaine-du-grand-charme/models/sol_2/sol_2-lod.rad",
+      "file": "/projects/domaine-du-grand-charme/models/fichiers_insv_source_dataset_merged_20261217-11224/FICHIERS_INSV_SOURCE_dataset_merged_20261217-112246-lod.rad",
       "lodDetail": 0.55,
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          4.3342,
+          4.0215,
+          3.1847
         ],
         "rotation": [
-          0,
-          0,
-          0
+          -89.1721,
+          -0.3556,
+          -65.2291
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.014609,
+          1.014609,
+          1.014609
         ]
       },
       "align": {
         "pairs": [
           {
             "source": [
-              0.376,
-              2.465,
-              -42.968
+              22.79,
+              38.226,
+              2.186
+            ],
+            "target": [
+              49.211,
+              6.446,
+              7.888
             ]
           },
           {
             "source": [
-              -4.015,
-              4.297,
-              25.053
+              -47.335,
+              18.176,
+              -2.444
+            ],
+            "target": [
+              1.03,
+              2.266,
+              -48.168
             ]
           },
           {
             "source": [
-              59.146,
-              6.668,
-              8.406
+              16.045,
+              -16.414,
+              0.976
+            ],
+            "target": [
+              -4.018,
+              4.646,
+              25.02
             ]
           }
         ]

@@ -27,6 +27,8 @@ type Ev = { type: 'log'; message: string } | { type: 'error'; message: string } 
 interface Status {
   tool: boolean;
   job: { running: boolean; started: number; count: number } | null;
+  /** Copie d'un fichier du disque par le serveur (bouton « Copier depuis le disque »). */
+  copy: { file: string; name: string; total: number; received: number; started: number; running: boolean; error: string } | null;
   events: Ev[];
   sources: { file: string; mb: number }[];
   outputs: { name: string; rad: string; chunks: number; mb: number; splats: number | null; date: number }[];
@@ -83,7 +85,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
   // Suivi pendant la conversion ; serveur muet trois fois de suite : signalé (le calcul s'arrête avec lui).
   const failures = useRef(0);
   useEffect(() => {
-    if (!status?.job?.running || lost) return;
+    if (!(status?.job?.running || status?.copy?.running) || lost) return;
     const t = setInterval(
       () =>
         poll().then(
@@ -97,7 +99,7 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
       700,
     );
     return () => clearInterval(t);
-  }, [status?.job?.running, poll, lost]);
+  }, [status?.job?.running, status?.copy?.running, poll, lost]);
   // Serveur injoignable : nouvelle tentative toutes les 3 s, pour constater son retour.
   useEffect(() => {
     if (lost !== 'unreachable') return;
@@ -167,6 +169,34 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
     };
     xhr.send(file);
   }
+
+  // Copie par le serveur : fichier choisi dans la fenêtre Windows, copié disque à disque.
+  const [picking, setPicking] = useState(false);
+  async function pickAndCopy() {
+    setError('');
+    setPicking(true);
+    try {
+      const { path } = (await post('pick')) as { path: string };
+      if (!path) return;
+      const out = (await post('copy', { path })) as { file: string; copied: boolean };
+      if (!out.copied) set({ source: out.file, name: '' });
+      await poll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPicking(false);
+    }
+  }
+  const copy = status?.copy ?? null;
+  const copyDone = useRef('');
+  useEffect(() => {
+    // Copie finie : le fichier devient la source choisie (une fois).
+    if (!copy || copy.running || copy.error || copyDone.current === `${copy.file}@${copy.started}`) return;
+    copyDone.current = `${copy.file}@${copy.started}`;
+    if (Date.now() - copy.started < 6 * 3600_000) set({ source: copy.file, name: '' });
+  }, [copy]);
+  const fmtDur = (s: number) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`);
+  const copyRate = copy?.running ? copy.received / Math.max(1, (Date.now() - copy.started) / 1000) : 0;
 
   const running = !!status?.job?.running && !lost;
   const done = events.find((e): e is Extract<Ev, { type: 'done' }> => e.type === 'done');
@@ -244,7 +274,23 @@ export function SplatImport({ dirty }: { dirty: boolean }) {
             </select>
           </label>
           <div className="bo-cut__row">
-            <span>Ou envoyer un nuage (gardé tel quel dans models/src, hors Git)</span>
+            <span>Ou copier un nuage depuis le disque (par le serveur, à la vitesse d’une copie Windows ; gardé dans models/src, hors Git)</span>
+            <Button disabled={picking || !!copy?.running || running} onClick={pickAndCopy}>
+              {picking ? 'Fenêtre de choix ouverte…' : 'Copier depuis le disque…'}
+            </Button>
+          </div>
+          {copy?.running && (
+            <p className="bo-scn__hint">
+              Copie de {copy.name} : {Math.floor((copy.received / copy.total) * 100)} % · {num(copy.received / 1e9, 2)} / {num(copy.total / 1e9, 2)} Go
+              {copyRate > 0 && ` · ${num(copyRate / 1e6)} Mo/s · reste ${fmtDur((copy.total - copy.received) / copyRate)}`}{' '}
+              <Button variant="ghost" onClick={() => post('copy-cancel').then(poll)}>
+                Arrêter
+              </Button>
+            </p>
+          )}
+          {copy && !copy.running && copy.error && <p className="bo-warn">Copie de {copy.name} : {copy.error}</p>}
+          <div className="bo-cut__row">
+            <span>Ou envoyer par le navigateur (4 Go max, plus lent)</span>
             <input
               ref={fileInput}
               type="file"

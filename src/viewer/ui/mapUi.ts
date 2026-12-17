@@ -117,7 +117,7 @@ export function createMapUi(o: MapUiOptions) {
   };
   // Une vignette par vue de la configuration (plan, vues de face, plafonds).
   let viewBtns: HTMLButtonElement[] = [];
-  let canvases: HTMLCanvasElement[] = [];
+  let canvases: (HTMLCanvasElement | null)[] = [];
   function buildViews() {
     const views = o.ui().map.views;
     e.views.innerHTML = views
@@ -125,11 +125,13 @@ export function createMapUi(o: MapUiOptions) {
         // 3D : orientation libre (on tourne autour) ; 2D : orientation figée (image à plat).
         const d3 = !!v.free && v.kind !== 'ceiling';
         const tip = d3 ? 'Vue 3D : on peut tourner autour' : 'Vue 2D : orientation fixe';
-        return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}"><canvas width="240" height="200"></canvas><span class="pv-map__dim" aria-hidden="true">${d3 ? '3D' : '2D'}</span></button>`;
+        // Image prise avec la vue : rien à rendre ; sinon vignette rendue en direct.
+        const pic = v.thumb ? `<img src="${esc(v.thumb)}" alt="" width="240" height="200" decoding="async">` : `<canvas width="240" height="200"></canvas>`;
+        return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}">${pic}<span class="pv-map__dim" aria-hidden="true">${d3 ? '3D' : '2D'}</span></button>`;
       })
       .join('');
     viewBtns = [...e.views.querySelectorAll<HTMLButtonElement>('.pv-map__view')];
-    canvases = viewBtns.map((b) => b.querySelector('canvas')!);
+    canvases = viewBtns.map((b) => b.querySelector('canvas'));
   }
   gsap.set([el, e.card], { autoAlpha: 0 });
   /** Éléments de l'écran qui apparaissent après le glissement du fond. */

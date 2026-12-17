@@ -3088,6 +3088,9 @@ export function createTourUi(o: TourUiOptions) {
   function applyDesign() {
     if (!o.design) return;
     buildBars();
+    // Barres reconstruites (sortie d'une œuvre, passage au sol…) : la mini-carte logée dans
+    // l'ancien emplacement est partie avec ; elle reprend sa place dans la barre affichée.
+    if (!el.minimap.isConnected) queueMicrotask(applyScreen);
     setCollectionTitle();
     syncMotionButtons();
     tagUi(root, o.design());

@@ -243,6 +243,11 @@ export interface MapView {
   layers?: string[];
   /** Légende : nom de chaque calque affiché, dans sa couleur, en bas à droite de la carte. */
   legend?: true;
+  /**
+   * Image de la vignette (prise avec « Prendre la vue de la carte ») ; absente : vignette
+   * rendue en direct (la scène est rendue une fois de plus par vue).
+   */
+  thumb?: string;
   /** Masqués dans cette vue (absent : selon les réglages de la carte). */
   hud?: false;
   compass?: false;

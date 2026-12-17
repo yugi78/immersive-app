@@ -712,10 +712,39 @@ export function createMapView(o: MapViewOptions) {
      * Vignettes des vues : rendu ponctuel en basse résolution (vue entière),
      * dessiné dans les canvas donnés.
      */
-    thumbnails(canvases: HTMLCanvasElement[]) {
+    /** Image de la carte telle qu'affichée (vignette d'une vue), w × h pixels. */
+    snapshot(w: number, h: number): HTMLCanvasElement | null {
+      if (!active || anim) return null;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const cam = new OrthographicCamera(-1, 1, 1, -1, 0.5, 4000);
+      const prevTarget = renderer.getRenderTarget();
+      const rt = new WebGLRenderTarget(w, h, { samples: 4 });
+      rt.texture.colorSpace = SRGBColorSpace;
+      place(cam, frame, w, h, { left: 4, top: 4, width: w - 8, height: h - 8 }, cur.zoom, 0, 0);
+      o.cut?.(viewAt(view)?.cuts, cam.position, frame.center, 1);
+      withMapState(frame, () => {
+        renderer.setRenderTarget(rt);
+        renderer.clear();
+        renderer.render(scene, cam);
+      });
+      const px = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+      rt.dispose();
+      renderer.setRenderTarget(prevTarget);
+      const img = new ImageData(w, h);
+      for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      c.getContext('2d')!.putImageData(img, 0, 0);
+      return c;
+    },
+    /** Vignettes rendues en direct ; null : vue qui a son image (rien à rendre). */
+    thumbnails(canvases: (HTMLCanvasElement | null)[]) {
+      if (!canvases.some((c) => c)) return;
       const cam = new OrthographicCamera(-1, 1, 1, -1, 0.5, 4000);
       const prevTarget = renderer.getRenderTarget();
       canvases.forEach((c, i) => {
+        if (!c) return;
         const f = frameOf(i);
         // Chaque vignette avec ses objets, sa carte IGN et ses couches.
         layersOf(viewAt(i));

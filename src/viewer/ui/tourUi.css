@@ -1604,7 +1604,8 @@
 .pv-map__view.is-current {
   box-shadow: inset 0 0 0 2px #4d6bff;
 }
-.pv-map__view canvas {
+.pv-map__view canvas,
+.pv-map__view img {
   display: block;
   width: 100%;
   height: 100%;
