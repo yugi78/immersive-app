@@ -68,7 +68,7 @@ const within = (v: unknown, n: string, min: number, max: number): number => {
   return x;
 };
 /** Éléments rangeables : actions, boutons créés, pièces (titre, fiche, éléments de la carte…), frise. */
-const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|mapback|tl|btn:[\w-]{1,40}|p:(title|author|more|share|info|about|maptitle|legend|hud|geo|compass|coords|views|time))$/;
+const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|mapback|tl|btn:[\w-]{1,40}|p:(title|author|more|share|info|about|maptitle|legend|hud|geo|compass|coords|views|time|wx|humid|place|tchart|sun|wind|air|focus3d|wind3d|windmast|air3d))$/;
 /** Disposition en conteneurs imbriqués : 4 niveaux, 12 enfants par conteneur au plus. */
 const SIZE = /^(auto|\d{1,3}(\.\d+)?(%|fr|px))$/;
 const node = (v: unknown, m: string, depth: number): Record<string, unknown> => {
@@ -310,8 +310,14 @@ OBJECT_KEYS.ui = {
         if (m.hud == null) return {};
         if (typeof m.hud !== 'object' || Array.isArray(m.hud)) throw new Error(`${n}.hud doit être un objet`);
         const h = m.hud as Record<string, unknown>;
-        const out: Record<string, false> = {};
+        const out: Record<string, false | string> = {};
         for (const [k, v] of Object.entries(h)) {
+          if (k === 'place') {
+            if (v == null || v === '') continue;
+            if (typeof v !== 'string' || v.length > 80) throw new Error(`${n}.hud.place : texte de 80 caractères au plus`);
+            out.place = v.trim();
+            continue;
+          }
           if (!['weather', 'chart', 'wind', 'sun', 'air'].includes(k)) throw new Error(`${n}.hud.${k} : bloc inconnu`);
           if (v === undefined) continue;
           if (v !== false) throw new Error(`${n}.hud.${k} : seule la valeur faux est permise`);
@@ -366,6 +372,40 @@ OBJECT_KEYS.ui = {
         }
         // Disposition propre à cette vue (zones de la carte) ; absente : celle de la carte.
         if (w.layout != null) out.layout = layoutOf(w.layout, `${p}.layout`);
+        // Objets 3D de la vue (outliner du back-office).
+        if (w.objects3d != null) {
+          if (!Array.isArray(w.objects3d) || w.objects3d.length > 40) throw new Error(`${p}.objects3d : liste de 40 objets au plus`);
+          const ids = new Set<string>();
+          out.objects3d = w.objects3d.map((q: any, k: number) => {
+            const n = `${p}.objects3d[${k}]`;
+            if (!q || typeof q !== 'object') throw new Error(`${n} : objet attendu`);
+            const kind = str(q.kind, `${n}.kind`, /^(compass|wind|arrow|air|icon)$/);
+            const id = str(q.id, `${n}.id`, kind === 'icon' ? /^i-[\w-]{1,40}$/ : new RegExp(`^${kind}$`));
+            if (ids.has(id)) throw new Error(`${n}.id : en double`);
+            ids.add(id);
+            const o: Record<string, unknown> = { id, kind };
+            if (q.name != null) o.name = str(q.name, `${n}.name`).slice(0, 60);
+            for (const f of ['hideDesktop', 'hideMobile', 'flat'] as const) {
+              if (q[f] == null) continue;
+              if (q[f] !== true) throw new Error(`${n}.${f} : seule la valeur vrai est permise`);
+              o[f] = true;
+            }
+            if (q.pos != null) o.pos = vec3(q.pos, `${n}.pos`);
+            if (q.size != null) {
+              const v = num(q.size, `${n}.size`);
+              if (!(v > 0 && v <= 100000)) throw new Error(`${n}.size : hors limites`);
+              o.size = v;
+            }
+            if (q.rot != null) o.rot = vec3(q.rot, `${n}.rot`);
+            if (q.color != null) o.color = str(q.color, `${n}.color`, /^[\w-]{1,40}$/);
+            if (q.svg != null) {
+              const svg = str(q.svg, `${n}.svg`);
+              if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${n}.svg : SVG invalide`);
+              o.svg = svg;
+            }
+            return o;
+          });
+        }
         if (w.thumb != null) out.thumb = str(w.thumb, `${p}.thumb`, /^\/projects\/[\w-]{1,80}\/media\/[\w-]{1,80}\.(webp|jpe?g|png)$/i);
         if (w.legend != null) {
           if (w.legend !== true) throw new Error(`${p}.legend : seule la valeur vrai est permise`);

@@ -1,4 +1,6 @@
-import { hudHtml, siteWeather } from './siteData';
+import { hudParts, placeHtml, siteAirHistory, sitePlace, siteWeather, type AirDay, type HudParts, type SiteWeather } from './siteData';
+import type { Hud3dState } from '../map/mapHud3d';
+import { map3dOf } from '../config/map3d';
 import { gsap } from 'gsap';
 import { Vector3 } from 'three';
 import type { TourWork, UiConfig } from '../config/types';
@@ -38,6 +40,8 @@ export interface MapUiOptions {
   barTop?: () => number | null;
   /** Mobile : l'encart d'une œuvre prend la place de la barre. */
   hideBar?: (hide: boolean) => void;
+  /** Bonhomme à poser (aide affichée) : un clic sur la carte est pour lui. */
+  dropping?: () => boolean;
   /** Vue choisie (vignette, back-office) : la barre prend la disposition de cette vue. */
   onView?: (view: number) => void;
   goToWork: (i: number) => void;
@@ -49,6 +53,8 @@ export interface MapUiOptions {
   vectorLayers?: () => { id: string; name: string; color: string; hidden?: true }[];
   /** Nord de la scène, à plat (boussole) ; null sans géoréférencement. */
   northDir?: () => Vector3 | null;
+  /** Données du lieu en 3D (carte ouverte, à chaque image). */
+  hud3d?: (s: Hud3dState) => void;
 }
 
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,6 +66,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
  * vues de face rendus en direct, zoom et déplacement, 5 vignettes (plan + 4 murs),
  * points des œuvres avec encart « Voir l'œuvre », retour à la visite.
  */
+const HUD_KEYS: (keyof HudParts)[] = ['wx', 'humid', 'place', 'tchart', 'sun', 'wind', 'air'];
 export function createMapUi(o: MapUiOptions) {
   const { map, tour } = o;
   const el = document.createElement('div');
@@ -76,9 +83,10 @@ export function createMapUi(o: MapUiOptions) {
       <p class="pv-map__hint"></p>
     </header>
     <ul class="pv-map__legend" aria-label="Calques affichés" hidden></ul>
-    <aside class="pv-map__hud" aria-label="Données du lieu" hidden></aside>
+    ${HUD_KEYS.map((k) => `<div class="pv-mhud pv-mhud--${k}" data-hud="${k}" hidden></div>`).join('')}
+    <a class="pv-map__credit" href="https://open-meteo.com/" target="_blank" rel="noopener" hidden>Météo : Open-Meteo (CC BY 4.0)</a>
     <div class="pv-map__geo" hidden>
-      <div class="pv-map__compass" role="img" aria-label="Boussole"><svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18.5"/><g class="pv-map__needle"><path d="M0,-15 L4.5,0 L-4.5,0 Z" class="n"/><path d="M0,15 L4.5,0 L-4.5,0 Z" class="s"/><text y="-6.5" text-anchor="middle">N</text></g></svg></div>
+      <div class="pv-map__compass" role="img" aria-label="Boussole"><svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="19"/><g class="pv-map__needle"><path d="M0,-14 L4,0 L-4,0 Z" class="n"/><path d="M0,14 L4,0 L-4,0 Z" class="s"/></g></svg></div>
       <button type="button" class="pv-map__coords" title="Copier les coordonnées du point de focus"></button>
     </div>
     <div class="pv-map__dots"></div>
@@ -114,13 +122,19 @@ export function createMapUi(o: MapUiOptions) {
     cardAuthor: $('.pv-map__card-author'),
     views: $('.pv-map__views'),
     bg: $('.pv-map__bg'),
-    hud: $('.pv-map__hud'),
+    credit: $('.pv-map__credit'),
     geo: $('.pv-map__geo'),
     legend: $('.pv-map__legend'),
     compass: $('.pv-map__compass'),
     needle: $('.pv-map__needle'),
     coords: $<HTMLButtonElement>('.pv-map__coords'),
   };
+  /** Données du lieu : un élément par donnée, rangeable à part. */
+  const hud = Object.fromEntries(HUD_KEYS.map((k) => [k, $(`[data-hud="${k}"]`)])) as Record<keyof HudParts, HTMLElement>;
+  const hudEls = () => Object.values(hud);
+  let wxNow: SiteWeather | null = null;
+  let airDays: AirDay[] | null = null;
+  let airAsked = '';
   // Une vignette par vue de la configuration (plan, vues de face, plafonds).
   let viewBtns: HTMLButtonElement[] = [];
   let canvases: (HTMLCanvasElement | null)[] = [];
@@ -133,7 +147,7 @@ export function createMapUi(o: MapUiOptions) {
         const tip = d3 ? 'Vue 3D : on peut tourner autour' : 'Vue 2D : orientation fixe';
         // Image prise avec la vue : rien à rendre ; sinon vignette rendue en direct.
         const pic = v.thumb ? `<img src="${esc(v.thumb)}" alt="" width="240" height="200" decoding="async">` : `<canvas width="240" height="200"></canvas>`;
-        return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}">${pic}<span class="pv-map__dim" aria-hidden="true">${d3 ? '3D' : '2D'}</span></button>`;
+        return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}">${pic}<span class="pv-map__dim" aria-hidden="true">${esc(v.name || `Vue ${i + 1}`)}</span></button>`;
       })
       .join('');
     viewBtns = [...e.views.querySelectorAll<HTMLButtonElement>('.pv-map__view')];
@@ -166,7 +180,7 @@ export function createMapUi(o: MapUiOptions) {
   });
   /** Boussole et coordonnées sorties de leur boîte d'origine (rangées dans un conteneur). */
   const geoOut = () => [e.compass, e.coords].filter((n) => !e.geo.contains(n));
-  const chrome = () => [e.head, e.hud, e.geo, ...geoOut(), e.legend, e.dots, e.views, time.box];
+  const chrome = () => [e.head, ...hudEls(), e.credit, e.geo, ...geoOut(), e.legend, e.dots, e.views, time.box];
   // Boussole et coordonnées du point de focus, mises à jour à chaque image carte ouverte.
   const geoA = new Vector3();
   const geoB = new Vector3();
@@ -185,16 +199,34 @@ export function createMapUi(o: MapUiOptions) {
     const g = m.coords !== false && vw?.coords !== false && f ? o.geoAt?.(geoA.set(...f)) : null;
     // Données du lieu masquées dans cette vue : le panneau reste prêt, seulement caché.
     const hudOff = vw?.hud === false ? 'none' : '';
-    if (e.hud.style.display !== hudOff) e.hud.style.display = hudOff;
+    for (const n of [...hudEls(), e.credit]) if (n.style.display !== hudOff) n.style.display = hudOff;
     e.compass.hidden = !north;
     e.coords.hidden = !g;
     // Boussole et coordonnées rangées chacune dans un conteneur : leur boîte d'origine se vide.
     e.geo.hidden = !((north && e.geo.contains(e.compass)) || (g && e.geo.contains(e.coords)));
     renderLegend(m);
     placeLegend();
-    // Sous le panneau des données du lieu quand il est affiché.
-    const top = e.hud.hidden || hudOff || !el.contains(e.hud) || !el.contains(e.geo) ? '' : `${e.hud.offsetTop + e.hud.offsetHeight + 8}px`;
-    if (e.geo.style.top !== top) e.geo.style.top = top;
+    // Objets 3D de la vue (outliner) : selon l'appareil ; vent et air avec les données du lieu.
+    if (o.hud3d) {
+      const mobile = o.mobile();
+      const wxOn = !!m.hud && vw?.hud !== false;
+      const items = map3dOf(vw).filter((it) => {
+        if (mobile ? it.hideMobile : it.hideDesktop) return false;
+        if (it.kind === 'compass') return m.compass !== false && vw?.compass !== false;
+        if (it.kind === 'wind' || it.kind === 'arrow') return wxOn && m.hud?.wind !== false;
+        if (it.kind === 'air') return wxOn && m.hud?.air !== false;
+        return true;
+      });
+      if (items.some((it) => it.kind === 'air') && m.views[0] && o.geoAt) {
+        const g0 = o.geoAt(geoB.set(...m.views[0].center));
+        const key = g0 ? `${g0.lat.toFixed(2)},${g0.lon.toFixed(2)}` : '';
+        if (g0 && key !== airAsked) {
+          airAsked = key;
+          void siteAirHistory(g0.lat, g0.lon).then((d) => (airDays = d));
+        }
+      }
+      o.hud3d({ items, wx: wxNow, airDays, az: vw?.orient?.az ?? vw?.yaw ?? 0 });
+    }
     if (north && f) {
       const cam = o.map.camera;
       geoA.set(...f).project(cam);
@@ -249,21 +281,29 @@ export function createMapUi(o: MapUiOptions) {
     const v0 = m.views[0];
     const g = m.hud && v0 && o.geoAt ? o.geoAt(new Vector3(...v0.center)) : null;
     const req = ++hudReq;
+    const fill = (p: HudParts | null) => {
+      for (const k of HUD_KEYS) {
+        const html = p?.[k] ?? '';
+        if (hud[k].innerHTML !== html) hud[k].innerHTML = html;
+        hud[k].hidden = !html;
+      }
+      e.credit.hidden = !p || !HUD_KEYS.some((k) => k !== 'place' && p[k]);
+      // Réglage activé carte ouverte (ou réponse après l'apparition) : les éléments se montrent.
+      if (p && open && !tl?.isActive()) gsap.to([...hudEls(), e.credit], { autoAlpha: 1, duration: D(0.3) });
+    };
     if (!m.hud || !g) {
-      e.hud.hidden = true;
-      e.hud.innerHTML = '';
-      return;
+      wxNow = null;
+      return fill(null);
     }
     const blocks = m.hud;
-    void siteWeather(g.lat, g.lon).then((d) => {
+    const name = blocks.place?.trim();
+    void Promise.all([siteWeather(g.lat, g.lon), name ? Promise.resolve(name) : sitePlace(g.lat, g.lon)]).then(([d, place]) => {
       if (req !== hudReq) return;
-      const html = d ? hudHtml(d, blocks) : '';
-      e.hud.innerHTML = html;
-      e.hud.hidden = !html;
-      // Réglage activé carte ouverte (ou réponse après l'apparition) : le panneau se montre.
-      if (html && open && !tl?.isActive()) gsap.to(e.hud, { autoAlpha: 1, duration: D(0.3) });
+      wxNow = d;
+      fill(d ? hudParts(d, blocks, place) : place ? { wx: '', humid: '', place: placeHtml(place), tchart: '', sun: '', wind: '', air: '' } : null);
     });
   }
+
 
   let open = false;
   /** Visite mise en pause par l'ouverture de la carte (reprise à la fermeture). */
@@ -390,7 +430,13 @@ export function createMapUi(o: MapUiOptions) {
     const r = o.root.getBoundingClientRect();
     return { x: ev.clientX - r.left, y: ev.clientY - r.top };
   };
+  /** Gestes pris par le gizmo du back-office (objets 3D) : la carte ne bouge pas. */
+  const gizmoPtrs = new Set<number>();
   e.surface.addEventListener('pointerdown', (ev) => {
+    if (e.surface.dataset.gizmo) {
+      gizmoPtrs.add(ev.pointerId);
+      return;
+    }
     e.surface.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, pos(ev));
     if (pointers.size === 1) {
@@ -420,6 +466,12 @@ export function createMapUi(o: MapUiOptions) {
   e.surface.addEventListener('pointermove', (ev) => {
     const prev = pointers.get(ev.pointerId);
     if (!prev) return;
+    if (e.surface.dataset.gizmo === 'drag') {
+      pointers.delete(ev.pointerId);
+      gizmoPtrs.add(ev.pointerId);
+      rotating = false;
+      return;
+    }
     const p = pos(ev);
     if (pointers.size === 1) {
       if (rotating) map.rotateBy(p.x - prev.x, p.y - prev.y);
@@ -445,10 +497,11 @@ export function createMapUi(o: MapUiOptions) {
     moved += 10;
   });
   const up = (ev: PointerEvent) => {
+    if (gizmoPtrs.delete(ev.pointerId)) return;
     pointers.delete(ev.pointerId);
     if (pointers.size < 2) pinch = 0;
     // Simple clic sur la carte : ferme l'encart, sinon la vue glisse vers l'endroit cliqué.
-    if (pointers.size === 0 && moved < 5) {
+    if (pointers.size === 0 && moved < 5 && !o.dropping?.()) {
       if (card >= 0) closeCard();
       else {
         const p = pos(ev);
@@ -540,7 +593,7 @@ export function createMapUi(o: MapUiOptions) {
       })
       .to(e.bg, { autoAlpha: 0, duration: D(0.55), ease: 'power1.inOut' })
       .fromTo(
-        [e.head, e.hud, e.geo, ...geoOut(), e.legend, e.views, e.dots],
+        [e.head, ...hudEls(), e.credit, e.geo, ...geoOut(), e.legend, e.views, e.dots],
         { autoAlpha: 0, y: 12 },
         { autoAlpha: 1, y: 0, duration: D(0.5), ease: 'power2.out', stagger: D(0.05), clearProps: 'transform' },
         '<0.1',
@@ -626,7 +679,7 @@ export function createMapUi(o: MapUiOptions) {
   }
   return {
     /** Éléments rangeables dans les compartiments de la barre de la carte. */
-    pieces: { maptitle: e.head, hud: e.hud, compass: e.compass, coords: e.coords, legend: e.legend, views: e.views, time: time.box } as Record<string, HTMLElement>,
+    pieces: { maptitle: e.head, ...hud, compass: e.compass, coords: e.coords, legend: e.legend, views: e.views, time: time.box } as Record<string, HTMLElement>,
     open: openMap,
     back,
     close,

@@ -1,3 +1,4 @@
+import { Map3dEditor } from './map3dFields';
 import { FieldGroup } from '@puckeditor/core';
 import { useEffect, type ReactNode } from 'react';
 import { SCREENS } from '../viewer/config/design';
@@ -130,6 +131,9 @@ export function InterfaceTab({ fields }: { fields: Record<string, ReactNode> }) 
           <FieldGroup label="Points de vue">{fields.mapViews}</FieldGroup>
           <FieldGroup label="Couches stratigraphiques">{fields.mapStrata}</FieldGroup>
           <FieldGroup label="Données du lieu (météo, air)">{fields.mapHud}</FieldGroup>
+          <FieldGroup label="Objets 3D (par plan)">
+            <Map3dEditor />
+          </FieldGroup>
           <FieldGroup label="Boussole et coordonnées">
             {fields.mapCompass}
             {fields.mapCoords}

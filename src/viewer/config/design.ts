@@ -189,7 +189,9 @@ export const elementBarItem = (elementId: string): BarItem | null =>
  * Pièce de l'interface rangée dans un compartiment comme un bouton : titre de l'œuvre,
  * auteur, « Découvrir », « Partager », fiche « Découvrir », lien « à propos ».
  */
-export type PieceId = 'title' | 'author' | 'more' | 'share' | 'info' | 'about' | 'maptitle' | 'legend' | 'hud' | 'geo' | 'compass' | 'coords' | 'views' | 'time';
+export type PieceId =
+  | 'title' | 'author' | 'more' | 'share' | 'info' | 'about' | 'maptitle' | 'legend' | 'hud' | 'geo' | 'compass' | 'coords' | 'views' | 'time'
+  | 'wx' | 'humid' | 'place' | 'tchart' | 'sun' | 'wind' | 'air';
 export const PIECES: { id: PieceId; name: string; screens: BarScreen[]; block?: boolean; hint?: string }[] = [
   { id: 'title', name: 'Titre de l’œuvre (et sa croix de fermeture de la fiche)', screens: ['tour'], block: true },
   { id: 'author', name: 'Auteur de l’œuvre', screens: ['tour'], block: true },
@@ -199,7 +201,14 @@ export const PIECES: { id: PieceId; name: string; screens: BarScreen[]; block?: 
   { id: 'about', name: 'Lien « à propos »', screens: ['exterior'] },
   // Carte : à leur place d'origine tant qu'elles ne sont dans aucun compartiment.
   { id: 'maptitle', name: 'Titre, sous-titre et consigne de la carte', screens: ['map'], block: true },
-  { id: 'hud', name: 'Météo et données du lieu', screens: ['map'], block: true },
+  // Données du lieu (Open-Meteo), chacune à part, en surimpression (sans bulle).
+  { id: 'wx', name: 'Température et ciel', screens: ['map'] },
+  { id: 'humid', name: 'Humidité et heure locale', screens: ['map'] },
+  { id: 'place', name: 'Nom du lieu', screens: ['map'] },
+  { id: 'tchart', name: 'Courbe des températures du jour', screens: ['map'] },
+  { id: 'sun', name: 'Course du soleil ou de la lune (lever, coucher)', screens: ['map'] },
+  { id: 'wind', name: 'Vent (direction, vitesse)', screens: ['map'] },
+  { id: 'air', name: 'Qualité de l’air', screens: ['map'] },
   { id: 'compass', name: 'Boussole', screens: ['map'] },
   { id: 'coords', name: 'Coordonnées GPS du point de focus (un clic les copie)', screens: ['map'] },
   { id: 'legend', name: 'Légende des calques vectoriels', screens: ['map'] },
@@ -207,7 +216,65 @@ export const PIECES: { id: PieceId; name: string; screens: BarScreen[]; block?: 
   { id: 'time', name: 'Heure de la journée (curseur et « sans éclairage »)', screens: ['map'] },
 ];
 /** Pièces qui gardent leur place d'origine tant qu'aucun compartiment ne les contient. */
-export const LOOSE_PIECES: PieceId[] = ['maptitle', 'hud', 'compass', 'coords', 'legend', 'views', 'time'];
+export const LOOSE_PIECES: PieceId[] = ['maptitle', 'wx', 'humid', 'place', 'tchart', 'sun', 'wind', 'air', 'compass', 'coords', 'legend', 'views', 'time'];
+/** Données du lieu : ce que l'ancien panneau « Météo et données du lieu » (p:hud) regroupait. */
+export const HUD_PIECES: BarItem[] = ['p:wx', 'p:humid', 'p:place', 'p:tchart', 'p:sun', 'p:wind', 'p:air'];
+/**
+ * Disposition enregistrée avec l'ancien panneau météo (p:hud) : il devient ses éléments, à
+ * sa place (température, humidité, vent, air) ; le lieu et le soleil vont en haut à droite
+ * (écran large) ou à droite de la température (mobile, où soleil et vent sont masqués).
+ */
+export function expandHud(root: LNode, mobile: boolean): LNode {
+  if (!layoutItems(root).includes('p:hud')) return root;
+  const wide = !mobile && root.dir === 'row';
+  const rep = (n: LNode): LNode => {
+    const has = n.items.includes('p:hud');
+    return {
+      ...n,
+      ...(has && !wide ? { align: 'stretch' as const } : {}),
+      items: n.items.map((x): BarItem | LNode =>
+        isNode(x)
+          ? rep(x)
+          : x !== 'p:hud'
+            ? x
+            : wide
+              ? { dir: 'column', align: 'start', gap: 6, items: ['p:wx', 'p:humid', 'p:wind', 'p:air'] }
+              : { dir: 'row', justify: 'between', align: 'start', gap: 12, items: [{ dir: 'column', align: 'start', gap: 6, items: ['p:wx', 'p:humid', 'p:air'] }, { dir: 'column', align: 'end', gap: 6, items: ['p:place', 'p:sun', 'p:wind'] }] },
+      ),
+    };
+  };
+  const out = rep(root);
+  if (wide) out.items = [...out.items, { dir: 'column', align: 'end', gap: 6, items: ['p:place', 'p:sun'] }];
+  const was = root.hide ?? [];
+  // La boussole est posée sur le repère du point de focus (objets 3D) : pas de seconde boussole.
+  const hide = [...was.filter((a) => a !== 'p:hud'), 'p:compass' as BarItem, ...(was.includes('p:hud') ? HUD_PIECES : mobile ? (['p:sun', 'p:wind'] as BarItem[]) : [])];
+  return { ...out, ...(hide.length ? { hide: [...new Set(hide)] } : { hide: undefined }) };
+}
+/**
+ * Courbe des températures absente d'une disposition enregistrée : rangée dans un conteneur de
+ * la zone du haut. Écran large : au centre (dans la colonne du milieu si tout y est masqué,
+ * sinon avant la dernière) ; mobile : sur sa propre ligne, masquée. Si toutes les autres
+ * données du lieu sont masquées, elle l'est aussi.
+ */
+function placeChart(root: LNode, mobile: boolean): LNode {
+  const all = layoutItems(root);
+  const others = all.filter((a) => HUD_PIECES.includes(a));
+  if (all.includes('p:tchart') || !others.length) return root;
+  const hide = root.hide ?? [];
+  const off = mobile || others.every((a) => hide.includes(a));
+  const out: LNode = { ...root, items: [...root.items], ...(off ? { hide: [...hide, 'p:tchart' as BarItem] } : {}) };
+  if (root.dir !== 'row') {
+    out.items.push({ dir: 'row', justify: 'center', items: ['p:tchart'] });
+    return out;
+  }
+  const last = out.items.length - 1;
+  const free = out.items.findIndex((x, i) => i > 0 && i < last && isNode(x) && layoutItems(x).every((a) => hide.includes(a)));
+  if (free > 0) {
+    const n = out.items[free] as LNode;
+    out.items[free] = { ...n, dir: 'column', align: 'center', gap: 8, items: [...n.items, 'p:tchart'] };
+  } else out.items.splice(Math.max(last, 1), 0, { dir: 'column', align: 'center', items: ['p:tchart'] });
+  return out;
+}
 export const pieceOf = (a: string): PieceId | null => (a.startsWith('p:') && PIECES.some((p) => p.id === a.slice(2)) ? (a.slice(2) as PieceId) : null);
 /** Pièces d'origine d'un écran : un compartiment (titre, auteur, boutons, fiche ; « à propos »). */
 const DEFAULT_PIECE_CELL: Partial<Record<BarScreen, BarCell>> = {
@@ -932,6 +999,12 @@ export function savedLayout(b: Partial<BarConfig>, zone: 'top' | 'bottom', mobil
 }
 export function layoutOf(b: Partial<BarConfig>, zone: 'top' | 'bottom', mobile: boolean, screen: BarScreen): LNode {
   const saved = savedLayout(b, zone, mobile);
+  if (saved && screen === 'map') {
+    const t = expandHud(saved, mobile);
+    const below = savedLayout(b, 'bottom', mobile);
+    const elsewhere = (b.free ?? []).includes('p:tchart') || (!!below && layoutItems(below).includes('p:tchart'));
+    return zone === 'top' && !elsewhere ? placeChart(t, mobile) : t;
+  }
   if (saved) return saved;
   const tree = zone === 'top' ? cellsToLayout(topCellsOf(b, mobile, screen), true, mobile, screen) : DOCK_SCREENS.includes(screen) ? dockLayout(barCells(b, mobile), mobile, !!(mobile && b.cellsMobile?.length) || !!b.cells?.length) : cellsToLayout(barCells(b, mobile), false);
   // Carte : ses éléments rangés en conteneurs, à leurs places d'origine (sauf si d'anciens
@@ -953,10 +1026,19 @@ function mapLayout(tree: LNode, zone: 'top' | 'bottom', mobile: boolean): LNode 
   const mid = cols.length > 2 ? cols[1].items : [];
   const row = (items: (BarItem | LNode)[], extra: Partial<LNode> = {}): LNode => ({ dir: 'row', items, ...extra });
   if (zone === 'top') {
-    const right: LNode = { dir: 'column', align: 'end', gap: 8, items: ['p:hud', row(['p:compass', 'p:coords'], { gap: 8, align: 'center', justify: 'end' }), ...last] };
-    const left = row(['p:maptitle', ...first]);
-    if (mobile) return { dir: 'column', align: 'stretch', gap: 8, items: [left, ...(mid.length ? [row(mid, { justify: 'center' })] : []), right] };
-    return { dir: 'row', justify: 'between', align: 'start', items: [{ ...left, size: '1fr' }, ...(mid.length ? [row(mid)] : []), right] };
+    // Titre puis température et humidité à gauche ; courbe du jour au centre ; lieu, soleil,
+    // vent, air, boussole et coordonnées à droite. Mobile : soleil, vent et courbe masqués.
+    const left: LNode = { dir: 'column', align: 'start', gap: 8, items: ['p:maptitle', ...first, 'p:wx', 'p:humid'] };
+    const right: LNode = { dir: 'column', align: 'end', gap: 8, items: ['p:place', 'p:sun', 'p:wind', 'p:air', row(['p:coords'], { gap: 8, align: 'center', justify: 'end' }), ...last] };
+    if (mobile)
+      return {
+        dir: 'column',
+        align: 'stretch',
+        gap: 8,
+        hide: ['p:tchart', 'p:sun', 'p:wind'],
+        items: [row(['p:maptitle', ...first]), ...(mid.length ? [row(mid, { justify: 'center' })] : []), { dir: 'row', justify: 'between', align: 'start', gap: 12, items: [{ dir: 'column', align: 'start', gap: 6, items: ['p:wx', 'p:humid', 'p:tchart'] }, right] }],
+      };
+    return { dir: 'row', justify: 'between', align: 'start', items: [{ ...left, size: '1fr' }, { dir: 'column', align: 'center', gap: 8, items: ['p:tchart', ...mid] }, { ...right, size: '1fr' }] };
   }
   const buttons = row(last, { gap: 10, justify: 'end' });
   if (mobile) {
@@ -991,10 +1073,15 @@ export const planOwnLayout = (plan: MapPlan | undefined, zone: 'top' | 'bottom',
  */
 export function mapPlanTree(b: Partial<BarConfig>, plan: MapPlan | undefined, zone: 'top' | 'bottom', mobile: boolean): LNode {
   const own = planOwnLayout(plan, zone, mobile);
-  if (own) return own;
+  if (own) {
+    const t = expandHud(own, mobile);
+    const below = planOwnLayout(plan, 'bottom', mobile);
+    const elsewhere = (b.free ?? []).includes('p:tchart') || (!!below && layoutItems(below).includes('p:tchart'));
+    return zone === 'top' && !elsewhere ? placeChart(t, mobile) : t;
+  }
   const t = layoutOf(b, zone, mobile, 'map');
   const has = layoutItems(t);
-  const off = ([plan?.hud === false && 'p:hud', plan?.compass === false && 'p:compass', plan?.coords === false && 'p:coords'].filter(Boolean) as BarItem[]).filter((a) => has.includes(a));
+  const off = ([...(plan?.hud === false ? HUD_PIECES : []), plan?.compass === false && 'p:compass', plan?.coords === false && 'p:coords'].filter(Boolean) as BarItem[]).filter((a) => has.includes(a));
   return off.length ? { ...t, hide: [...new Set([...(t.hide ?? []), ...off])] } : t;
 }
 /** Élément masqué dans sa zone (gardé dans la disposition). */

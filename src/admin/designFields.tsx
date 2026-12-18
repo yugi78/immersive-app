@@ -667,6 +667,7 @@ function BarEditor({ screen, design, onChange, readOnly }: { screen: BarScreen; 
   const putPlan = (i: number, layout: BarLayout | undefined) =>
     dispatch({
       type: 'setData',
+      recordHistory: true,
       data: (prev) => {
         const props = (prev.root?.props ?? {}) as Record<string, unknown> & { mapViews?: MapView[] };
         const views = [...(props.mapViews ?? [])];
@@ -1698,7 +1699,7 @@ function MapTexts({ readOnly }: { readOnly?: boolean }) {
   const props = usePuck((st) => st.appState.data.root?.props) as P | undefined;
   const dispatch = usePuck((st) => st.dispatch);
   const set = (k: keyof P, v: string) =>
-    dispatch({ type: 'setData', data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [k]: v } } }) });
+    dispatch({ type: 'setData', recordHistory: true, data: (prev) => ({ ...prev, root: { ...prev.root, props: { ...(prev.root?.props ?? {}), [k]: v } } }) });
   const row = (k: keyof P, label: string, area = false) => (
     <label className="bo-cut__row bo-cut__row--top bo-cut__row--stack">
       <span>{label}</span>

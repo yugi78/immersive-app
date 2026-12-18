@@ -508,11 +508,11 @@ function StrataUI({ value, onChange, readOnly }: { value: StrataDef | undefined;
   );
 }
 
-const HUD_BLOCKS: { k: keyof MapHud; label: string }[] = [
+const HUD_BLOCKS: { k: Exclude<keyof MapHud, 'place'>; label: string }[] = [
   { k: 'weather', label: 'Température, ciel, humidité, heure locale' },
   { k: 'chart', label: 'Courbe des températures du jour' },
-  { k: 'wind', label: 'Rose du vent' },
-  { k: 'sun', label: 'Lever et coucher du soleil' },
+  { k: 'wind', label: 'Vent' },
+  { k: 'sun', label: 'Course du soleil ou de la lune' },
   { k: 'air', label: 'Qualité de l’air' },
 ];
 
@@ -541,8 +541,28 @@ function HudUI({ value, onChange, readOnly }: { value: MapHud | undefined; onCha
             {label}
           </label>
         ))}
+      {on && (
+        <label style={{ display: 'grid', gap: 3, fontSize: 12 }}>
+          Nom du lieu
+          <input
+            className="bo-input"
+            type="text"
+            maxLength={80}
+            disabled={readOnly}
+            placeholder="Vide : la commune"
+            value={value!.place ?? ''}
+            onChange={(e) => {
+              const next = { ...value! };
+              const t = e.currentTarget.value;
+              if (t) next.place = t;
+              else delete next.place;
+              onChange(next);
+            }}
+          />
+        </label>
+      )}
       <span style={small}>
-        Données en direct d’Open-Meteo (gratuit, licence CC BY 4.0), au point de la première vue. Le navigateur du visiteur les demande avec les coordonnées du lieu, arrondies à 1 km. Il faut un géoréférencement (Éditeur › Géoréférencement). Sur mobile : version compacte (température, ciel, air).
+        Chaque donnée est un élément de la disposition (Interface › Carte) : l’œil la masque ou la réaffiche. Données en direct d’Open-Meteo (gratuit, licence CC BY 4.0), au point de la première vue. Le navigateur du visiteur les demande avec les coordonnées du lieu, arrondies à 1 km. Il faut un géoréférencement (Éditeur › Géoréférencement). Sans nom saisi : la commune (geo.api.gouv.fr, France seulement).
       </span>
     </div>
   );

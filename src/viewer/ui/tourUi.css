@@ -1395,9 +1395,7 @@
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
 }
 .pv-map__compass circle {
-  fill: rgba(16, 18, 22, 0.72);
-  stroke: rgba(255, 255, 255, 0.55);
-  stroke-width: 1;
+  fill: #0c0d10;
 }
 .pv-map__needle {
   transform-origin: 0 0;
@@ -1407,26 +1405,30 @@
   fill: #e8452c;
 }
 .pv-map__needle .s {
-  fill: #fff;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 .pv-map__needle text {
   fill: #fff;
   font: 700 7px/1 system-ui, sans-serif;
 }
-.pv-map__coords {
+.pv-ui .pv-map__coords {
   pointer-events: auto;
   border: 0;
-  border-radius: 10px;
-  padding: 5px 9px;
-  background: rgba(16, 18, 22, 0.72);
-  color: #fff;
-  font: 500 11px/1.2 var(--pv-font, system-ui, sans-serif);
+  border-radius: 4px;
+  padding: 1px 2px;
+  background: none;
+  /* Donnée secondaire : petite (7 pt), en gris. */
+  color: #9a9ea6;
+  font: 500 9px/1.2 var(--pv-font, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
   cursor: copy;
   white-space: nowrap;
 }
-.pv-map__coords:hover {
-  background: rgba(16, 18, 22, 0.88);
+.pv-ui .pv-map__coords:hover {
+  color: #d4d7dd;
 }
 /* Les graphiques gardent leur propre taille et leurs couleurs (pas celles des icônes). */
 .pv-ui .pv-map__hud svg {
@@ -1578,7 +1580,8 @@
   flex-direction: column;
   gap: 5px;
   box-sizing: border-box;
-  width: 160px;
+  /* Écran large et tablette : 10 % plus étroite qu'à l'origine (160 px). */
+  width: 144px;
   /* Hauteur du contenu (vignettes au plus carrées), plafonnée à la place d'origine. */
   max-height: min(620px, calc(100% - 330px));
   padding: 6px;
@@ -1616,8 +1619,12 @@
   height: 100%;
   object-fit: cover;
 }
-/* Mention 2D / 3D d'une vignette (vue figée ou orientable). */
+/* Nom du plan sur sa vignette. */
 .pv-map__dim {
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   position: absolute;
   top: 5px;
   left: 5px;
@@ -1626,7 +1633,6 @@
   background: rgba(0, 0, 0, 0.62);
   color: #fff;
   font: 600 10px/1.4 var(--pv-font, system-ui, sans-serif);
-  letter-spacing: 0.04em;
   pointer-events: none;
 }
 .pv-map__back {
@@ -3970,7 +3976,7 @@
    (mobile) ; là où étaient ses boutons. */
 .pv-xbar[data-bar='map'] .pv-zone {
   bottom: 37px;
-  left: 214px;
+  left: 198px;
   right: 44px;
 }
 @container pv (max-width: 719px) {
@@ -4506,4 +4512,181 @@
 }
 .pv-node--over.is-over-v.is-over-start {
   top: 0;
+}
+
+/* ---- Données du lieu (Open-Meteo) : une donnée par élément, en surimpression blanche, sans
+   bulle. Hors conteneur, chacune à une place d'origine (la courbe du jour : en haut, au centre). */
+.pv-mhud {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font: 500 12px/1.3 var(--pv-font, system-ui, sans-serif);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pv-mhud[hidden] {
+  display: none !important;
+}
+.pv-ui .pv-mhud svg {
+  width: auto;
+  height: auto;
+  stroke: none;
+  stroke-width: initial;
+  fill: none;
+  flex: none;
+  overflow: visible;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+.pv-mhud small {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+.pv-mhud--wx {
+  top: clamp(16px, 3.5cqh, 30px);
+  left: 30px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.pv-mhud__temp {
+  font-size: 40px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.pv-mhud__temp small {
+  font-size: 0.5em;
+  font-weight: 400;
+  opacity: 1;
+  margin-left: 2px;
+  vertical-align: 0.7em;
+}
+.pv-mhud__sky {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.pv-mhud--humid {
+  top: calc(clamp(16px, 3.5cqh, 30px) + 70px);
+  left: 30px;
+}
+.pv-mhud--place {
+  top: clamp(16px, 3.5cqh, 30px);
+  right: 30px;
+  font-size: 13px;
+}
+.pv-mhud--tchart {
+  top: clamp(16px, 3.5cqh, 30px);
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: column;
+  gap: 1px;
+}
+.pv-mhud--tchart text {
+  fill: currentColor;
+  font: 500 9px/1 var(--pv-font, system-ui, sans-serif);
+  opacity: 0.85;
+}
+.pv-mhud--sun {
+  top: calc(clamp(16px, 3.5cqh, 30px) + 26px);
+  right: 30px;
+  flex-direction: column;
+  gap: 0;
+}
+.pv-mhud__ends {
+  display: flex;
+  justify-content: space-between;
+  width: 128px;
+}
+.pv-mhud--wind {
+  top: calc(clamp(16px, 3.5cqh, 30px) + 96px);
+  right: 30px;
+}
+.pv-mhud--air {
+  top: calc(clamp(16px, 3.5cqh, 30px) + 122px);
+  right: 30px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.pv-map__credit {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.6);
+  font: 400 9.5px/1.2 var(--pv-font, system-ui, sans-serif);
+  text-decoration: none;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.7);
+}
+.pv-map__credit:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+.pv-map__credit[hidden] {
+  display: none;
+}
+/* Rangées dans un conteneur : à leur place dans le flux. */
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-mhud {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  transform: none;
+  margin: 0;
+  flex: none;
+}
+@container pv (max-width: 719px) {
+  .pv-mhud__temp {
+    font-size: 30px;
+  }
+  .pv-mhud--wx {
+    top: max(24px, env(safe-area-inset-top));
+    left: 24px;
+  }
+  .pv-mhud--place {
+    top: max(24px, env(safe-area-inset-top));
+    right: 24px;
+  }
+  /* Courbe du jour hors conteneur : pas de place en haut d'un téléphone. */
+  .pv-map > .pv-mhud--tchart {
+    display: none;
+  }
+  .pv-map__credit {
+    bottom: auto;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+/* ---- Données du lieu en 3D : jetons sans affichage (ils montrent ou cachent la 3D de la carte)
+   et étiquettes posées sur la vue (vitesse du vent, mois et valeur de l'air). */
+.pv-m3d-tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.pv-m3d-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #fff;
+  font: 500 11px/1.25 var(--pv-font, system-ui, sans-serif);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+.pv-m3d-tag small {
+  display: block;
+  font-size: 9.5px;
+  opacity: 0.85;
+}
+.pv-m3d-tag b {
+  font-size: 13px;
 }

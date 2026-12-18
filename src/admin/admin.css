@@ -4269,3 +4269,69 @@ button.bo-section__title {
   flex: 1 1 110px;
   min-width: 110px;
 }
+
+/* Outliner des objets 3D de la carte (par plan). */
+.bo-m3d__list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bo-m3d__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  padding: 0 2px;
+}
+.bo-m3d__row.is-sel {
+  background: var(--bo-accent-soft, rgba(80, 140, 255, 0.16));
+}
+.bo-m3d__row.is-off .bo-m3d__name {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.bo-m3d__name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 6px 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.bo-m3d__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.bo-m3d__props {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--bo-line, rgba(127, 127, 127, 0.25));
+  padding-top: 8px;
+}
+.bo-m3d__xyz,
+.bo-m3d__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.bo-m3d__xyz {
+  flex-wrap: nowrap;
+}
+.bo-m3d .bo-cut__row > span:first-child {
+  flex-shrink: 0;
+}
+.bo-m3d__xyz .bo-input {
+  min-width: 0;
+  flex: 1;
+}

@@ -1739,7 +1739,7 @@
       "hud": {},
       "views": [
         {
-          "name": "Plan",
+          "name": "Carte",
           "kind": "plan",
           "center": [
             18.73,
@@ -1757,11 +1757,275 @@
           "zoom": 2.81,
           "dots": false,
           "cut": false,
+          "layout": {
+            "top": {
+              "dir": "row",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "column",
+                      "items": [
+                        "p:wx",
+                        "p:humid",
+                        "p:wind",
+                        "p:air"
+                      ],
+                      "align": "start",
+                      "gap": 6
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:compass"
+                      ],
+                      "justify": "end",
+                      "align": "center",
+                      "gap": 8
+                    }
+                  ],
+                  "align": "end",
+                  "gap": 8
+                },
+                {
+                  "dir": "row",
+                  "items": [
+                    "p:maptitle"
+                  ],
+                  "size": "1fr"
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:place",
+                    "p:sun"
+                  ],
+                  "align": "end",
+                  "gap": 6
+                }
+              ],
+              "justify": "between",
+              "align": "start",
+              "hide": [
+                "p:maptitle",
+                "p:compass"
+              ]
+            },
+            "bottom": {
+              "dir": "row",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:views",
+                    "p:coords"
+                  ],
+                  "size": "1fr",
+                  "align": "start",
+                  "gap": 10
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:time"
+                  ],
+                  "align": "center",
+                  "gap": 10
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:legend",
+                    {
+                      "dir": "row",
+                      "items": [
+                        "mapback",
+                        "walk",
+                        "exit"
+                      ],
+                      "justify": "end",
+                      "gap": 10
+                    }
+                  ],
+                  "size": "1fr",
+                  "align": "end",
+                  "gap": 10
+                }
+              ],
+              "justify": "between",
+              "align": "end",
+              "hide": [
+                "mapback"
+              ]
+            },
+            "topMobile": {
+              "dir": "column",
+              "items": [
+                {
+                  "dir": "row",
+                  "items": [
+                    "p:maptitle"
+                  ],
+                  "off": true
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "row",
+                      "items": [
+                        {
+                          "dir": "column",
+                          "items": [
+                            "p:wx",
+                            "p:humid",
+                            "p:air"
+                          ],
+                          "align": "start",
+                          "gap": 6
+                        },
+                        {
+                          "dir": "column",
+                          "items": [
+                            "p:place",
+                            "p:sun",
+                            "p:wind"
+                          ],
+                          "align": "end",
+                          "gap": 6
+                        }
+                      ],
+                      "justify": "between",
+                      "align": "start",
+                      "gap": 12
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:compass"
+                      ],
+                      "justify": "end",
+                      "align": "center",
+                      "gap": 8
+                    }
+                  ],
+                  "align": "stretch",
+                  "gap": 8
+                }
+              ],
+              "align": "stretch",
+              "gap": 8,
+              "hide": [
+                "p:compass",
+                "p:sun",
+                "p:wind"
+              ]
+            },
+            "bottomMobile": {
+              "dir": "column",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:legend"
+                      ],
+                      "justify": "end"
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "mapback",
+                        "walk",
+                        "exit"
+                      ],
+                      "justify": "end",
+                      "gap": 10
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:coords"
+                      ],
+                      "justify": "end"
+                    }
+                  ],
+                  "align": "stretch",
+                  "gap": 10
+                },
+                "p:time",
+                "p:views"
+              ],
+              "align": "center",
+              "gap": 16,
+              "hide": [
+                "mapback"
+              ]
+            }
+          },
+          "objects3d": [
+            {
+              "id": "compass",
+              "kind": "compass"
+            },
+            {
+              "id": "wind",
+              "kind": "wind",
+              "pos": [
+                7.68,
+                32.8,
+                -34.7
+              ],
+              "size": 135.5,
+              "color": "blanc"
+            },
+            {
+              "id": "arrow",
+              "kind": "arrow",
+              "pos": [
+                19.6,
+                47.84,
+                -20.52
+              ]
+            },
+            {
+              "id": "air",
+              "kind": "air",
+              "hideMobile": true,
+              "pos": [
+                117.86,
+                12.2,
+                -37.47
+              ],
+              "size": 65.5,
+              "rot": [
+                0,
+                -90.3,
+                0
+              ]
+            },
+            {
+              "id": "i-jwizv0",
+              "kind": "icon",
+              "name": "Icône 1",
+              "hideDesktop": true,
+              "hideMobile": true,
+              "pos": [
+                47.55,
+                6.51,
+                -48.92
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.25 16.25h1.5L12 17z\"/><path d=\"M16 14v.5\"/><path d=\"M4.42 11.247A13.2 13.2 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.7 11.7 0 0 0-.493-3.309\"/><path d=\"M8 14v.5\"/><path d=\"M8.5 8.5c-.384 1.05-1.083 2.028-2.344 2.5-1.931.722-3.576-.297-3.656-1-.113-.994 1.177-6.53 4-7 1.923-.321 3.651.845 3.651 2.235A7.5 7.5 0 0 1 14 5.277c0-1.39 1.844-2.598 3.767-2.277 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5\"/></svg>"
+            }
+          ],
           "thumb": "/projects/domaine-du-grand-charme/media/carte-vue-1-mxsutmhi.webp",
           "strata": true
         },
         {
-          "name": "Vue 1",
+          "name": "Plan 2D",
           "kind": "wall",
           "center": [
             1.6,
@@ -1785,8 +2049,309 @@
             "calque-4",
             "calque-5"
           ],
-          "hud": false,
-          "compass": false,
+          "layout": {
+            "top": {
+              "dir": "row",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "column",
+                      "items": [
+                        "p:wx",
+                        "p:humid",
+                        "p:wind",
+                        "p:air"
+                      ],
+                      "align": "start",
+                      "gap": 6
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:compass"
+                      ],
+                      "justify": "end",
+                      "align": "center",
+                      "gap": 8
+                    }
+                  ],
+                  "align": "end",
+                  "gap": 8
+                },
+                {
+                  "dir": "row",
+                  "items": [
+                    "p:maptitle"
+                  ],
+                  "size": "1fr"
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:place",
+                    "p:sun"
+                  ],
+                  "align": "end",
+                  "gap": 6
+                }
+              ],
+              "justify": "between",
+              "align": "start",
+              "hide": [
+                "p:maptitle",
+                "p:compass",
+                "p:wx",
+                "p:humid",
+                "p:place",
+                "p:sun",
+                "p:wind",
+                "p:air"
+              ]
+            },
+            "bottom": {
+              "dir": "row",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:views",
+                    "p:coords"
+                  ],
+                  "size": "1fr",
+                  "align": "start",
+                  "gap": 10
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:time"
+                  ],
+                  "align": "center",
+                  "gap": 10
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    "p:legend",
+                    {
+                      "dir": "row",
+                      "items": [
+                        "mapback",
+                        "walk",
+                        "exit"
+                      ],
+                      "justify": "end",
+                      "gap": 10
+                    }
+                  ],
+                  "size": "1fr",
+                  "align": "end",
+                  "gap": 10
+                }
+              ],
+              "justify": "between",
+              "align": "end",
+              "hide": [
+                "mapback"
+              ]
+            },
+            "topMobile": {
+              "dir": "column",
+              "items": [
+                {
+                  "dir": "row",
+                  "items": [
+                    "p:maptitle"
+                  ],
+                  "off": true
+                },
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "row",
+                      "items": [
+                        {
+                          "dir": "column",
+                          "items": [
+                            "p:wx",
+                            "p:humid",
+                            "p:air"
+                          ],
+                          "align": "start",
+                          "gap": 6
+                        },
+                        {
+                          "dir": "column",
+                          "items": [
+                            "p:place",
+                            "p:sun",
+                            "p:wind"
+                          ],
+                          "align": "end",
+                          "gap": 6
+                        }
+                      ],
+                      "justify": "between",
+                      "align": "start",
+                      "gap": 12
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:compass"
+                      ],
+                      "justify": "end",
+                      "align": "center",
+                      "gap": 8
+                    }
+                  ],
+                  "align": "stretch",
+                  "gap": 8
+                }
+              ],
+              "align": "stretch",
+              "gap": 8,
+              "hide": [
+                "p:compass",
+                "p:sun",
+                "p:wind",
+                "p:wx",
+                "p:humid",
+                "p:place",
+                "p:air"
+              ]
+            },
+            "bottomMobile": {
+              "dir": "column",
+              "items": [
+                {
+                  "dir": "column",
+                  "items": [
+                    {
+                      "dir": "row",
+                      "items": [
+                        "p:legend"
+                      ],
+                      "justify": "end"
+                    },
+                    {
+                      "dir": "row",
+                      "items": [
+                        "mapback",
+                        "walk",
+                        "exit"
+                      ],
+                      "justify": "end",
+                      "gap": 10
+                    }
+                  ],
+                  "align": "stretch",
+                  "gap": 10
+                },
+                "p:time",
+                "p:views"
+              ],
+              "align": "center",
+              "gap": 16,
+              "hide": [
+                "mapback"
+              ]
+            }
+          },
+          "objects3d": [
+            {
+              "id": "compass",
+              "kind": "compass"
+            },
+            {
+              "id": "wind",
+              "kind": "wind",
+              "hideDesktop": true,
+              "hideMobile": true,
+              "color": "blanc"
+            },
+            {
+              "id": "arrow",
+              "kind": "arrow",
+              "hideDesktop": true,
+              "hideMobile": true
+            },
+            {
+              "id": "air",
+              "kind": "air",
+              "hideDesktop": true,
+              "hideMobile": true
+            },
+            {
+              "id": "i-0tspy7",
+              "kind": "icon",
+              "name": "Icône 1",
+              "pos": [
+                82.12,
+                16.32,
+                54.66
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"6\" width=\"20\" height=\"8\" rx=\"1\"/><path d=\"M17 14v7\"/><path d=\"M7 14v7\"/><path d=\"M17 3v3\"/><path d=\"M7 3v3\"/><path d=\"M10 14 2.3 6.3\"/><path d=\"m14 6 7.7 7.7\"/><path d=\"m8 6 8 8\"/></svg>"
+            },
+            {
+              "id": "i-s2bngo",
+              "kind": "icon",
+              "name": "Icône 2",
+              "pos": [
+                -85.62,
+                16.32,
+                -31.28
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16\"/><path d=\"M2 21h20\"/><path d=\"M9 12h.01\"/></svg>"
+            },
+            {
+              "id": "i-bzyo8i",
+              "kind": "icon",
+              "name": "Icône 3",
+              "pos": [
+                -15.56,
+                16.32,
+                -10.52
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 12h4a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V16\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/></svg>"
+            },
+            {
+              "id": "i-bc7rqr",
+              "kind": "icon",
+              "name": "Icône 4",
+              "pos": [
+                -28.68,
+                16.32,
+                -28.51
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 12h4a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V16\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/></svg>"
+            },
+            {
+              "id": "i-z7gfth",
+              "kind": "icon",
+              "name": "Icône 5",
+              "pos": [
+                -44.31,
+                16.32,
+                8.44
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 12h4a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V16\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/></svg>"
+            },
+            {
+              "id": "i-7hu3mu",
+              "kind": "icon",
+              "name": "Icône 6",
+              "pos": [
+                119.31,
+                16.32,
+                30.7
+              ],
+              "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 12 4.207 4.207A.707.707 0 0 1 4.707 3h14.586a.707.707 0 0 1 .5 1.207z\"/><path d=\"M12 12v10\"/><path d=\"M7 22h10\"/></svg>"
+            }
+          ],
           "thumb": "/projects/domaine-du-grand-charme/media/carte-vue-2-mxsuudis.webp",
           "legend": true,
           "ign": true
@@ -2158,7 +2723,6 @@
               "p:title",
               "p:author",
               "p:more",
-              "p:share",
               "p:info"
             ]
           },
@@ -2204,7 +2768,12 @@
               }
             ],
             "justify": "between",
-            "align": "start"
+            "align": "start",
+            "hide": [
+              "p:title",
+              "p:author",
+              "p:more"
+            ]
           }
         }
       },
@@ -2243,8 +2812,7 @@
                   {
                     "dir": "row",
                     "items": [
-                      "p:compass",
-                      "p:coords"
+                      "p:compass"
                     ],
                     "justify": "end",
                     "align": "center",
@@ -2272,12 +2840,13 @@
             "dir": "row",
             "items": [
               {
-                "dir": "row",
+                "dir": "column",
                 "items": [
-                  "p:views"
+                  "p:views",
+                  "p:coords"
                 ],
                 "size": "1fr",
-                "align": "end",
+                "align": "start",
                 "gap": 10
               },
               {
@@ -2321,7 +2890,8 @@
                 "dir": "row",
                 "items": [
                   "p:maptitle"
-                ]
+                ],
+                "off": true
               },
               {
                 "dir": "column",
@@ -2362,6 +2932,7 @@
                     "dir": "row",
                     "items": [
                       "mapback",
+                      "walk",
                       "exit"
                     ],
                     "justify": "end",
@@ -2375,7 +2946,10 @@
               "p:views"
             ],
             "align": "center",
-            "gap": 16
+            "gap": 16,
+            "hide": [
+              "mapback"
+            ]
           }
         }
       },

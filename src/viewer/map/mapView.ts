@@ -80,6 +80,10 @@ export interface MapViewOptions {
   onView?: (v: MapView | null) => void;
   /** Repère du point de focus (back-office) : point et tige jusqu'au bas de la scène. */
   focusMarker?: boolean;
+  /** Repère du back-office effacé (repère et boussole dessinés par les données du lieu en 3D). */
+  markerHidden?: () => boolean;
+  /** Gizmo du back-office actif : pas de rotation automatique (l'objet resterait insaisissable). */
+  hold?: () => boolean;
   /** Surface visée par un rayon de la carte (objets affichés dans la vue), ou null. */
   pick?: (ray: Ray) => Vector3 | null;
   /** Clic réservé à un outil du back-office (tracé vectoriel) : la vue ne bouge pas. */
@@ -663,7 +667,7 @@ export function createMapView(o: MapViewOptions) {
       cur.y += (want.y - cur.y) * k;
       if (!anim && base && isFree()) {
         const m = mode();
-        if (m.autoRotate.enabled && viewAt(view)?.spin !== false && performance.now() - lastInput > m.autoRotate.afterMs) orbWant.az += m.autoRotate.speed * dt;
+        if (m.autoRotate.enabled && !o.hold?.() && viewAt(view)?.spin !== false && performance.now() - lastInput > m.autoRotate.afterMs) orbWant.az += m.autoRotate.speed * dt;
         const kr = 1 - Math.exp(-8 * dt);
         orbCur.az += (orbWant.az - orbCur.az) * kr;
         orbCur.el += (orbWant.el - orbCur.el) * kr;
@@ -684,7 +688,7 @@ export function createMapView(o: MapViewOptions) {
       } else o.cut?.(viewAt(view)?.cuts, camera.position, focusPoint(), 1);
       if (marker) {
         camera.layers.enable(LAYER_FOCUS);
-        if (anim) marker.hide();
+        if (anim || o.markerHidden?.()) marker.hide();
         else marker.place(focusPoint(), o.box.min.y);
       }
     },

@@ -1,4 +1,5 @@
 import type { MaterialDef, SceneObject } from './scene-model';
+import type { Map3dItem } from './map3d';
 import type { BarLayout, DesignConfig } from './design';
 
 /**
@@ -272,6 +273,8 @@ export interface MapView {
    * mobile) ; absente : celle de la carte (Interface › Carte), où ses masqués ci-dessus sont
    * des éléments masqués.
    */
+  /** Objets 3D de la vue (outliner du back-office) ; absent : ceux d'origine (voir map3d.ts). */
+  objects3d?: Map3dItem[];
   layout?: BarLayout;
 }
 
@@ -349,6 +352,8 @@ export interface MapHud {
   sun?: false;
   /** Qualité de l'air (indice européen, particules, ozone). */
   air?: false;
+  /** Nom du lieu affiché ; absent : la commune (geo.api.gouv.fr). */
+  place?: string;
 }
 
 export interface UiConfig {

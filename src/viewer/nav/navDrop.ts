@@ -1,12 +1,12 @@
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, RingGeometry, ShaderMaterial, Vector2, type PerspectiveCamera, type Scene } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, RingGeometry, ShaderMaterial, Vector2, type OrthographicCamera, type PerspectiveCamera, type Scene } from 'three';
 import type { NavMesh, P3 } from './navmesh';
 
 /**
- * Dépose du bonhomme (vue extérieure) : la vue s'assombrit (noir à 50 %), les zones de
+ * Dépose du bonhomme (vue extérieure, carte) : la vue s'assombrit (noir à 50 %), les zones de
  * marche s'éclairent en bleu transparent par-dessus tout, et un anneau montre où le
  * bonhomme se posera. La visée se fait sur les triangles des zones (rien d'autre).
  */
-export function createNavDrop(o: { scene: Scene; camera: PerspectiveCamera; dom: HTMLElement; nav: () => NavMesh | null }) {
+export function createNavDrop(o: { scene: Scene; camera: () => PerspectiveCamera | OrthographicCamera; dom: HTMLElement; nav: () => NavMesh | null; /** Calque aussi rendu par la carte. */ mapLayer?: number }) {
   // Voile noir plein écran (coordonnées d'écran directes).
   const veil = new Mesh(
     new PlaneGeometry(2, 2),
@@ -31,6 +31,8 @@ export function createNavDrop(o: { scene: Scene; camera: PerspectiveCamera; dom:
   ring.renderOrder = 2002;
   ring.visible = false;
   veil.visible = zones.visible = false;
+  // Aussi dans la carte (sa caméra ne rend que ses calques).
+  if (o.mapLayer != null) for (const m of [veil, zones, ring]) m.layers.enable(o.mapLayer);
   o.scene.add(veil, zones, ring);
 
   let navKey: NavMesh | null = null;
@@ -66,7 +68,7 @@ export function createNavDrop(o: { scene: Scene; camera: PerspectiveCamera; dom:
     const nav = o.nav();
     if (!nav) return null;
     ndc.copy(at);
-    ray.setFromCamera(ndc, o.camera);
+    ray.setFromCamera(ndc, o.camera());
     const hit = ray.intersectObject(zones, false)[0];
     if (!hit) return null;
     return nav.closest(hit.point.x, hit.point.z)?.p ?? null;
@@ -88,9 +90,13 @@ export function createNavDrop(o: { scene: Scene; camera: PerspectiveCamera; dom:
       ring.visible = on && !!p;
       if (p) {
         ring.position.set(p[0], p[1] + 0.08, p[2]);
-        // Taille à l'écran à peu près constante, quelle que soit la distance.
-        const d = o.camera.position.distanceTo(ring.position);
-        ring.scale.setScalar(Math.max(1, d / 40));
+        // Taille à l'écran à peu près constante, quelle que soit la distance (carte : selon
+        // son échelle, l'anneau fait environ 30 px).
+        const cam = o.camera();
+        if ('isOrthographicCamera' in cam) {
+          const perPx = (cam.right - cam.left) / cam.zoom / Math.max(o.dom.clientWidth, 1);
+          ring.scale.setScalar(Math.max(0.2, (perPx * 15) / 1.25));
+        } else ring.scale.setScalar(Math.max(1, cam.position.distanceTo(ring.position) / 40));
       }
       return !!p;
     },

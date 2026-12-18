@@ -53,6 +53,7 @@ import { createMinimapCapture } from './ui/minimapCapture';
 import { buildStrata, disposeStrata } from './map/strata';
 import { buildVectors, disposeVectors } from './map/vectors';
 import { DEFAULT_STRATA, type MapView } from './config/types';
+import { createMapHud3d } from './map/mapHud3d';
 import { createMapView, enableLayer, LAYER_ARROW, LAYER_FOCUS, LAYER_IGN, LAYER_PLAN, LAYER_WALLS } from './map/mapView';
 import type { EditorTools, ScenarioHelpers } from './editor/editor';
 import './ui/viewer.css';
@@ -184,6 +185,10 @@ export interface Viewer {
     readonly focus: Vec3 | null;
     /** Vue affichée (-1 : carte fermée). */
     readonly view: number;
+    /** Gizmo sur un objet 3D de la vue (outliner) ; null : aucun. onChange : position ou taille. */
+    edit3d(id: string | null, mode?: 'translate' | 'rotate' | 'scale', onChange?: (p: { pos?: Vec3; rot?: Vec3; size?: number }) => void): void;
+    /** Position et taille effectives d'un objet 3D de la vue affichée (null : non affiché). */
+    anchor3d(id: string): { pos: Vec3; rot: Vec3; size: number } | null;
   };
   /** Sphère de découpe autour de la caméra en vol libre (back-office). */
   /** Découpe de la vue de contrôle du back-office (formes de la bibliothèque), en orbite et en vol libre. */
@@ -1116,6 +1121,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   // Carte interactive : rendu orthogonal en direct de la scène (plan, vues de face).
   // Version mobile selon la largeur du conteneur (même seuil que l'interface).
   const mapView = createMapView({ renderer, scene, box: reference.box, config: () => uiCfg.map, mobile: () => container.clientWidth <= 719, mode: () => scenarioCfg.map, focusMarker: !!opts.editor,
+    markerHidden: () => mapHud3d.compassShown,
+    hold: () => mapHud3d.editing,
     // Clic sur la carte : surface visée parmi les maillages affichés dans la vue.
     pick: (ray) => mapPick(ray),
     // Outil de tracé ouvert : le clic pose des points, la vue ne glisse pas.
@@ -1150,6 +1157,12 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     } else if (!v && groundHeld) {
       groundHeld = false;
       setGroundView(true);
+    }
+    // Carte : tous les objets à portée (la distance de chacun vaut pour la caméra du visiteur,
+    // au sol notamment, pas pour la carte qui embrasse tout le site).
+    if (!!v !== inMap) {
+      inMap = !!v;
+      applyObjectViews();
     }
     editorTools?.nav.syncSurface();
     zoneShade.suspend(!!v);
@@ -1336,7 +1349,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   });
   const walkAvailable = () => walkCfg().enabled && navMesh.triangles > 0;
   // Bonhomme à déposer : voile, zones en bleu, visée sur les zones.
-  const navDrop = createNavDrop({ scene, camera, dom: renderer.domElement, nav: () => (navMesh.triangles ? navMesh : null) });
+  // Carte ouverte : visée avec sa caméra (le bonhomme se pose aussi depuis la carte).
+  const navDrop = createNavDrop({ scene, camera: () => (mapView.active ? mapView.camera : camera), dom: renderer.domElement, nav: () => (navMesh.triangles ? navMesh : null), mapLayer: LAYER_ARROW });
   function enterWalk(at?: P3) {
     if (walk.active || !walkAvailable()) return;
     const pose = at ? walk.entryPoseAt(at) : walk.entryPose();
@@ -1401,6 +1415,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       leaveHere: () => leaveWorkHere(),
       geoAt,
       northDir,
+      hud3d: (st) => mapHud3d.set(st),
       vectorLayers: () => vectorsDef?.layers ?? [],
       setZone: (h) => zoneShade.setActive(h),
       ui: () => uiCfg,
@@ -1448,13 +1463,20 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         toggle: () => (walk.active ? leaveWalk() : enterWalk()),
         leave: leaveWalk,
         drop: {
-          show: (on: boolean) => navDrop.show(on && walkAvailable() && !walk.active),
+          // Depuis la carte, aussi déjà au sol (le bonhomme change d'endroit).
+          show: (on: boolean) => navDrop.show(on && walkAvailable() && (!walk.active || mapView.active)),
           hover: (x: number, y: number) => navDrop.hover(x, y),
           /** Dépose : descente au sol au point visé ; false si aucune zone sous le pointeur. */
           at(x: number, y: number) {
             const p = navDrop.pick(x, y);
             navDrop.show(false);
             if (!p) return false;
+            // Déjà au sol (posé depuis la carte) : il repart de là vers le nouvel endroit.
+            if (walk.active) {
+              reveal.off();
+              preShowOff();
+              walk.stop();
+            }
             enterWalk(p);
             return true;
           },
@@ -1802,6 +1824,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (changed) shadows.invalidate();
   }
   let groundView = false;
+  /** Carte ouverte : la portée des objets (distance à la caméra) n'y compte pas. */
+  let inMap = false;
   /** Vue au sol suspendue le temps de la carte (rétablie à sa fermeture). */
   let groundHeld = false;
   let navDrawing = false;
@@ -1860,7 +1884,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     if (!r) return;
     const w = walkCfg();
     const shown = groundView ? !w.groundShow || w.groundShow.includes(id) : !w.aerialHide?.includes(id) || navDrawing;
-    r.visible = (baseVisible.get(id) ?? true) && ((shown && !outOfRange.has(id)) || preShow.has(id) || editorShow.has(id));
+    r.visible = (baseVisible.get(id) ?? true) && ((shown && (inMap || !outOfRange.has(id))) || preShow.has(id) || editorShow.has(id));
   }
   const applyObjectViews = () => {
     for (const id of objectRoots.keys()) applyObjectView(id);
@@ -2053,6 +2077,25 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     return { k, d };
   });
   const altP = new Vector3();
+  // Données du lieu en 3D (repère et boussole, vent, air), sur le calque toujours rendu par la carte.
+  const mapHud3d = createMapHud3d({
+    scene,
+    box: reference.box,
+    layer: LAYER_ARROW,
+    container,
+    active: () => mapView.active,
+    camera: () => mapView.camera,
+    focus: () => {
+      const f = mapView.focus;
+      return f ? new Vector3(...f) : null;
+    },
+    north: northDir,
+    high: () => (strataMesh && mapView.strataCut > 0.5 ? ((strataMesh.userData.high as Vector3 | undefined) ?? null) : null),
+    color: (id) => {
+      const v = id ? designCfg.colors.find((x) => x.id === id)?.value : undefined;
+      return v && /^#[0-9a-f]{6}$/i.test(v) ? v : null;
+    },
+  });
   function placeAltitudes() {
     const m = strataMesh;
     const on = !!m && mapView.active && mapView.strataCut > 0.5 && !!m.userData.high;
@@ -2101,6 +2144,9 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
         visitorMap.update(tileCam);
       }
       placeAltitudes();
+      mapHud3d.update(delta);
+      // Bonhomme à poser depuis la carte : voile et zones de marche.
+      navDrop.update(delta);
       // Tracé vectoriel ouvert : ses repères se voient aussi dans la carte (calque du back-office).
       if (editorTools?.nav.active) editorTools.nav.helpers.traverse((o) => o.layers.enable(LAYER_FOCUS));
       tourUi?.update(delta);
@@ -2649,6 +2695,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       get view() {
         return mapView.active ? mapView.view : -1;
       },
+      edit3d: (id, mode, onChange) => mapHud3d.edit(id, mode, onChange),
+      anchor3d: (id) => mapHud3d.anchor(id),
     },
     setObserverCut(cut) {
       observerCut = { orbit: [...cut.orbit], fly: [...cut.fly] };

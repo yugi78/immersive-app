@@ -87,6 +87,40 @@ export function siteWeather(lat: number, lon: number): Promise<SiteWeather | nul
   return data;
 }
 
+/** Qualité de l'air d'un jour (indice européen, moyenne de la journée). */
+export interface AirDay {
+  date: string;
+  aqi: number;
+}
+let airCache: { key: string; at: number; data: Promise<AirDay[] | null> } | null = null;
+/** Qualité de l'air des 92 derniers jours (l'historique d'Open-Meteo), au point arrondi à 0,01°. */
+export function siteAirHistory(lat: number, lon: number): Promise<AirDay[] | null> {
+  const key = `${Math.round(lat * 100) / 100},${Math.round(lon * 100) / 100}`;
+  if (airCache && airCache.key === key && Date.now() - airCache.at < 60 * 60 * 1000) return airCache.data;
+  const [la, lo] = key.split(',');
+  const data = fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${la}&longitude=${lo}&timezone=auto&past_days=92&forecast_days=1&hourly=european_aqi`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      const t: string[] = j?.hourly?.time ?? [];
+      const a: unknown[] = j?.hourly?.european_aqi ?? [];
+      const days = new Map<string, number[]>();
+      t.forEach((s, i) => {
+        const v = n(a[i]);
+        if (v === null) return;
+        const d = s.slice(0, 10);
+        (days.get(d) ?? days.set(d, []).get(d)!).push(v);
+      });
+      const out = [...days].map(([date, v]) => ({ date, aqi: v.reduce((x, y) => x + y, 0) / v.length }));
+      return out.length > 1 ? out : null;
+    })
+    .catch(() => null);
+  airCache = { key, at: Date.now(), data };
+  void data.then((d) => {
+    if (!d && airCache?.data === data) airCache = null;
+  });
+  return data;
+}
+
 /** Ciel d'après le code météo de l'OMM. */
 export function skyLabel(code: number, day: boolean) {
   if (code === 0) return day ? 'Ensoleillé' : 'Nuit claire';
@@ -114,13 +148,14 @@ export function aqiLevel(v: number) {
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 export const windFrom = (deg: number) => DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 
-/** Réglages des blocs du HUD (faux : bloc retiré). */
+/** Réglages des blocs du HUD (faux : bloc retiré) et nom du lieu (vide : la commune). */
 export interface HudBlocks {
   weather?: false;
   chart?: false;
   wind?: false;
   sun?: false;
   air?: false;
+  place?: string;
 }
 
 const fmt = (v: number, d = 0) => v.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -129,82 +164,106 @@ const toMin = (s: string) => {
   const [h, m] = s.split(':').map(Number);
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : NaN;
 };
+const escH = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-/** HUD des données du lieu (HTML) : graphiques en SVG, sans bibliothèque. */
-export function hudHtml(d: SiteWeather, b: HudBlocks): string {
+let placeCache: { key: string; data: Promise<string> } | null = null;
+/**
+ * Commune du lieu (API Découpage administratif de l'État, France seulement), au point arrondi à 0,01° ;
+ * vide si le service ne répond pas.
+ */
+export function sitePlace(lat: number, lon: number): Promise<string> {
+  const key = `${Math.round(lat * 100) / 100},${Math.round(lon * 100) / 100}`;
+  if (placeCache?.key === key) return placeCache.data;
+  const [la, lo] = key.split(',');
+  const data = fetch(`https://geo.api.gouv.fr/communes?lat=${la}&lon=${lo}&fields=nom&format=json`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => String(j?.[0]?.nom ?? ''))
+    .catch(() => '');
+  placeCache = { key, data };
+  return data;
+}
+
+/** Petites icônes du HUD (traits blancs). */
+const ICO = {
+  drop: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.8C8 1.8 3.4 7.2 3.4 10.1a4.6 4.6 0 0 0 9.2 0C12.6 7.2 8 1.8 8 1.8Z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+  pin: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 14.5s4.6-4.3 4.6-7.8a4.6 4.6 0 0 0-9.2 0C3.4 10.2 8 14.5 8 14.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="6.7" r="1.7" fill="currentColor"/></svg>',
+  cloud: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.6 12.5h7a2.9 2.9 0 0 0 .3-5.8A4 4 0 0 0 4.3 7.4a2.6 2.6 0 0 0 .3 5.1Z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  sun: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  moon: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.8 10.4A5.2 5.2 0 0 1 5.6 4.2a5.2 5.2 0 1 0 6.2 6.2Z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+};
+
+/** Nom du lieu, précédé d'un repère. */
+export const placeHtml = (place: string) => (place ? `${ICO.pin}<span>${escH(place)}</span>` : '');
+
+/** Contenu HTML de chaque élément des données du lieu (vide : rien à montrer). */
+export interface HudParts {
+  wx: string;
+  humid: string;
+  place: string;
+  tchart: string;
+  sun: string;
+  wind: string;
+  air: string;
+}
+
+/** Données du lieu, un élément à la fois (SVG, sans bibliothèque), en surimpression blanche. */
+export function hudParts(d: SiteWeather, b: HudBlocks, place: string): HudParts {
   // Heure locale du lieu (décalage du service), quelle que soit l'heure du visiteur.
   const local = new Date(Date.now() + d.utcOffset * 1000);
   const now = local.getUTCHours() * 60 + local.getUTCMinutes();
-  const parts: string[] = [];
+  const out: HudParts = { wx: '', humid: '', place: '', tchart: '', sun: '', wind: '', air: '' };
   if (b.weather !== false) {
-    parts.push(`<section class="pv-hud__wx">
-      <strong class="pv-hud__temp">${fmt(d.temp)}<small>°C</small></strong>
-      <span class="pv-hud__sky">${skyLabel(d.code, d.isDay)}<br><small>Humidité ${fmt(d.humidity)} % · ${hm(now)}</small></span>
-    </section>`);
+    const sky = skyLabel(d.code, d.isDay);
+    const ico = d.code === 0 ? (d.isDay ? ICO.sun : ICO.moon) : ICO.cloud;
+    out.wx = `<strong class="pv-mhud__temp">${fmt(d.temp)}<small>°C</small></strong><span class="pv-mhud__sky">${ico}${sky}</span>`;
+    out.humid = `${ICO.drop}<span><b>${fmt(d.humidity)} %</b> · ${hm(now)}</span>`;
   }
+  out.place = placeHtml(place);
   if (b.chart !== false && d.hours.length > 1) {
-    const W = 196, H = 40, P = 3;
+    const W = 240, H = 46, P = 4, T = 12;
     const lo = Math.min(...d.hours), hi = Math.max(...d.hours);
     const span = Math.max(hi - lo, 1);
-    const x = (i: number) => P + (i / (d.hours.length - 1)) * (W - 2 * P);
-    const y = (t: number) => H - P - ((t - lo) / span) * (H - 2 * P);
+    const n = d.hours.length - 1;
+    const x = (i: number) => P + (i / n) * (W - 2 * P);
+    const y = (t: number) => T + (H - T - P) - ((t - lo) / span) * (H - T - P - 2);
     const pts = d.hours.map((t, i) => `${x(i).toFixed(1)},${y(t).toFixed(1)}`).join(' ');
-    const ci = Math.min(d.hour, d.hours.length - 1);
-    parts.push(`<section class="pv-hud__chart">
-      <span class="pv-hud__lbl">Températures du jour <small>${fmt(lo)}° → ${fmt(hi)}°</small></span>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true">
-        <polygon points="${P},${H - P} ${pts} ${W - P},${H - P}" fill="currentColor" opacity=".14"/>
-        <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-        <line x1="${x(ci).toFixed(1)}" x2="${x(ci).toFixed(1)}" y1="${P}" y2="${H - P}" stroke="currentColor" stroke-dasharray="2 2" opacity=".5"/>
-        <circle cx="${x(ci).toFixed(1)}" cy="${y(d.hours[ci]).toFixed(1)}" r="3" fill="#ffb347"/>
-      </svg>
-    </section>`);
-  }
-  const row: string[] = [];
-  if (b.wind !== false) {
-    // La flèche indique où va le vent (il vient de `windDir`).
-    row.push(`<section class="pv-hud__wind">
-      <svg viewBox="-30 -30 60 60" width="56" height="56" aria-hidden="true">
-        <circle r="26" fill="none" stroke="currentColor" opacity=".35"/>
-        <text y="-17" text-anchor="middle" font-size="9" font-weight="700" fill="currentColor">N</text>
-        <g transform="rotate(${(d.windDir + 180) % 360})"><path d="M0,-15 L6,6 L0,2 L-6,6 Z" fill="#7cc6ff"/></g>
-      </svg>
-      <span><b>${fmt(d.wind)}</b> km/h<br><small>vent de ${windFrom(d.windDir)}</small></span>
-    </section>`);
+    const ci = Math.min(d.hour + (now % 60) / 60, n);
+    const cy = y(d.hours[Math.floor(ci)] + (d.hours[Math.min(Math.ceil(ci), n)] - d.hours[Math.floor(ci)]) * (ci % 1));
+    const ticks = [0, 6, 12, 18].map((h) => `<text x="${x(h).toFixed(1)}" y="8" text-anchor="middle">${h}<tspan font-size="6.5" dx="0.5">h</tspan></text><line x1="${x(h).toFixed(1)}" x2="${x(h).toFixed(1)}" y1="${T - 2}" y2="${H - P}" stroke="currentColor" opacity=".18"/>`).join('');
+    out.tchart = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${ticks}<text x="${(W - P).toFixed(1)}" y="8" text-anchor="end">24<tspan font-size="6.5" dx="0.5">h</tspan></text>
+      <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(ci).toFixed(1)}" cy="${cy.toFixed(1)}" r="3.4" fill="#ffb347"/></svg><small>${fmt(lo)}° → ${fmt(hi)}°</small>`;
   }
   if (b.sun !== false) {
     const r = toMin(d.sunrise), s = toMin(d.sunset);
     if (Number.isFinite(r) && Number.isFinite(s) && s > r) {
-      const k = Math.min(Math.max((now - r) / (s - r), 0), 1);
-      const a = Math.PI * (1 - k);
-      const up = now >= r && now <= s;
-      row.push(`<section class="pv-hud__sun">
-        <svg viewBox="0 0 80 40" width="80" height="40" aria-hidden="true">
-          <path d="M6,36 A34,34 0 0 1 74,36" fill="none" stroke="currentColor" stroke-dasharray="2 3" opacity=".45"/>
-          <line x1="2" x2="78" y1="36" y2="36" stroke="currentColor" opacity=".3"/>
-          <circle cx="${(40 + 34 * Math.cos(a)).toFixed(1)}" cy="${(36 - 34 * Math.sin(a)).toFixed(1)}" r="4.5" fill="${up ? '#ffc94a' : '#8a93a6'}"/>
-        </svg>
-        <small>↑ ${d.sunrise} · ↓ ${d.sunset}</small>
-      </section>`);
+      const day = now >= r && now <= s;
+      // Jour : du lever au coucher ; nuit : la lune, du coucher au lever suivant.
+      const a0 = day ? r : s, a1 = day ? s : r + 24 * 60;
+      const t = day ? now : now < r ? now + 24 * 60 : now;
+      const k = Math.min(Math.max((t - a0) / (a1 - a0), 0), 1);
+      const ang = Math.PI * (1 - k);
+      const cx = 60 + 46 * Math.cos(ang), cy = 52 - 46 * Math.sin(ang);
+      out.sun = `<svg viewBox="0 0 120 58" width="120" height="58" aria-hidden="true">
+        <path d="M14,52 A46,46 0 0 1 106,52" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".8"/>
+        <path d="M14,52 A46,46 0 0 1 ${cx.toFixed(1)},${cy.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <line x1="4" x2="116" y1="52" y2="52" stroke="currentColor" opacity=".45"/>
+        ${day ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="#ffc94a"/>` : `<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})"><circle r="5" fill="#e8ecf5"/><circle cx="2.6" cy="-1.8" r="4.4" fill="rgba(20,22,28,.9)"/></g>`}
+      </svg><span class="pv-mhud__ends"><small>${day ? `↑ ${d.sunrise}` : `↓ ${d.sunset}`}</small><small>${day ? `↓ ${d.sunset}` : `↑ ${d.sunrise}`}</small></span>`;
     }
   }
-  if (row.length) parts.push(`<div class="pv-hud__row">${row.join('')}</div>`);
+  if (b.wind !== false) {
+    // La flèche indique où va le vent (il vient de `windDir`).
+    out.wind = `<svg viewBox="-12 -12 24 24" width="22" height="22" aria-hidden="true"><g transform="rotate(${(d.windDir + 180) % 360})"><path d="M0,-9 L5,6 L0,3 L-5,6 Z" fill="#7cc6ff"/></g></svg><span><b>${fmt(d.wind)}</b> km/h · vent de ${windFrom(d.windDir)}</span>`;
+  }
   if (b.air !== false && d.aqi !== null) {
     const lv = aqiLevel(d.aqi);
     const seg = ['#50c878', '#9acd32', '#f0c419', '#f08a24', '#e8452c', '#9b2fae'];
-    const extra = [d.pm25 !== null ? `PM2,5 ${fmt(d.pm25)}` : '', d.pm10 !== null ? `PM10 ${fmt(d.pm10)}` : '', d.ozone !== null ? `O₃ ${fmt(d.ozone)}` : '']
-      .filter(Boolean)
-      .join(' · ');
-    parts.push(`<section class="pv-hud__air">
-      <span class="pv-hud__lbl">Qualité de l'air <b style="color:${lv.color}">${lv.label}</b> <small>${fmt(d.aqi)}</small></span>
-      <svg viewBox="0 0 120 8" width="100%" height="8" preserveAspectRatio="none" aria-hidden="true">
-        ${seg.map((c, i) => `<rect x="${i * 20}" y="1" width="19.4" height="6" rx="1.5" fill="${c}"/>`).join('')}
-        <rect x="${(Math.min(d.aqi, 119) - 0.8).toFixed(1)}" y="0" width="1.6" height="8" fill="#fff"/>
-      </svg>
-      ${extra ? `<small>${extra} µg/m³</small>` : ''}
-    </section>`);
+    out.air = `<span>Air <b style="color:${lv.color}">${lv.label}</b> <small>${fmt(d.aqi)}</small></span>
+      <svg viewBox="0 0 120 6" width="120" height="6" preserveAspectRatio="none" aria-hidden="true">
+        ${seg.map((c, i) => `<rect x="${i * 20}" y="1" width="19.4" height="4" rx="1.5" fill="${c}"/>`).join('')}
+        <rect x="${(Math.min(d.aqi, 119) - 0.8).toFixed(1)}" y="0" width="1.6" height="6" fill="#fff"/>
+      </svg>`;
   }
-  if (!parts.length) return '';
-  parts.push(`<a class="pv-hud__src" href="https://open-meteo.com/" target="_blank" rel="noopener">Données : Open-Meteo (CC BY 4.0)</a>`);
-  return parts.join('');
+  return out;
 }

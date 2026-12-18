@@ -40,6 +40,8 @@ export interface TourUiOptions {
   geoAt?: (p: Vector3) => { lat: number; lon: number; alt: number } | null;
   /** Direction du nord dans la scène (horizontale) ; null sans géoréférencement. */
   northDir?: () => Vector3 | null;
+  /** Données du lieu en 3D dans la carte (voir mapHud3d). */
+  hud3d?: (s: import('../map/mapHud3d').Hud3dState) => void;
   /** Calques vectoriels du projet (légende de la carte). */
   vectorLayers?: () => { id: string; name: string; color: string; hidden?: true }[];
   /** Vue extérieure : distance (m) sous laquelle les points d'intérêt des œuvres s'affichent ; 0 : jamais. */
@@ -2229,10 +2231,26 @@ export function createTourUi(o: TourUiOptions) {
   let pegNoClick = false;
   let pegDrag: { id: number; x0: number; y0: number; btn: HTMLElement; on: boolean } | null = null;
   const onCanvas = (e: Event) => (e.target as Element | null)?.tagName === 'CANVAS';
-  /** Le bonhomme peut être posé : vue extérieure, zones de marche, pas déjà au sol. */
+  /**
+   * Le bonhomme peut être posé : vue extérieure (pas déjà au sol), ou carte (même au sol :
+   * il change d'endroit), avec des zones de marche.
+   */
   const canDrop = () =>
-    !!o.walk?.drop && o.walk.available() && !o.walk.active() && status.state === 'idle' && !mapOpen && !collectionOpen && !aboutOpen && !zonesOpen && !o.motion?.active();
-  const walkBtn = () => [...root.querySelectorAll<HTMLElement>('.pv-start [data-act="walk"]')].find((b) => b.offsetParent) ?? null;
+    !!o.walk?.drop &&
+    o.walk.available() &&
+    !collectionOpen &&
+    !aboutOpen &&
+    !zonesOpen &&
+    (mapOpen || (!o.walk.active() && status.state === 'idle' && !o.motion?.active()));
+  const walkBtn = () => [...(mapOpen && xbars.map ? xbars.map : root).querySelectorAll<HTMLElement>(mapOpen ? '[data-act="walk"]' : '.pv-start [data-act="walk"]')].find((b) => b.offsetParent) ?? null;
+  /** Dépose au point visé (carte : elle se ferme d'abord, la descente apparaît derrière). */
+  function dropAt(x: number, y: number) {
+    if (!o.walk?.drop?.hover(x, y)) return false;
+    if (mapOpen) mapUi?.close();
+    return o.walk.drop.at(x, y);
+  }
+  /** Sur la carte : la surface où l'on vise (le canevas est dessous). */
+  const onMap = (e: Event) => mapOpen && !!(e.target as Element | null)?.closest?.('.pv-map__surface');
   function pegHelpOn(on: boolean) {
     pegHelp = on;
     o.walk?.drop?.show(on || !!pegDrag?.on);
@@ -2292,7 +2310,7 @@ export function createTourUi(o: TourUiOptions) {
         e.preventDefault();
         movePeg(e.clientX, e.clientY);
       }
-    } else if (pegHelp && onCanvas(e)) o.walk?.drop?.hover(e.clientX, e.clientY);
+    } else if (pegHelp && (onCanvas(e) || onMap(e))) o.walk?.drop?.hover(e.clientX, e.clientY);
   });
   const pegUp = (e: PointerEvent) => {
     if (!pegDrag || e.pointerId !== pegDrag.id) return;
@@ -2305,7 +2323,7 @@ export function createTourUi(o: TourUiOptions) {
     root.classList.remove('is-pegging');
     gsap.to(peg, { autoAlpha: 0, scale: 0.6, duration: D(0.2) });
     // Lâché sur une zone : descente ; ailleurs, l'aide reste (ou apparaît) pour recommencer.
-    if (e.type === 'pointerup' && o.walk?.drop?.at(e.clientX, e.clientY)) return pegHelpOn(false);
+    if (e.type === 'pointerup' && dropAt(e.clientX, e.clientY)) return pegHelpOn(false);
     pegHelpOn(true);
   };
   window.addEventListener('pointerup', pegUp);
@@ -2313,13 +2331,13 @@ export function createTourUi(o: TourUiOptions) {
   // Aide affichée : toucher une zone y descend ; toucher ailleurs (sans glisser) ferme l'aide.
   let pegTap: { id: number; x: number; y: number } | null = null;
   o.container.addEventListener('pointerdown', (e) => {
-    if (pegHelp && onCanvas(e)) pegTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    if (pegHelp && (onCanvas(e) || onMap(e))) pegTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
   o.container.addEventListener('pointerup', (e) => {
     const t = pegTap;
     pegTap = null;
     if (!pegHelp || !t || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) return;
-    o.walk?.drop?.at(e.clientX, e.clientY);
+    dropAt(e.clientX, e.clientY);
     pegHelpOn(false);
   });
 
@@ -2379,7 +2397,8 @@ export function createTourUi(o: TourUiOptions) {
         return screen === 'tour' ? { act: 'share', el: 'share', label: 'Partager', icon: ICONS.share, shape: ['pill', 'round'], cls: 'pv-share' } : null;
       case 'walk':
         if (!o.walk?.available() || screen === 'tour' || screen === 'motion') return null;
-        return o.walk.active()
+        // Carte : toujours « Au sol » (poser le bonhomme, ailleurs s'il y est déjà).
+        return o.walk.active() && screen !== 'map'
           ? { act: 'walk', el: 'walkback', label: 'Vue aérienne', icon: ICONS.monument, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' }
           : { act: 'walk', el: 'walk', label: 'Au sol', icon: ICONS.walk, shape: screen === 'exterior' || screen === 'walk' ? 'text' : 'pill' };
       case 'orbit':
@@ -3143,8 +3162,8 @@ export function createTourUi(o: TourUiOptions) {
     walk: () => {
       // Juste après un glisser-déposer : le clic qui suit ne compte pas.
       if (pegNoClick) return void (pegNoClick = false);
-      // Vue extérieure : un clic montre où poser le bonhomme (voile, zones en bleu, bulle).
-      if (!o.walk?.active() && canDrop()) return pegHelpOn(!pegHelp);
+      // Vue extérieure, carte : un clic montre où poser le bonhomme (voile, zones en bleu, bulle).
+      if (canDrop()) return pegHelpOn(!pegHelp);
       closeOverlays();
       o.walk?.toggle();
     },
@@ -3221,23 +3240,30 @@ export function createTourUi(o: TourUiOptions) {
         bar.querySelectorAll<HTMLElement>('.pv-zone button, .pv-zone .pv-mapslot, .pv-zone [data-piece]').forEach((b) => {
           // Éléments de la carte rangés dans la barre (vignettes, légende, météo, boussole…) :
           // ils restent posés sur la carte, comme à leur place d'origine (l'heure compte).
-          if (b.closest('.pv-map__views, .pv-map__legend, .pv-map__hud, .pv-map__geo, .pv-map__compass, .pv-map__coords, .pv-map__head')) return;
+          if (b.closest('.pv-map__views, .pv-map__legend, .pv-map__hud, .pv-mhud, .pv-map__geo, .pv-map__compass, .pv-map__coords, .pv-map__head')) return;
           const r = b.getBoundingClientRect();
           if (r.height > 0 && r.top - rr.top > rr.height / 2) top = Math.min(top, r.top);
         });
         return top === Infinity ? null : (top - rr.top) * k;
       },
       hideBar: (hide) => xbars.map?.classList.toggle('is-undercard', hide),
+      // Aide du bonhomme affichée : un clic sur la carte le pose (pas de glissement de la vue).
+      dropping: () => pegHelp,
       // Autre vue : sa disposition (si elle en a une propre, ou masque d'autres éléments).
       onView: () => {
         const was = barsKey;
         buildBars();
-        if (barsKey !== was) applyScreen();
+        // Barre reconstruite : apparence du design (icônes, composants) reposée, comme partout.
+        if (barsKey !== was) {
+          applyDesign();
+          applyScreen();
+        }
       },
       goToWork,
       time: o.time,
       geoAt: o.geoAt,
       northDir: o.northDir,
+      hud3d: o.hud3d,
       vectorLayers: o.vectorLayers,
       onToggle: (on) => {
         mapOpen = on;
