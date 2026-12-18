@@ -466,6 +466,10 @@
           11.96,
           -4.5
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "occluders": [
           "terrain"
         ],
@@ -514,6 +518,10 @@
               -4.48
             ],
             "text": "Série de 5 Duplex locatifs",
+            "marker": {
+              "color": "c-qmswd",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-1-point-1-mxi618cx.jpg",
             "shapes": [
@@ -566,6 +574,10 @@
           14.6,
           18.91
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "cameraPoints": [
           [
             32.88,
@@ -611,6 +623,10 @@
               20
             ],
             "text": "Studio (2eme) - 12 x 9 x 11 m",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-1-mxj2ydgz.jpg",
             "shapes": [
@@ -652,6 +668,10 @@
               18.04
             ],
             "text": "Studio T3 - 12 x 2.5 x 11 m",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-2-mxja4gkl.jpg",
             "shapes": [
@@ -693,6 +713,10 @@
               10.4
             ],
             "text": "Studio T3 avec mezzanine",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-3-point-3-mxjakqo8.jpg",
             "shapes": [
@@ -742,6 +766,10 @@
           10.78,
           -6.93
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "cameraPoints": [
           [
             42.32,
@@ -792,6 +820,10 @@
               -3.37
             ],
             "text": "Duplex T3",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-4-point-1-mxjbox9f.jpg",
             "shapes": [
@@ -833,6 +865,10 @@
               -12.1
             ],
             "text": "Duplex T3",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-4-point-2-mxjbmk1c.jpg",
             "shapes": [
@@ -882,6 +918,10 @@
           10.85,
           -23.43
         ],
+        "marker": {
+          "color": "c-2lbvr",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5\"/><path d=\"M15 12h.01\"/><path d=\"M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1\"/><path d=\"M9 12h.01\"/></svg>"
+        },
         "cameraPoints": [
           [
             4.35,
@@ -932,6 +972,10 @@
               -23.51
             ],
             "text": "Maison de l'assistance maternelle",
+            "marker": {
+              "color": "c-2lbvr",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5\"/><path d=\"M15 12h.01\"/><path d=\"M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1\"/><path d=\"M9 12h.01\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-5-point-1-mxjkphif.jpg",
             "shapes": [
@@ -981,6 +1025,10 @@
           9.68,
           -42.14
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "cameraPoints": [
           [
             0.47,
@@ -1026,6 +1074,10 @@
               -47.37
             ],
             "text": "Deux Duplex T3",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-1-mxjl327p.jpg",
             "shapes": [
@@ -1067,6 +1119,10 @@
               -37.71
             ],
             "text": "Studio (RDC) - 8 x 3 x 10 m",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-2-mxj3sv8b.jpg",
             "shapes": [
@@ -1108,6 +1164,10 @@
               -37.8
             ],
             "text": "Studio (1ER) - 8 x 4 x 10 m",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-6-point-3-mxj2qotc.png",
             "shapes": [
@@ -1157,6 +1217,10 @@
           7.69,
           -33.25
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "cameraPoints": [
           [
             -4.15,
@@ -1212,6 +1276,10 @@
               -32.74
             ],
             "text": "Deux studio T3 avec mezzanine",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-7-point-1-mxj3lwhx.png",
             "shapes": [
@@ -1261,6 +1329,10 @@
           15.52,
           4.12
         ],
+        "marker": {
+          "color": "c-qmswd",
+          "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m12.681 4.24.834-.715a1.45 1.45 0 0 1 1.88 0l5.09 4.364A1.45 1.45 0 0 1 21 9v6.546a1.45 1.45 0 0 1-1 1.381\"/><path d=\"M15.485 11.889A1.45 1.45 0 0 1 16 13v6.546A1.454 1.454 0 0 1 14.546 21H4.364a1.454 1.454 0 0 1-1.454-1.454V13a1.45 1.45 0 0 1 .515-1.111l5.09-4.364a1.45 1.45 0 0 1 1.88 0z\"/><path d=\"M7.41 20.546v-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4\"/></svg>"
+        },
         "cameraPoints": [
           [
             37.38,
@@ -1311,6 +1383,10 @@
               -18.75
             ],
             "text": "Duplex - F3",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-1-mxjlxcz1.jpg",
             "shapes": [
@@ -1352,6 +1428,10 @@
               2.99
             ],
             "text": "Duplex - F4",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-2-mxjnpqem.jpg",
             "shapes": [
@@ -1393,6 +1473,10 @@
               7.87
             ],
             "text": "Duplex - F6",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-3-mxjn2lvd.jpg",
             "shapes": [
@@ -1434,6 +1518,10 @@
               25.18
             ],
             "text": "Duplex - F6",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-4-mxjnfq4e.jpg",
             "shapes": [
@@ -1494,6 +1582,10 @@
               -1.89
             ],
             "text": "Duplex - F4",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-5-mxjo4069.jpg",
             "shapes": [
@@ -1535,6 +1627,10 @@
               -7.03
             ],
             "text": "Duplex - F4",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-6-mxjomzid.jpg",
             "shapes": [
@@ -1576,6 +1672,10 @@
               -12.89
             ],
             "text": "Duplex - F5",
+            "marker": {
+              "color": "c-1x1ao",
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354\"/><path d=\"m18 15-3 3\"/><path d=\"M21 18h-6l3 3\"/><path d=\"M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485\"/></svg>"
+            },
             "kind": "zone",
             "thumbnail": "/projects/domaine-du-grand-charme/media/oeuvre-8-point-7-mxjosvak.jpg",
             "shapes": [
@@ -1642,39 +1742,40 @@
           "name": "Plan",
           "kind": "plan",
           "center": [
-            17.93,
+            18.73,
             20,
-            -31.45
+            -20.85
           ],
           "yaw": 0,
           "width": 281.7593,
           "height": 234.7994,
           "free": true,
           "orient": {
-            "az": -118.3,
-            "el": 25.4
+            "az": -116.2,
+            "el": 25.7
           },
-          "zoom": 2.56,
+          "zoom": 2.81,
           "dots": false,
           "cut": false,
+          "thumb": "/projects/domaine-du-grand-charme/media/carte-vue-1-mxsutmhi.webp",
           "strata": true
         },
         {
           "name": "Vue 1",
           "kind": "wall",
           "center": [
-            -1.29,
+            1.6,
             20,
-            -29.53
+            -12.22
           ],
-          "yaw": -158.2,
+          "yaw": -151.9,
           "width": 200,
           "height": 200,
           "orient": {
             "az": -151.9,
             "el": 90
           },
-          "zoom": 1.24,
+          "zoom": 3.89,
           "spin": false,
           "dots": false,
           "cut": false,
@@ -1686,6 +1787,7 @@
           ],
           "hud": false,
           "compass": false,
+          "thumb": "/projects/domaine-du-grand-charme/media/carte-vue-2-mxsuudis.webp",
           "legend": true,
           "ign": true
         }
@@ -1703,6 +1805,21 @@
         "id": "blanc",
         "name": "Blanc",
         "value": "#ffffff"
+      },
+      {
+        "id": "c-qmswd",
+        "name": "vert",
+        "value": "#f68504"
+      },
+      {
+        "id": "c-2lbvr",
+        "name": "dependance",
+        "value": "#b3c9ff"
+      },
+      {
+        "id": "c-1x1ao",
+        "name": "maison",
+        "value": "#f2a854"
       }
     ],
     "radii": [
@@ -1993,7 +2110,103 @@
             ],
             "align": "end"
           }
-        ]
+        ],
+        "layout": {
+          "top": {
+            "dir": "row",
+            "items": [
+              {
+                "dir": "column",
+                "items": [
+                  {
+                    "dir": "row",
+                    "items": [
+                      "p:more",
+                      "p:share"
+                    ],
+                    "justify": "start"
+                  },
+                  {
+                    "dir": "column",
+                    "items": [
+                      "p:title",
+                      "p:author"
+                    ],
+                    "align": "stretch",
+                    "gap": 0
+                  },
+                  "p:info"
+                ],
+                "size": "1fr",
+                "justify": "start",
+                "align": "stretch",
+                "gap": 0
+              },
+              {
+                "dir": "row",
+                "items": [
+                  "exit"
+                ],
+                "size": "126px",
+                "justify": "end",
+                "gap": 10
+              }
+            ],
+            "justify": "between",
+            "align": "start",
+            "hide": [
+              "p:title",
+              "p:author",
+              "p:more",
+              "p:share",
+              "p:info"
+            ]
+          },
+          "topMobile": {
+            "dir": "row",
+            "items": [
+              {
+                "dir": "column",
+                "items": [
+                  {
+                    "dir": "column",
+                    "items": [
+                      "p:title",
+                      "p:author"
+                    ],
+                    "align": "stretch",
+                    "gap": 0
+                  },
+                  {
+                    "dir": "row",
+                    "items": [
+                      "p:more",
+                      "p:share"
+                    ],
+                    "justify": "start"
+                  },
+                  "p:info"
+                ],
+                "size": "1fr",
+                "justify": "start",
+                "align": "stretch",
+                "gap": 0
+              },
+              {
+                "dir": "row",
+                "items": [
+                  "exit"
+                ],
+                "size": "auto",
+                "justify": "end",
+                "gap": 10,
+                "over": true
+              }
+            ],
+            "justify": "between",
+            "align": "start"
+          }
+        }
       },
       "map": {
         "left": [],
@@ -2018,7 +2231,153 @@
             ],
             "align": "end"
           }
-        ]
+        ],
+        "layout": {
+          "top": {
+            "dir": "row",
+            "items": [
+              {
+                "dir": "column",
+                "items": [
+                  "p:hud",
+                  {
+                    "dir": "row",
+                    "items": [
+                      "p:compass",
+                      "p:coords"
+                    ],
+                    "justify": "end",
+                    "align": "center",
+                    "gap": 8
+                  }
+                ],
+                "align": "end",
+                "gap": 8
+              },
+              {
+                "dir": "row",
+                "items": [
+                  "p:maptitle"
+                ],
+                "size": "1fr"
+              }
+            ],
+            "justify": "between",
+            "align": "start",
+            "hide": [
+              "p:maptitle"
+            ]
+          },
+          "bottom": {
+            "dir": "row",
+            "items": [
+              {
+                "dir": "row",
+                "items": [
+                  "p:views"
+                ],
+                "size": "1fr",
+                "align": "end",
+                "gap": 10
+              },
+              {
+                "dir": "column",
+                "items": [
+                  "p:time"
+                ],
+                "align": "center",
+                "gap": 10
+              },
+              {
+                "dir": "column",
+                "items": [
+                  "p:legend",
+                  {
+                    "dir": "row",
+                    "items": [
+                      "mapback",
+                      "walk",
+                      "exit"
+                    ],
+                    "justify": "end",
+                    "gap": 10
+                  }
+                ],
+                "size": "1fr",
+                "align": "end",
+                "gap": 10
+              }
+            ],
+            "justify": "between",
+            "align": "end",
+            "hide": [
+              "mapback"
+            ]
+          },
+          "topMobile": {
+            "dir": "column",
+            "items": [
+              {
+                "dir": "row",
+                "items": [
+                  "p:maptitle"
+                ]
+              },
+              {
+                "dir": "column",
+                "items": [
+                  "p:hud",
+                  {
+                    "dir": "row",
+                    "items": [
+                      "p:compass",
+                      "p:coords"
+                    ],
+                    "justify": "end",
+                    "align": "center",
+                    "gap": 8
+                  }
+                ],
+                "align": "end",
+                "gap": 8
+              }
+            ],
+            "align": "stretch",
+            "gap": 8
+          },
+          "bottomMobile": {
+            "dir": "column",
+            "items": [
+              {
+                "dir": "column",
+                "items": [
+                  {
+                    "dir": "row",
+                    "items": [
+                      "p:legend"
+                    ],
+                    "justify": "end"
+                  },
+                  {
+                    "dir": "row",
+                    "items": [
+                      "mapback",
+                      "exit"
+                    ],
+                    "justify": "end",
+                    "gap": 10
+                  }
+                ],
+                "align": "stretch",
+                "gap": 10
+              },
+              "p:time",
+              "p:views"
+            ],
+            "align": "center",
+            "gap": 16
+          }
+        }
       },
       "collection": {
         "left": [],

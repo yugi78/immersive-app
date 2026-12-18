@@ -1,5 +1,5 @@
 import type { MaterialDef, SceneObject } from './scene-model';
-import type { DesignConfig } from './design';
+import type { BarLayout, DesignConfig } from './design';
 
 /**
  * PROJETS : chaque dossier `projects/<slug>/` contient un projet (un bâtiment, un
@@ -65,6 +65,17 @@ export interface TourZoneTrace {
 }
 
 /**
+ * Apparence d'un point (œuvre, point d'intérêt). Couleur : id d'une couleur du design
+ * (Interface › Styles) ; changer cette couleur change tous les points qui l'utilisent.
+ * Icône (SVG) : le point devient un rond plus grand portant l'icône. Absent : rond simple,
+ * couleurs du composant « Point ».
+ */
+export interface PointMarker {
+  color?: string;
+  icon?: string;
+}
+
+/**
  * Point d'intérêt. « Texte » (défaut) : un texte accroché au point. « Zone » : une partie de
  * la scène éclairée (formes, tracés), une miniature sur le point actif, une bulle (2e clic)
  * et un volet (vidéo, texte).
@@ -76,6 +87,8 @@ export interface TourHotspot {
   kind?: 'text' | 'zone';
   /** Durée d'affichage de ce point (ms). Absente : durée générale du parcours. */
   durationMs?: number;
+  /** Couleur et icône du point. */
+  marker?: PointMarker;
   /** Point « zone » : miniature sur le point actif, image de la bulle par défaut. */
   thumbnail?: string;
   shapes?: TourZoneShape[];
@@ -134,6 +147,8 @@ export interface TourWork {
   slug: string;
   /** Point regardé par la caméra. */
   focus: Vec3;
+  /** Couleur et icône du point de l'œuvre (vue extérieure, carte, mini-carte). */
+  marker?: PointMarker;
   /**
    * Objets de la scène qui peuvent masquer le point de l'œuvre (parcours animé, ligne de vue).
    * Absent : tous ; liste vide : aucun (le point reste toujours affiché).
@@ -252,6 +267,12 @@ export interface MapView {
   hud?: false;
   compass?: false;
   coords?: false;
+  /**
+   * Disposition propre à cette vue (zones du haut et du bas de la carte, écran large et
+   * mobile) ; absente : celle de la carte (Interface › Carte), où ses masqués ci-dessus sont
+   * des éléments masqués.
+   */
+  layout?: BarLayout;
 }
 
 /** Couches stratigraphiques de la carte : profondeur et couleurs le long de la profondeur. */

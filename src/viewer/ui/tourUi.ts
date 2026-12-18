@@ -6,10 +6,11 @@ import type { TourHotspot, TourWork, UiConfig } from '../config/types';
 import type { Tour, TourStatus } from '../tour/tour';
 import { withBase } from '../url';
 import { ICONS } from './icons';
+import { applyMarker } from './pointMarker';
 import type { MinimapImage } from './minimap';
 import type { MapViewer } from '../map/mapView';
 import { createMapUi, type MapTimeControls, type MapUi } from './mapUi';
-import { BAR_SCREENS, barItems, buttonElementId, cleanSvg, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
+import { BAR_SCREENS, DOCK_SCREENS, LOOSE_PIECES, MAX_ROWS, PIECES, TIMELINE_ITEM, barItems, isNode, layoutItems, layoutOf, mapPlanTree, type MapPlan, nodeLabel, pieceOf, savedLayout, topCellsOf, type LNode, type LSize, type BarCell, type PieceId, buttonElementId, cleanSvg, freePosOf, safeLink, tagUi, type BarItem, type BarScreen, type ButtonShape, type ButtonTarget, type DesignConfig, type ScreenId } from '../config/design';
 import './tourUi.css';
 
 gsap.registerPlugin(ScrollTrigger, SplitText);
@@ -168,6 +169,7 @@ export function createTourUi(o: TourUiOptions) {
         <button type="button" class="pv-pill pv-more" data-act="info-open"><span>Découvrir</span><i>${ICONS.arrowDown}</i></button>
         <button type="button" class="pv-pill pv-pill--dark pv-share pv-headshare" data-act="share" aria-label="Partager le lien de l'œuvre"><span>Partager</span><i>${ICONS.share}</i></button>
       </div>
+      <div class="pv-pieces" hidden></div>
     </header>
     <section class="pv-info" aria-label="Fiche de l'œuvre">
       <div class="pv-info__track"><div class="pv-info__thumb"></div></div>
@@ -273,6 +275,8 @@ export function createTourUi(o: TourUiOptions) {
     title: $('.pv-head .pv-title'),
     author: $('.pv-author'),
     more: $('.pv-more'),
+    headRow: $('.pv-head__row'),
+    headShare: $('.pv-headshare'),
     infoClose: $('.pv-info-close'),
     infoCloseBottom: $('.pv-info-close--bottom'),
     spotcard: $('.pv-spotcard'),
@@ -325,6 +329,7 @@ export function createTourUi(o: TourUiOptions) {
     zonesGrid: $('.pv-zones__grid'),
     about: $('.pv-about'),
     aboutBtn: $('.pv-about-btn'),
+    pieces: $('.pv-pieces'),
     extDots: $('.pv-ext-dots'),
     aboutText: $('.pv-about__text'),
     toast: $('.pv-toast'),
@@ -343,6 +348,7 @@ export function createTourUi(o: TourUiOptions) {
   let mapOpen = false;
   let mapUi: MapUi | null = null;
   let hidden = false; // interface masquée pendant la prise en main
+  let tbarShown = false; // barre de la visite affichée (ses boutons logés dans l'en-tête aussi)
 
   // ---- Affichage animé des blocs ---------------------------------------------------
   const fade = (target: gsap.TweenTarget, on: boolean, extra: gsap.TweenVars = {}) =>
@@ -459,9 +465,12 @@ export function createTourUi(o: TourUiOptions) {
     root.classList.toggle('has-strip', stripOn && bottom);
     fade(el.bottom, bottom && stripOn, { y: bottom ? 0 : 16 });
     fade(el.tbar, bottom);
+    if (tbarShown !== bottom) fade(el.head.querySelectorAll('[data-item]:not([data-piece])'), bottom);
+    tbarShown = bottom;
     // Ligne du bas (boutons, timeline) : celle de la visite ou du parcours.
     const dock = (tour.active ? el.tbar : el.mbar).querySelector<HTMLElement>('.pv-dock')!;
-    const tlSlot = dock.querySelector<HTMLElement>('.pv-dock__tl')!;
+    // Disposition en arbre : la frise va à sa place dans l'arbre (si elle y est).
+    const tlSlot = dock.querySelector<HTMLElement>('.pv-tlslot') ?? dock.querySelector<HTMLElement>('.pv-dock__tl')!;
     if (el.tl.parentElement !== tlSlot) tlSlot.appendChild(el.tl);
     // Mini-carte : c'est le bouton carte en forme « Mini-carte » de la barre affichée ; elle
     // prend sa place.
@@ -496,7 +505,9 @@ export function createTourUi(o: TourUiOptions) {
       if (noTl && center.parentElement !== d) d.insertBefore(center, sideR);
       else if (!noTl && center.parentElement === d) bar.insertBefore(center, d.nextSibling);
     }
-    fade(el.headActions, show && screen === 'auto');
+    fade([el.headActions, el.more, el.headShare], show && screen === 'auto');
+    // Fiche ouverte : « Découvrir » et « Partager » laissent leur place (la fiche monte sous l'auteur).
+    root.classList.toggle('is-info', info);
     fade(el.infoClose, info && !mobile);
     fade(el.infoCloseBottom, info && mobile);
     if (info) placeInfo();
@@ -640,9 +651,15 @@ export function createTourUi(o: TourUiOptions) {
       btn.dataset.work = String(i);
       btn.setAttribute('aria-label', `Visiter : ${w.title}`);
       btn.innerHTML = `<i class="pv-map__dot"></i><span>${esc(w.title)}</span>`;
+      markExtDot(btn, w);
       el.extDots.appendChild(btn);
       return { btn, pos: new Vector3(...w.focus), occluders: w.occluders, a: 0 };
     });
+  }
+  /** Couleur et icône du point d'une œuvre (vue extérieure). */
+  function markExtDot(btn: HTMLElement, w: TourWork) {
+    applyMarker(btn.querySelector<HTMLElement>('.pv-map__dot')!, w.marker, o.design?.());
+    btn.classList.toggle('is-icon', !!w.marker?.icon);
   }
   el.extDots.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-work]');
@@ -768,6 +785,8 @@ export function createTourUi(o: TourUiOptions) {
     el.infoClose.style.marginTop = `${Math.round(capMid - el.infoClose.offsetHeight / 2 || 0)}px`;
   }
   window.addEventListener('resize', alignClose);
+  // Aperçu du back-office : passage écran large ↔ mobile sans redimensionner la fenêtre.
+  MOBILE.addEventListener('change', () => requestAnimationFrame(alignClose));
   document.fonts?.ready.then(alignClose);
 
   function renderInfo(w: TourWork) {
@@ -797,7 +816,37 @@ export function createTourUi(o: TourUiOptions) {
   function placeInfo() {
     const mobile = MOBILE.matches;
     const rr = root.getBoundingClientRect();
-    const top = (el.author.getBoundingClientRect().bottom - rr.top) * viewScale(rr) + (mobile ? 22 : 28);
+    const f = viewScale(rr);
+    if (el.info.closest('.pv-cell, .pv-node')) {
+      // Dans un compartiment : à sa place, 28 px (mobile 22) sous ce qui la précède ; écran
+      // large : jamais plus haut que 170 px. Sa hauteur s'arrête avant les commandes du bas.
+      el.info.style.top = '';
+      el.info.style.marginTop = '0px';
+      el.info.style.height = '';
+      const t0 = (el.info.getBoundingClientRect().top - rr.top) * f;
+      let base = t0;
+      // Auteur vide (masqué) juste avant : on garde l'écart d'origine, qui comptait sa marge.
+      let prev = [...el.info.parentElement!.children].slice(0, [...el.info.parentElement!.children].indexOf(el.info)).filter((e) => (e as HTMLElement).offsetHeight > 0 || e === el.author).pop();
+      // (Arbre : l'auteur peut être le dernier élément du conteneur qui précède.)
+      while (prev?.classList.contains('pv-node') && prev.lastElementChild) prev = prev.lastElementChild;
+      if (prev === el.author && !el.author.textContent?.trim()) base += parseFloat(getComputedStyle(el.author).marginTop) || 0;
+      const want = mobile ? base + 22 : Math.max(base + 28, 170);
+      el.info.style.marginTop = `${Math.round(want - t0)}px`;
+      const H = root.clientHeight;
+      // Bas d'origine (écran large : 300 px du bas ; mobile : au-dessus de la croix), ou plus
+      // haut si des commandes affichées (moitié basse) commencent avant.
+      let limit = mobile ? H - (parseFloat(getComputedStyle(el.info).getPropertyValue('--pv-info-bottom')) || 136) : H - 300;
+      for (const e of root.querySelectorAll<HTMLElement>('.pv-dock, .pv-zone:not(.pv-zone--top), .pv-tl, .pv-bottom')) {
+        const b = e.getBoundingClientRect();
+        if (b.height <= 0 || b.top - rr.top < rr.height / 2) continue;
+        if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        limit = Math.min(limit, (b.top - rr.top) * f - 12);
+      }
+      el.info.style.height = `${Math.max(Math.round(limit - Math.round(want)), 120)}px`;
+      return;
+    }
+    el.info.style.marginTop = el.info.style.height = '';
+    const top = (el.author.getBoundingClientRect().bottom - rr.top) * f + (mobile ? 22 : 28);
     el.info.style.top = `${Math.round(mobile ? top : Math.max(top, 170))}px`;
   }
   function revealInfo() {
@@ -935,6 +984,7 @@ export function createTourUi(o: TourUiOptions) {
         link.className = 'pv-spot__link';
         el.hotspots.append(link);
       }
+      applyMarker(dot, h.marker, o.design?.());
       el.hotspots.append(dot, text);
       return { pos: new Vector3(...h.position), durationMs: h.durationMs, def: h, dot, text, x: 0, y: 0, init: false, hull: zoneHull(h), link, tx: 0, ty: 0, tinit: false, a: 0, work: wi };
     });
@@ -1059,7 +1109,14 @@ export function createTourUi(o: TourUiOptions) {
   /** Zone libre pour le texte : entre le titre (haut) et les commandes (bas). */
   function measureSafe() {
     const r = o.container.getBoundingClientRect();
-    const head = el.head.getBoundingClientRect();
+    // Bas de l'en-tête : ses éléments affichés (hauteur > 0) dans la moitié haute, fiche
+    // exceptée. Jamais l'en-tête lui-même : rangé en compartiments, il couvre tout l'écran.
+    let headBottom = -Infinity;
+    for (const e of el.head.querySelectorAll<HTMLElement>('.pv-zone--top [data-item]:not([data-piece="info"])')) {
+      const b = e.getBoundingClientRect();
+      if (b.height > 0 && b.top < r.top + r.height / 2) headBottom = Math.max(headBottom, b.bottom);
+    }
+    const head = { bottom: Number.isFinite(headBottom) ? headBottom : r.top };
     // Commandes du bas : le haut de la frise, du dock ou de la barre affichés (les plus hauts),
     // dans la moitié basse de la vue. Jamais un conteneur plein écran (.pv-tbar) : une frise
     // masquée (display: none) ne doit pas faire mesurer la zone libre depuis le haut de l'écran.
@@ -2347,11 +2404,92 @@ export function createTourUi(o: TourUiOptions) {
    */
   function fillItems(el: HTMLElement, items: BarItem[], screen: BarScreen) {
     el.innerHTML = '';
-    for (const a of items) {
-      const before = el.children.length;
-      el.insertAdjacentHTML('beforeend', makeButton(a, screen));
-      for (let i = before; i < el.children.length; i++) (el.children[i] as HTMLElement).dataset.item = a;
+    for (const a of items) appendItem(el, a, screen);
+  }
+  function appendItem(el: HTMLElement, a: BarItem, screen: BarScreen) {
+    // Frise : sa place (elle y est logée par applyScreen) ; seulement là où il y en a une.
+    if (a === TIMELINE_ITEM) {
+      if (DOCK_SCREENS.includes(screen)) el.insertAdjacentHTML('beforeend', '<div class="pv-tlslot" data-item="tl"></div>');
+      return;
     }
+    // Pièce (titre, fiche…) : l'élément lui-même vient se ranger ici (sur son écran seulement).
+    const pc = pieceOf(a);
+    if (pc) {
+      const node = pieceNode(pc);
+      if (node && PIECES.find((x) => x.id === pc)!.screens.includes(screen)) {
+        node.dataset.item = a;
+        node.dataset.piece = pc;
+        el.appendChild(node);
+      }
+      return;
+    }
+    const before = el.children.length;
+    el.insertAdjacentHTML('beforeend', makeButton(a, screen));
+    for (let i = before; i < el.children.length; i++) (el.children[i] as HTMLElement).dataset.item = a;
+  }
+  /**
+   * DISPOSITION EN CONTENEURS : un conteneur range ses enfants en ligne ou empilés ; en ligne,
+   * chaque enfant a sa largeur (auto, %, parts, px). Repères du back-office : data-node est le
+   * chemin du conteneur dans l'arbre de sa zone (« 0.1.2 »).
+   */
+  const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end', between: 'space-between' } as const;
+  const ALIGN_ITEMS = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' } as const;
+  function flexOf(size?: LSize) {
+    const m = /^(\d+(?:\.\d+)?)(%|fr|px)$/.exec(size ?? '');
+    if (!m) return '0 0 auto';
+    return m[2] === 'fr' ? `${m[1]} 1 0%` : `0 1 ${m[1]}${m[2]}`;
+  }
+  /** Élément masqué (gardé dans la disposition) : une pièce part dans la réserve, cachée. */
+  function hideItem(a: BarItem, screen: BarScreen) {
+    const pc = pieceOf(a);
+    const node = pc ? pieceNode(pc) : null;
+    if (!node || !PIECES.find((x) => x.id === pc)!.screens.includes(screen)) return;
+    delete node.dataset.item;
+    delete node.dataset.piece;
+    el.pieces.appendChild(node);
+  }
+  function renderNode(n: LNode, screen: BarScreen, zone: 'top' | 'bottom', path: string, parentDir?: 'row' | 'column', hide: BarItem[] = []): HTMLElement {
+    const d = document.createElement('div');
+    d.className = `pv-node pv-node--${n.dir === 'column' ? 'column' : 'row'}`;
+    d.dataset.node = path;
+    d.dataset.zone = zone;
+    // Repère du back-office (mode Disposition) : « H1.2 », « B3 »…
+    d.dataset.label = nodeLabel(zone, path.split('.').slice(1).map(Number)) + (n.name ? ` · ${n.name}` : '');
+    d.style.justifyContent = JUSTIFY[n.justify ?? 'start'];
+    if (n.align) d.style.alignItems = ALIGN_ITEMS[n.align];
+    if (n.gap != null) d.style.gap = `${n.gap}px`;
+    if (parentDir === 'row') d.style.flex = flexOf(n.size);
+    if (n.over) d.classList.add('pv-node--over');
+    n.items.forEach((x, i) => {
+      if (!isNode(x)) return hide.includes(x) ? hideItem(x, screen) : appendItem(d, x, screen);
+      // Conteneur masqué : rien d'affiché, ses pièces dans la réserve.
+      if (x.off) return layoutItems(x).forEach((a) => hideItem(a, screen));
+      const c = d.appendChild(renderNode(x, screen, zone, `${path}.${i}`, n.dir, hide));
+      // Par-dessus : contre la fin du parent s'il vient après tous les autres, sinon contre le début.
+      if (x.over) c.classList.add(n.items.slice(i + 1).every((y) => isNode(y) && y.over) ? 'is-over-end' : 'is-over-start', n.dir === 'column' ? 'is-over-v' : 'is-over-h');
+    });
+    // Visite : la ligne de « Découvrir » / « Partager » garde son style (écart sous l'auteur).
+    const kids = [...d.children] as HTMLElement[];
+    if (screen === 'tour' && n.dir === 'row' && kids.some((k) => k.dataset.piece === 'more' || k.dataset.piece === 'share') && !kids.some((k) => k.classList.contains('pv-node') || PIECES.find((p) => p.id === k.dataset.piece)?.block)) d.classList.add('pv-head__actions');
+    return d;
+  }
+  /** Zone (haut, bas ou dock) rangée selon un arbre : ses anciens groupes cachés, l'arbre à la place. */
+  function renderTree(host: HTMLElement, n: LNode, screen: BarScreen, zone: 'top' | 'bottom') {
+    host.querySelector(':scope > .pv-node')?.remove();
+    host.classList.add(host.classList.contains('pv-dock') ? 'pv-dock--tree' : 'pv-zone--tree');
+    host.appendChild(renderNode(n, screen, zone, '0', undefined, n.hide ?? []));
+  }
+  /** Contrôle (développement) : l'ancien rendu (compartiments), pour comparer avec l'arbre. */
+  const oldBars = () => import.meta.env.DEV && (window as { __pvOldBars?: boolean }).__pvOldBars === true;
+  if (import.meta.env.DEV) (window as { __pvRebuild?: () => void }).__pvRebuild = () => {
+    barsKey = '';
+    applyDesign();
+    applyScreen();
+  };
+  function clearTree(host: HTMLElement | null) {
+    if (!host) return;
+    host.querySelector(':scope > .pv-node')?.remove();
+    host.classList.remove('pv-dock--tree', 'pv-zone--tree');
   }
   function makeButton(a: BarItem, screen: BarScreen, extra = '', free = false): string {
     const s = spec(a, screen);
@@ -2401,23 +2539,129 @@ export function createTourUi(o: TourUiOptions) {
     if (root.lastElementChild !== xbars[screen]) root.appendChild(xbars[screen]!);
     return xbars[screen]!;
   }
+  /**
+   * Compartiments d'une zone (bas ou haut), chacun dans la colonne de son alignement, dans
+   * l'ordre. Plusieurs rangées dans une colonne : une ligne par rangée (en bas, la 2 au-dessus
+   * de la 1 ; en haut, en dessous). Numéros des repères : `top` les préfixe de « H ».
+   */
+  function fillCells(zone: HTMLElement, cells: BarCell[], screen: BarScreen, top: boolean) {
+    const col = { start: zone.querySelector('.pv-zone__side--l')!, center: zone.querySelector('.pv-zone__mid')!, end: zone.querySelector('.pv-zone__side--r')! };
+    const rowOf = (c: BarCell) => Math.min(Math.max(Math.round(c.row ?? 1), 1), MAX_ROWS);
+    const lines = new Map<Element, Map<number, HTMLElement>>();
+    for (const a of ['start', 'center', 'end'] as const) {
+      const rows = [...new Set(cells.filter((c) => c.align === a).map(rowOf))].sort((x, y) => (top ? x - y : y - x));
+      if (rows.length < 2 && !(rows[0] > 1)) continue;
+      const m = new Map<number, HTMLElement>();
+      col[a].classList.add('pv-zone__col--rows');
+      for (const r of rows) {
+        const x = document.createElement('div');
+        x.className = `pv-line pv-line--${r}`;
+        col[a].appendChild(x);
+        m.set(r, x);
+      }
+      lines.set(col[a], m);
+    }
+    cells.forEach((c, i) => {
+      const d = document.createElement('div');
+      d.className = `pv-cell pv-cell--${c.v ?? (top ? 'top' : 'bottom')}${c.dir === 'column' ? ' pv-cell--col' : ''}`;
+      d.dataset.cell = String(i + 1);
+      d.dataset.align = c.align;
+      if (top) d.dataset.zone = 'top';
+      fillItems(d, c.items, screen);
+      if (c.dir !== 'column') flowCell(d, screen);
+      (lines.get(col[c.align])?.get(rowOf(c)) ?? col[c.align]).appendChild(d);
+    });
+  }
+  /** Éléments des pièces (créés une fois, déplacés d'un compartiment à l'autre). */
+  function pieceNode(id: PieceId): HTMLElement | null {
+    return { title: el.headRow, author: el.author, more: el.more, share: el.headShare, info: el.info, about: el.aboutBtn }[id as string] ?? mapUi?.pieces[id] ?? null;
+  }
+  /** Place d'origine des pièces libres (carte) : un repère posé là avant leur premier départ. */
+  const homes = new Map<HTMLElement, Comment>();
+  function sendHome(n: HTMLElement) {
+    let h = homes.get(n);
+    if (!h) {
+      h = document.createComment('place d’origine');
+      n.before(h);
+      homes.set(n, h);
+    } else if (h.nextSibling !== n) h.after(n);
+    delete n.dataset.item;
+    delete n.dataset.piece;
+  }
+  /**
+   * Compartiment avec un titre, un auteur ou la fiche : ces pièces prennent chacune sa ligne,
+   * les autres (boutons) se suivent sur une ligne entre elles (comme « Découvrir » et
+   * « Partager » sous l'auteur). Une fiche placée après descend si l'on ajoute un bouton avant.
+   */
+  function flowCell(d: HTMLElement, screen: BarScreen) {
+    const kids = [...d.children] as HTMLElement[];
+    if (!kids.some((k) => k.dataset.piece && PIECES.find((p) => p.id === k.dataset.piece)?.block)) return;
+    d.classList.add('pv-cell--flow');
+    // Visite : la colonne du titre garde la largeur d'origine ; ailleurs, la taille du contenu.
+    const tour = screen === 'tour';
+    d.classList.toggle('pv-cell--wide', tour);
+    let line: HTMLElement | null = null;
+    for (const k of kids) {
+      const block = !!k.dataset.piece && !!PIECES.find((p) => p.id === k.dataset.piece)?.block;
+      if (block) {
+        line = null;
+        d.appendChild(k);
+        continue;
+      }
+      if (!line) {
+        line = document.createElement('div');
+        line.className = tour ? 'pv-head__actions pv-hline' : 'pv-hline';
+        d.appendChild(line);
+      }
+      line.appendChild(k);
+    }
+  }
+  /** Vue de la carte affichée (ou la dernière) : ce qu'elle apporte à la disposition de la carte. */
+  function mapPlanOf(): MapPlan | undefined {
+    const v = o.ui().map.views[mapUi?.view ?? 0];
+    return v ? { layout: v.layout, hud: v.hud, compass: v.compass, coords: v.coords } : undefined;
+  }
   function buildBars() {
     const bars = o.design?.().bars;
     if (!bars) return;
     // Formes par appareil : reconstruites au passage écran large ↔ mobile.
-    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches, walkState(), tour.active]);
+    // Carte : la vue affichée choisit sa disposition (la sienne, sinon celle de la carte).
+    const plan = mapPlanOf();
+    const key = JSON.stringify([bars, o.design?.().buttons, o.design?.().elements, o.design?.().panels, MOBILE.matches, walkState(), tour.active, plan]);
     if (key === barsKey) return;
     barsKey = key;
+    // Pièces rendues à leur réserve avant de vider les compartiments (sinon elles partiraient avec).
+    for (const p of PIECES) {
+      const n = pieceNode(p.id);
+      if (!n) continue;
+      if (LOOSE_PIECES.includes(p.id)) sendHome(n);
+      else if (n.parentElement !== el.pieces) el.pieces.appendChild(n);
+    }
     for (const screen of BAR_SCREENS) {
       const b = bars[screen];
       if (!b) continue;
 
       const host = screen === 'exterior' || screen === 'motion' || screen === 'tour' ? root.querySelector<HTMLElement>(`.pv-bar[data-bar="${screen}"]`)! : xbar(screen);
-      const zone = host.querySelector<HTMLElement>(':scope > .pv-zone');
+      const zone = host.querySelector<HTMLElement>(':scope > .pv-zone:not(.pv-zone--top)');
       zone?.querySelectorAll('.pv-cell, .pv-line').forEach((c) => c.remove());
       // Disposition du mobile si elle existe, sinon celle de l'écran large.
       const cellsNow = MOBILE.matches && b.cellsMobile?.length ? b.cellsMobile : b.cells;
-      if (zone) {
+      // Disposition en arbre enregistrée : elle remplace compartiments et groupes de la zone.
+      // Toujours en conteneurs (arbre enregistré, sinon déduit des anciens réglages : même rendu).
+      const treeB = screen === 'map' && !oldBars() ? mapPlanTree(b, plan, 'bottom', MOBILE.matches) : (savedLayout(b, 'bottom', MOBILE.matches) ?? (oldBars() ? undefined : layoutOf(b, 'bottom', MOBILE.matches, screen)));
+      const dockEl = host.querySelector<HTMLElement>(':scope > .pv-dock');
+      clearTree(zone);
+      clearTree(dockEl);
+      if (treeB && (zone || dockEl)) {
+        for (const g of ['left', 'center', 'right', 'corner'] as const) {
+          const gel = host.querySelector<HTMLElement>(`.pv-bar__${g}`)!;
+          gel.innerHTML = '';
+          delete gel.dataset.cell;
+          delete gel.dataset.align;
+        }
+        if (zone) zone.classList.remove('pv-zone--part');
+        renderTree((dockEl ?? zone)!, treeB, screen, 'bottom');
+      } else if (zone) {
         // Zone partielle : largeur et position (sinon toute la largeur).
         zone.classList.toggle('pv-zone--part', !!b.zone && b.zone.w < 100);
         zone.dataset.zx = b.zone?.x ?? '';
@@ -2425,7 +2669,9 @@ export function createTourUi(o: TourUiOptions) {
         else zone.style.removeProperty('--zw');
         zone.querySelectorAll('.pv-zone__side, .pv-zone__mid').forEach((c) => c.classList.remove('pv-zone__col--rows'));
       }
-      if (cellsNow?.length && zone) {
+      if (treeB && (zone || dockEl)) {
+        // (déjà rangée ci-dessus)
+      } else if (cellsNow?.length && zone) {
         // Compartiments : chacun dans la colonne de son alignement, dans l'ordre.
         for (const g of ['left', 'center', 'right', 'corner'] as const) {
           const el = host.querySelector<HTMLElement>(`.pv-bar__${g}`)!;
@@ -2433,33 +2679,7 @@ export function createTourUi(o: TourUiOptions) {
           delete el.dataset.cell;
           delete el.dataset.align;
         }
-        const col = { start: zone.querySelector('.pv-zone__side--l')!, center: zone.querySelector('.pv-zone__mid')!, end: zone.querySelector('.pv-zone__side--r')! };
-        // Deux rangées dans une colonne : chacune sur sa ligne (la 2e au-dessus), sans marge ajoutée.
-        const lines = new Map<Element, [HTMLElement, HTMLElement]>();
-        const lineOf = (colEl: Element, row: number) => {
-          let l = lines.get(colEl);
-          if (!l) {
-            const mk = (r: number) => {
-              const x = document.createElement('div');
-              x.className = `pv-line pv-line--${r}`;
-              return x;
-            };
-            l = [mk(2), mk(1)];
-            colEl.classList.add('pv-zone__col--rows');
-            colEl.append(l[0], l[1]);
-            lines.set(colEl, l);
-          }
-          return row === 2 ? l[0] : l[1];
-        };
-        const stacked = new Set(cellsNow.filter((c) => c.row === 2).map((c) => c.align));
-        cellsNow.forEach((c, i) => {
-          const d = document.createElement('div');
-          d.className = `pv-cell pv-cell--${c.v ?? 'bottom'}`;
-          d.dataset.cell = String(i + 1);
-          d.dataset.align = c.align;
-          fillItems(d, c.items, screen);
-          (stacked.has(c.align) ? lineOf(col[c.align], c.row ?? 1) : col[c.align]).appendChild(d);
-        });
+        fillCells(zone, cellsNow, screen, false);
       } else {
         // Anciens groupes (ou dock du parcours et de la visite : compartiments rangés par alignement).
         const cells = cellsNow?.length ? cellsNow : null;
@@ -2475,7 +2695,8 @@ export function createTourUi(o: TourUiOptions) {
             cells.forEach((c, i) => {
               if (c.align !== ALIGN[g]) return;
               const d = document.createElement('div');
-              d.className = 'pv-cell';
+              // « Empilés » vaut aussi autour de la frise (oublié jusqu'ici dans le dock).
+              d.className = `pv-cell${c.dir === 'column' ? ' pv-cell--col' : ''}`;
               d.dataset.cell = String(i + 1);
               d.dataset.align = c.align;
               fillItems(d, c.items, screen);
@@ -2498,9 +2719,33 @@ export function createTourUi(o: TourUiOptions) {
           corner.dataset.align = 'end';
         }
       }
-      host.querySelector('.pv-bar__top')!.innerHTML = b.top ? makeButton(b.top, screen) : '';
+      // Zone du haut : ses compartiments (l'ancien emplacement « en haut à droite » en est un).
+      // Visite : la zone du haut est dans l'en-tête (titre, fiche : visibles aussi hors de la
+      // barre, fiche d'une œuvre ouverte depuis le parcours, légende du parcours).
+      const topHost = screen === 'tour' ? el.head : host;
+      let tz = topHost.querySelector<HTMLElement>(':scope > .pv-zone--top');
+      if (!tz) {
+        tz = document.createElement('div');
+        tz.className = 'pv-zone pv-zone--top';
+        tz.dataset.screen = screen;
+        tz.innerHTML = '<div class="pv-zone__side pv-zone__side--l"></div><div class="pv-zone__mid"></div><div class="pv-zone__side pv-zone__side--r"></div>';
+        topHost.appendChild(tz);
+      }
+      tz.querySelectorAll('.pv-cell, .pv-line').forEach((c) => c.remove());
+      tz.querySelectorAll('.pv-zone__side, .pv-zone__mid').forEach((c) => c.classList.remove('pv-zone__col--rows'));
+      const treeT = screen === 'map' && !oldBars() ? mapPlanTree(b, plan, 'top', MOBILE.matches) : (savedLayout(b, 'top', MOBILE.matches) ?? (oldBars() ? undefined : layoutOf(b, 'top', MOBILE.matches, screen)));
+      clearTree(tz);
+      if (treeT) renderTree(tz, treeT, screen, 'top');
+      else fillCells(tz, topCellsOf(b, MOBILE.matches, screen), screen, true);
+      // Carte : vignettes des plans à leur place d'origine (dans aucun conteneur) : la zone du
+      // bas reste à leur droite (écran large) ou au-dessus (mobile).
+      if (screen === 'map') host.classList.toggle('is-views-home', !!mapUi && !!mapUi.pieces.views?.closest('.pv-map'));
+      host.querySelector('.pv-bar__top')!.innerHTML = '';
       host.querySelector('.pv-bar__free')!.innerHTML = (b.free ?? []).map((a) => makeButton(a, screen, '', true)).join('');
     }
+    el.head.classList.add('pv-head--zoned');
+    // Boutons de la visite logés dans l'en-tête : cachés jusqu'à l'affichage de la barre.
+    gsap.set(el.head.querySelectorAll('[data-item]:not([data-piece])'), { autoAlpha: tbarShown ? 1 : 0 });
     pausedShown = null;
     syncTourPause();
     requestAnimationFrame(fitZones);
@@ -2525,11 +2770,13 @@ export function createTourUi(o: TourUiOptions) {
       }
       z.classList.remove(...FIT_STEPS);
       fitWidths.set(z, z.clientWidth);
+      // Zone du haut : pas de paliers (le titre peut passer sous le monument, comme avant).
+      if (z.classList.contains('pv-zone--top')) return;
       if (!z.clientWidth) return;
       const over = () => z.scrollWidth > z.clientWidth + 1 || [...z.children].some((c) => (c as HTMLElement).scrollWidth > (c as HTMLElement).clientWidth + 1);
       for (const step of FIT_STEPS) {
         if (!over()) break;
-        if (step === 'is-fit-wrap' && !z.classList.contains('pv-zone')) break;
+        if (step === 'is-fit-wrap' && (!z.classList.contains('pv-zone') || z.classList.contains('pv-zone--top'))) break;
         z.classList.add(step);
       }
       // Sur deux lignes, la taille normale suffit souvent : on ne rétrécit que si besoin.
@@ -2957,6 +3204,7 @@ export function createTourUi(o: TourUiOptions) {
       map: o.map,
       tour,
       works: o.works,
+      design: o.design,
       ui: o.ui,
       mobile: () => MOBILE.matches,
       showHand,
@@ -2970,13 +3218,22 @@ export function createTourUi(o: TourUiOptions) {
         if (rr.height <= 0) return null;
         const k = root.clientHeight / rr.height;
         let top = Infinity;
-        bar.querySelectorAll<HTMLElement>('.pv-zone button, .pv-zone .pv-mapslot').forEach((b) => {
+        bar.querySelectorAll<HTMLElement>('.pv-zone button, .pv-zone .pv-mapslot, .pv-zone [data-piece]').forEach((b) => {
+          // Éléments de la carte rangés dans la barre (vignettes, légende, météo, boussole…) :
+          // ils restent posés sur la carte, comme à leur place d'origine (l'heure compte).
+          if (b.closest('.pv-map__views, .pv-map__legend, .pv-map__hud, .pv-map__geo, .pv-map__compass, .pv-map__coords, .pv-map__head')) return;
           const r = b.getBoundingClientRect();
           if (r.height > 0 && r.top - rr.top > rr.height / 2) top = Math.min(top, r.top);
         });
         return top === Infinity ? null : (top - rr.top) * k;
       },
       hideBar: (hide) => xbars.map?.classList.toggle('is-undercard', hide),
+      // Autre vue : sa disposition (si elle en a une propre, ou masque d'autres éléments).
+      onView: () => {
+        const was = barsKey;
+        buildBars();
+        if (barsKey !== was) applyScreen();
+      },
       goToWork,
       time: o.time,
       geoAt: o.geoAt,
@@ -2992,6 +3249,8 @@ export function createTourUi(o: TourUiOptions) {
         applyScreen();
       },
     });
+    // Pièces de la carte disponibles : les barres seront reconstruites avec elles.
+    barsKey = '';
   }
 
   root.addEventListener('click', (e) => {
@@ -3088,6 +3347,10 @@ export function createTourUi(o: TourUiOptions) {
   function applyDesign() {
     if (!o.design) return;
     buildBars();
+    // Couleurs des points : celles du design (une couleur ajoutée ou retirée).
+    const ws = o.works();
+    extDots.forEach((d, i) => ws[i] && markExtDot(d.btn, ws[i]));
+    for (const s of spots) applyMarker(s.dot, s.def.marker, o.design());
     // Barres reconstruites (sortie d'une œuvre, passage au sol…) : la mini-carte logée dans
     // l'ancien emplacement est partie avec ; elle reprend sa place dans la barre affichée.
     if (!el.minimap.isConnected) queueMicrotask(applyScreen);

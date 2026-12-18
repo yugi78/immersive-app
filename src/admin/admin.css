@@ -3798,7 +3798,7 @@ button.bo-section__title {
 }
 
 /* Compartiments (ceux du panneau, même numéro) : pointillés violets, numéro et alignement. */
-.bo-stage.is-guides .pv-bar [data-cell] {
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell] {
   position: relative;
   display: flex;
   outline: 1.5px dashed rgb(196 181 253 / 0.95);
@@ -3808,11 +3808,11 @@ button.bo-section__title {
 .bo-stage.is-guides .pv-bar :is(.pv-bar__left, .pv-bar__center, .pv-bar__right, .pv-bar__corner):has(> .pv-cell) {
   display: flex;
 }
-.bo-stage.is-guides .pv-bar [data-cell]:empty {
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell]:empty {
   min-height: 40px;
   min-width: 40px;
 }
-.bo-stage.is-guides .pv-bar [data-cell]::before {
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell]::before {
   content: attr(data-cell) ' ◀';
   position: absolute;
   top: -17px;
@@ -3825,10 +3825,10 @@ button.bo-section__title {
   font: 700 9px/14px system-ui, sans-serif;
   pointer-events: none;
 }
-.bo-stage.is-guides .pv-bar [data-cell][data-align='center']::before {
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell][data-align='center']::before {
   content: attr(data-cell) ' ●';
 }
-.bo-stage.is-guides .pv-bar [data-cell][data-align='end']::before {
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell][data-align='end']::before {
   content: attr(data-cell) ' ▶';
 }
 /* L'angle et la droite forment un seul compartiment : un seul numéro. */
@@ -4074,4 +4074,198 @@ button.bo-section__title {
 }
 .bo-field__hint--warn {
   color: #a6570e;
+}
+
+/* Apparence d'un point (œuvre, point d'intérêt) : forme, couleur du design. */
+.bo-marker {
+  display: grid;
+  gap: 8px;
+}
+.bo-marker__colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bo-marker__swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--bo-line-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.bo-marker__swatch.is-default {
+  width: auto;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--bo-soft);
+  color: var(--bo-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.bo-marker__swatch.is-on {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: 2px;
+}
+.bo-marker__edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bo-marker__edit .bo-input {
+  flex: 1;
+  min-width: 120px;
+}
+.bo-marker__edit small {
+  flex-basis: 100%;
+}
+
+/* Zone du haut : étiquette sous la zone, numéros « H1 », « H2 »… sur les compartiments. */
+.bo-stage.is-guides .pv-zone--top::after {
+  content: 'Zone · haut';
+  top: 100%;
+  bottom: auto;
+  border-radius: 0 0 4px 4px;
+}
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell][data-zone='top']::before {
+  content: 'H' attr(data-cell) ' ◀';
+}
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell][data-zone='top'][data-align='center']::before {
+  content: 'H' attr(data-cell) ' ●';
+}
+.bo-stage.is-guides :is(.pv-bar, .pv-head) [data-cell][data-zone='top'][data-align='end']::before {
+  content: 'H' attr(data-cell) ' ▶';
+}
+.bo-cell__row {
+  width: auto;
+  min-width: 0;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+/* Éléments de la carte encore à leur place d'origine (hors compartiments). */
+.bo-cells__loose {
+  display: block;
+  margin-top: 4px;
+  font-style: italic;
+}
+
+/* =====================================================================================
+   DISPOSITION EN CONTENEURS : repères dans l'aperçu (mode Disposition) et arbre du panneau.
+   ===================================================================================== */
+.bo-stage.is-guides .pv-node {
+  outline: 1.5px dashed rgb(196 181 253 / 0.95);
+}
+/* (Un conteneur « par-dessus » reste posé en absolu.) */
+.bo-stage.is-guides .pv-node:not(.pv-node--over) {
+  position: relative;
+  outline: 1.5px dashed rgb(196 181 253 / 0.95);
+  outline-offset: 2px;
+  background: rgb(76 29 149 / 0.14);
+}
+.bo-stage.is-guides .pv-node:empty {
+  min-width: 40px;
+  min-height: 40px;
+}
+.bo-stage.is-guides .pv-node::before {
+  content: attr(data-label);
+  position: absolute;
+  top: -15px;
+  left: -2px;
+  z-index: 3;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #ede9fe;
+  color: #4c1d95;
+  font: 700 9px/13px system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Conteneurs imbriqués : repère à l'intérieur (sinon les étiquettes se chevauchent). */
+.bo-stage.is-guides .pv-node .pv-node::before {
+  top: 2px;
+  left: 2px;
+  opacity: 0.85;
+}
+.bo-stage.is-guides :is(.pv-zone, .pv-dock) .pv-node [data-item] {
+  cursor: grab;
+}
+.bo-stage.is-guides :is(.pv-zone, .pv-dock) .bo-dragging {
+  position: relative;
+  z-index: 80;
+  opacity: 0.85;
+}
+.bo-node .bo-node {
+  margin: 6px 0 6px 6px;
+}
+.bo-node.is-root {
+  border-style: solid;
+}
+.bo-node__opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--bo-muted, #6b7280);
+}
+.bo-node__size {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bo-node__size .bo-input {
+  width: auto;
+  min-width: 0;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+.bo-node__size input[type='number'].bo-input {
+  width: 58px;
+}
+.bo-node__name.bo-input {
+  width: 110px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+/* « Déplacer vers… » : une petite flèche ; la liste des conteneurs s'ouvre au clic. */
+.bo-node__move.bo-input {
+  flex: none;
+  width: 38px;
+  padding: 2px 2px;
+  font-size: 12px;
+}
+.bo-node .bo-node {
+  padding: 4px 4px 2px 6px;
+}
+.bo-node .bo-bar__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Disposition : élément ou conteneur masqué (gardé dans l'arbre, pas affiché). */
+.bo-bar__item.is-off .bo-bar__name,
+.bo-bar__item.is-off .bo-num {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.bo-node.is-off > :not(.bo-cell__head) {
+  opacity: 0.45;
+}
+.bo-node.is-off > .bo-cell__head .bo-cell__num {
+  text-decoration: line-through;
+}
+/* Panneau étroit : le nom d'un élément garde sa largeur, ses commandes passent dessous. */
+.bo-node .bo-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+.bo-node .bo-bar__row > .bo-bar__name {
+  flex: 1 1 110px;
+  min-width: 110px;
 }

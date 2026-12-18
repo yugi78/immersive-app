@@ -2,7 +2,7 @@ import { createUsePuck, FieldGroup, FieldTab, Puck, type Config, type CustomFiel
 import '@puckeditor/core/puck.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createViewer, type Viewer } from '../viewer';
-import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneConfig, type StartConfig, type MapHud, type MapView, type StrataDef, type TourBounds, type TourConfig, type TourHotspot, type UiConfig, type Vec3 } from '../viewer/config/types';
+import { type ContentBlock, type CutawayConfig, type ScenarioConfig, type SceneConfig, type StartConfig, type MapHud, type MapView, type PointMarker, type StrataDef, type TourBounds, type TourConfig, type TourHotspot, type UiConfig, type Vec3 } from '../viewer/config/types';
 import { newWorkId, uniqueSlugs } from '../viewer/tour/slug';
 import { bridge, useActiveWork, useUiScreen, useViewer } from './bridge';
 import { INTERFACE_TAB, InterfaceTab } from './InterfaceTab';
@@ -177,6 +177,7 @@ type TourWorkItem = {
   /** Identifiant dans la source externe (synchronisation), en lecture seule. */
   externalId?: string;
   infos: { title: string; author: string; thumbnail: string };
+  marker?: PointMarker;
   parcours: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[]; zoomOutExit?: boolean };
   hotspots: TourHotspot[];
   blocks: ContentBlock[];
@@ -380,6 +381,7 @@ function tourFromProps(p: SceneProps): TourConfig {
       thumbnail: w.infos?.thumbnail ?? '',
       slug: slugs[i],
       focus: w.parcours?.focus ?? p.tourHub,
+      ...(w.marker && (w.marker.color || w.marker.icon) ? { marker: w.marker } : {}),
       ...(w.parcours?.occluders ? { occluders: w.parcours.occluders } : {}),
       ...(w.parcours?.zoomOutExit ? { zoomOutExit: true } : {}),
       cameraPoints: w.parcours?.cameraPoints ?? [],
@@ -888,6 +890,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
           id: w.id,
           ...(w.externalId ? { externalId: w.externalId } : {}),
           infos: { title: w.title, author: w.author ?? '', thumbnail: w.thumbnail ?? '' },
+          ...(w.marker ? { marker: w.marker } : {}),
           parcours: { focus: w.focus, cameraPoints: w.cameraPoints, bounds: w.bounds ?? null, ...(w.occluders ? { occluders: w.occluders } : {}), ...(w.zoomOutExit ? { zoomOutExit: true } : {}) },
           hotspots: w.hotspots ?? [],
           blocks,

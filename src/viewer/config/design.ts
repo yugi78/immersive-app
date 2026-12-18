@@ -185,8 +185,37 @@ export interface MinimapDesign {
 export const DEFAULT_MINIMAP: MinimapDesign = { title: 'Plans', expand: true, works: true, invert: true, zoom: 1 };
 export const elementBarItem = (elementId: string): BarItem | null =>
   elementId.startsWith('btn-') ? (`btn:${elementId.slice(4)}` as BarItem) : (ELEMENT_ITEM[elementId] ?? null);
-/** Bouton d'une barre : une action prédéfinie, ou un bouton créé dans le back-office (`btn:<id>`). */
-export type BarItem = BarAction | `btn:${string}`;
+/**
+ * Pièce de l'interface rangée dans un compartiment comme un bouton : titre de l'œuvre,
+ * auteur, « Découvrir », « Partager », fiche « Découvrir », lien « à propos ».
+ */
+export type PieceId = 'title' | 'author' | 'more' | 'share' | 'info' | 'about' | 'maptitle' | 'legend' | 'hud' | 'geo' | 'compass' | 'coords' | 'views' | 'time';
+export const PIECES: { id: PieceId; name: string; screens: BarScreen[]; block?: boolean; hint?: string }[] = [
+  { id: 'title', name: 'Titre de l’œuvre (et sa croix de fermeture de la fiche)', screens: ['tour'], block: true },
+  { id: 'author', name: 'Auteur de l’œuvre', screens: ['tour'], block: true },
+  { id: 'more', name: 'Bouton « Découvrir » (ouvre la fiche)', screens: ['tour'] },
+  { id: 'share', name: 'Bouton « Partager » (sous le titre)', screens: ['tour'] },
+  { id: 'info', name: 'Fiche « Découvrir »', screens: ['tour'], block: true, hint: 'S’ouvre à sa place ; sa hauteur s’arrête avant les commandes du bas' },
+  { id: 'about', name: 'Lien « à propos »', screens: ['exterior'] },
+  // Carte : à leur place d'origine tant qu'elles ne sont dans aucun compartiment.
+  { id: 'maptitle', name: 'Titre, sous-titre et consigne de la carte', screens: ['map'], block: true },
+  { id: 'hud', name: 'Météo et données du lieu', screens: ['map'], block: true },
+  { id: 'compass', name: 'Boussole', screens: ['map'] },
+  { id: 'coords', name: 'Coordonnées GPS du point de focus (un clic les copie)', screens: ['map'] },
+  { id: 'legend', name: 'Légende des calques vectoriels', screens: ['map'] },
+  { id: 'views', name: 'Vignettes des plans (changer de vue)', screens: ['map'], block: true },
+  { id: 'time', name: 'Heure de la journée (curseur et « sans éclairage »)', screens: ['map'] },
+];
+/** Pièces qui gardent leur place d'origine tant qu'aucun compartiment ne les contient. */
+export const LOOSE_PIECES: PieceId[] = ['maptitle', 'hud', 'compass', 'coords', 'legend', 'views', 'time'];
+export const pieceOf = (a: string): PieceId | null => (a.startsWith('p:') && PIECES.some((p) => p.id === a.slice(2)) ? (a.slice(2) as PieceId) : null);
+/** Pièces d'origine d'un écran : un compartiment (titre, auteur, boutons, fiche ; « à propos »). */
+const DEFAULT_PIECE_CELL: Partial<Record<BarScreen, BarCell>> = {
+  tour: { items: ['p:title', 'p:author', 'p:more', 'p:share', 'p:info'], align: 'start' },
+  exterior: { items: ['p:about'], align: 'end' },
+};
+/** Bouton d'une barre : une action prédéfinie, un bouton créé dans le back-office (`btn:<id>`), une pièce (`p:<id>`). */
+export type BarItem = BarAction | `btn:${string}` | `p:${PieceId}` | 'tl';
 /** Barre du bas d'un écran : groupe centré, et bouton d'angle (en bas à droite). */
 export interface BarConfig {
   left: BarItem[];
@@ -205,8 +234,22 @@ export interface BarConfig {
   cells?: BarCell[];
   /** Disposition propre au mobile (absente : la même que sur écran large). */
   cellsMobile?: BarCell[];
+  /**
+   * Disposition en conteneurs imbriqués (zones du haut et du bas, écran large et mobile).
+   * Absente (ou une de ses zones) : déduite des réglages ci-dessus (voir layoutOf).
+   */
+  layout?: BarLayout;
   /** Zone partielle : largeur (% de l'écran, marges ôtées) et position. Absente : toute la largeur. */
   zone?: { w: number; x: CellAlign };
+  /**
+   * Zone du haut en compartiments : quand présente (même vide), elle remplace `top` (alors
+   * vide). Absente : un compartiment à droite avec le bouton `top` (voir topCellsOf).
+   */
+  topCells?: BarCell[];
+  /** Zone du haut propre au mobile (absente : la même que sur écran large). */
+  topCellsMobile?: BarCell[];
+  /** Zone du haut enregistrée avec ses pièces (titre, fiche…) ; absent : elles y sont ajoutées. */
+  pieces?: true;
 }
 /** Alignement d'un compartiment dans sa zone : à gauche, au centre, à droite. */
 export type CellAlign = 'start' | 'center' | 'end';
@@ -216,9 +259,16 @@ export interface BarCell {
   align: CellAlign;
   /** Dans la hauteur de la zone (absent : en bas). */
   v?: 'bottom' | 'middle' | 'top';
-  /** Rangée : 2 = au-dessus de la rangée du bas, dans la même colonne (absent : 1). */
-  row?: 2;
+  /**
+   * Rangée dans sa colonne (absent : 1). En bas, la 2 est au-dessus de la 1 ; en haut, elle
+   * est en dessous. Jusqu'à 4 rangées.
+   */
+  row?: number;
+  /** Éléments empilés (les uns sous les autres) ; absent : côte à côte. */
+  dir?: 'column';
 }
+/** Nombre de rangées d'une colonne. */
+export const MAX_ROWS = 4;
 /** Compartiments de la zone du bas : ceux enregistrés, sinon déduits des anciens groupes. */
 export function barCells(b: Partial<BarConfig>, mobile = false): BarCell[] {
   if (mobile && b.cellsMobile?.length) return b.cellsMobile;
@@ -229,6 +279,17 @@ export function barCells(b: Partial<BarConfig>, mobile = false): BarCell[] {
     { items: [...(b.right ?? []), ...(b.corner ? [b.corner] : [])], align: 'end' },
   ];
 }
+/** Compartiments de la zone du haut : ceux enregistrés, sinon le bouton « en haut à droite ». */
+export function topCellsOf(b: Partial<BarConfig>, mobile = false, screen?: BarScreen): BarCell[] {
+  const pc = screen ? DEFAULT_PIECE_CELL[screen] : undefined;
+  // Enregistrée avant les pièces : celles d'origine sont ajoutées devant (aucune n'y est encore).
+  const withPieces = (cells: BarCell[]) => (pc && !b.pieces && !cells.some((c) => c.items.some((x) => pieceOf(x))) ? [structuredClone(pc), ...cells] : cells);
+  if (mobile && b.topCellsMobile?.length) return withPieces(b.topCellsMobile);
+  if (b.topCells) return withPieces(b.topCells);
+  return [...(pc ? [structuredClone(pc)] : []), ...(b.top ? [{ items: [b.top], align: 'end' as CellAlign }] : [])];
+}
+/** Barre avec ses compartiments du haut : l'emplacement « en haut à droite » est vidé. */
+export const withTopCells = (b: BarConfig, cells: BarCell[]): BarConfig => ({ ...b, topCells: cells, top: null, pieces: true });
 /** Barre avec ses compartiments : les anciens groupes sont vidés (pas de doublon). */
 export const withCells = (b: BarConfig, cells: BarCell[]): BarConfig => ({ ...b, cells, left: [], center: [], right: [], corner: null });
 /** Destination d'un bouton créé dans le back-office. */
@@ -278,6 +339,9 @@ export const barItems = (b: Partial<BarConfig>) => [
   ...(b.top ? [b.top] : []),
   ...(b.cells ?? []).flatMap((c) => c.items),
   ...(b.cellsMobile ?? []).flatMap((c) => c.items),
+  ...(b.topCells ?? []).flatMap((c) => c.items),
+  ...(b.topCellsMobile ?? []).flatMap((c) => c.items),
+  ...Object.values(b.layout ?? {}).flatMap((n) => layoutItems(n)),
 ];
 export interface DesignConfig {
   colors: DesignColor[];
@@ -538,7 +602,7 @@ function normalizeDesignBase(raw: Partial<DesignConfig> | undefined): DesignConf
         // bouton d'origine est déjà placé ailleurs (pas de doublon).
         if (r && r.top === undefined) b.top = d.bars[sc].top && barItems(r).includes(d.bars[sc].top!) ? null : d.bars[sc].top;
         // Le monument (sortie) n'est plus en bas à droite : il passe en haut à droite.
-        if (b.corner === 'exit' && !b.top) {
+        if (b.corner === 'exit' && !b.top && !b.topCells) {
           b.top = 'exit';
           b.corner = null;
         }
@@ -717,4 +781,242 @@ export function tagUi(root: ParentNode, d: DesignConfig) {
       if (target && target.textContent !== label) target.textContent = label;
     });
   }
+}
+
+/* =====================================================================================
+   DISPOSITION EN CONTENEURS IMBRIQUÉS
+   Une zone (haut ou bas) est un conteneur ; un conteneur range ses enfants en ligne ou
+   empilés ; un enfant est un élément (bouton, titre, frise…) ou un autre conteneur.
+   En ligne, chaque enfant a une largeur : automatique, en %, en parts (fr) ou en px.
+   Empilés : chacun prend toute la largeur (sauf alignement contraire).
+   ===================================================================================== */
+/** Largeur d'un enfant dans un conteneur en ligne : 'auto', '40%', '1fr', '728px'. */
+export type LSize = 'auto' | `${number}%` | `${number}fr` | `${number}px`;
+export type LJustify = 'start' | 'center' | 'end' | 'between';
+export type LAlign = 'start' | 'center' | 'end' | 'stretch';
+export interface LNode {
+  /** En ligne (côte à côte) ou empilés (les uns sous les autres). */
+  dir: 'row' | 'column';
+  /** Enfants, dans l'ordre : éléments ou conteneurs. */
+  items: (BarItem | LNode)[];
+  /** Largeur dans un parent en ligne (absente : automatique). */
+  size?: LSize;
+  /** Répartition dans le sens du rangement (absente : au début). */
+  justify?: LJustify;
+  /** Alignement en travers (absent : selon la zone). */
+  align?: LAlign;
+  /** Écart entre enfants, px (absent : celui du style). */
+  gap?: number;
+  /** Nom donné dans le back-office (repère). */
+  name?: string;
+  /**
+   * Par-dessus : ne réserve pas sa place ; posé contre le bord de son parent (après les
+   * autres : à droite, ou en bas si empilés ; sinon à gauche, ou en haut).
+   */
+  over?: boolean;
+  /** Masqué : gardé dans la disposition (à réafficher plus tard), mais pas affiché. */
+  off?: true;
+  /**
+   * Racine d'une zone seulement : éléments masqués de la zone, où qu'ils soient rangés
+   * (gardés à leur place dans l'arbre, pas affichés).
+   */
+  hide?: BarItem[];
+}
+export type LZone = 'top' | 'bottom' | 'topMobile' | 'bottomMobile';
+export type BarLayout = Partial<Record<LZone, LNode>>;
+/** La frise (parcours, visite) : un élément comme les autres de la zone du bas. */
+export const TIMELINE_ITEM = 'tl' as const;
+/** Écrans dont la zone du bas est rangée autour de la frise. */
+export const DOCK_SCREENS: BarScreen[] = ['tour', 'motion'];
+export const isNode = (x: BarItem | LNode): x is LNode => typeof x === 'object' && x !== null;
+/** Tous les éléments d'un arbre, dans l'ordre. */
+export const layoutItems = (n: LNode | undefined): BarItem[] => (n ? n.items.flatMap((x) => (isNode(x) ? layoutItems(x) : [x])) : []);
+
+/** Compartiment avec titre, auteur ou fiche : titre et auteur empilés, boutons en ligne, fiche seule. */
+function flowNode(items: BarItem[], align: CellAlign): LNode {
+  const out: (BarItem | LNode)[] = [];
+  let heads: BarItem[] = [];
+  let line: BarItem[] = [];
+  const flush = () => {
+    if (heads.length) out.push(heads.length > 1 ? { dir: 'column', gap: 0, align: 'stretch', items: heads } : heads[0]);
+    if (line.length) out.push({ dir: 'row', items: line, justify: align });
+    heads = [];
+    line = [];
+  };
+  for (const a of items) {
+    const pc = pieceOf(a);
+    const block = pc ? PIECES.find((p) => p.id === pc)?.block : false;
+    if (block && pc !== 'info' && !line.length) heads.push(a);
+    else if (block) {
+      flush();
+      if (pc === 'info') out.push(a);
+      else heads.push(a);
+    } else {
+      if (heads.length) {
+        out.push(heads.length > 1 ? { dir: 'column', gap: 0, align: 'stretch', items: heads } : heads[0]);
+        heads = [];
+      }
+      line.push(a);
+    }
+  }
+  flush();
+  return { dir: 'column', gap: 0, items: out, align: align === 'center' ? 'center' : align === 'end' ? 'end' : 'stretch' };
+}
+/** Compartiment (ancien modèle) → conteneur ; une seule entrée : ses éléments directement. */
+function cellNode(c: BarCell): LNode {
+  const hasBlock = c.items.some((a) => {
+    const pc = pieceOf(a);
+    return !!pc && !!PIECES.find((p) => p.id === pc)?.block;
+  });
+  if (hasBlock && c.dir !== 'column') return flowNode(c.items, c.align);
+  return { dir: c.dir === 'column' ? 'column' : 'row', gap: 10, items: [...c.items], ...(c.dir === 'column' ? { align: c.align === 'center' ? 'center' : c.align } : {}) };
+}
+/**
+ * Ancienne zone (compartiments gauche / centre / droite) → arbre : une ligne de trois colonnes
+ * (gauche et droite à parts égales, centre à sa taille), chacune avec ses compartiments.
+ */
+function cellsToLayout(cells: BarCell[], top: boolean, mobile = false, screen?: BarScreen): LNode {
+  const by = (a: CellAlign) => cells.filter((c) => c.align === a && c.items.length);
+  const col = (a: CellAlign): LNode => {
+    const cs = by(a);
+    const justify: LJustify = a;
+    // Plusieurs rangées (ancien réglage) : empilées, la 2 au-dessus de la 1 en bas.
+    const rows = [...new Set(cs.map((c) => c.row ?? 1))].sort((x, y) => (top ? x - y : y - x));
+    const line = (r: number): LNode => {
+      const rc = cs.filter((c) => (c.row ?? 1) === r);
+      return rc.length === 1 ? { ...cellNode(rc[0]), justify } : { dir: 'row', justify, items: rc.map(cellNode) };
+    };
+    const body: LNode = rows.length > 1 ? { dir: 'column', align: a === 'center' ? 'center' : a, items: rows.map(line) } : rows.length ? line(rows[0]) : { dir: 'row', justify, items: [] };
+    // En haut sans centre : la colonne de droite à sa taille, celle de gauche prend le reste
+    // (le titre garde sa largeur au lieu de s'arrêter à la moitié de l'écran).
+    // Mobile : la colonne de droite (sortie) passe par-dessus ; le titre garde toute la largeur.
+    // Visite, écran large : la colonne de la sortie réserve 126 px (le titre s'arrête à 160 px
+    // du bord droit, comme avant).
+    const right = top && !centered && a === 'end';
+    return { ...body, size: right && screen === 'tour' && !mobile ? '126px' : a === 'center' || right ? 'auto' : '1fr', ...(right && mobile ? { over: true } : {}) };
+  };
+  const centered = by('center').length > 0;
+  // Sans centre : deux colonnes (la droite reste contre le bord droit).
+  const items = centered ? [col('start'), col('center'), col('end')] : [col('start'), col('end')];
+  return { dir: 'row', justify: 'between', align: top ? 'start' : 'end', items };
+}
+/** Zone du bas des écrans à frise : [gauche] [ce qui est au centre, au-dessus de la frise] [droite]. */
+function dockLayout(cells: BarCell[], mobile: boolean, fromCells: boolean): LNode {
+  const of = (a: CellAlign) => cells.filter((c) => c.align === a && c.items.length).map(cellNode);
+  // Compartiments enregistrés : posés en bas de la ligne, 10 px entre boutons ; anciens
+  // groupes : centrés sur la hauteur de la frise, écart du style.
+  const side = (a: CellAlign): LNode => {
+    const ns = of(a);
+    const one = ns.length === 1 && ns[0].dir === 'row' ? ns[0] : null;
+    return { dir: 'row', size: '1fr', justify: a === 'end' ? 'end' : 'start', ...(fromCells ? { align: 'end' as LAlign } : {}), ...(one && fromCells ? { gap: 10 } : {}), items: one ? one.items : ns };
+  };
+  const center = of('center');
+  const mid: LNode = { dir: 'column', size: '728px', align: 'stretch', items: [...(center.length ? [{ dir: 'row', justify: 'center', items: center.length === 1 ? center[0].items : center } as LNode] : []), TIMELINE_ITEM] };
+  // Mobile : les boutons sur une rangée, la frise en dessous sur toute la largeur.
+  if (mobile) {
+    const ms = (a: CellAlign): LNode => {
+      const { align: _a, ...n } = side(a);
+      return { ...n, size: 'auto' };
+    };
+    return { dir: 'column', align: 'stretch', items: [...(center.length ? [mid.items[0]] : []), { dir: 'row', justify: 'between', align: 'center', items: [ms('start'), ms('end')] }, TIMELINE_ITEM] };
+  }
+  return { dir: 'row', align: 'end', items: [side('start'), mid, side('end')] };
+}
+/**
+ * Arbre d'une zone : celui enregistré, sinon déduit des compartiments (ou des anciens groupes).
+ * Mobile : l'arbre mobile s'il existe, sinon celui de l'écran large.
+ */
+/** Arbre enregistré d'une zone (mobile : le sien, sinon celui de l'écran large), ou rien. */
+export function savedLayout(b: Partial<BarConfig>, zone: 'top' | 'bottom', mobile: boolean): LNode | undefined {
+  return (mobile ? b.layout?.[`${zone}Mobile` as LZone] : undefined) ?? b.layout?.[zone];
+}
+export function layoutOf(b: Partial<BarConfig>, zone: 'top' | 'bottom', mobile: boolean, screen: BarScreen): LNode {
+  const saved = savedLayout(b, zone, mobile);
+  if (saved) return saved;
+  const tree = zone === 'top' ? cellsToLayout(topCellsOf(b, mobile, screen), true, mobile, screen) : DOCK_SCREENS.includes(screen) ? dockLayout(barCells(b, mobile), mobile, !!(mobile && b.cellsMobile?.length) || !!b.cells?.length) : cellsToLayout(barCells(b, mobile), false);
+  // Carte : ses éléments rangés en conteneurs, à leurs places d'origine (sauf si d'anciens
+  // compartiments en contiennent déjà : ceux-là restent comme enregistrés).
+  const old = [...(b.cells ?? []), ...(b.cellsMobile ?? []), ...(b.topCells ?? []), ...(b.topCellsMobile ?? [])].flatMap((c) => c.items);
+  if (screen === 'map' && !old.some((a) => LOOSE_PIECES.includes(pieceOf(a)!))) return mapLayout(tree, zone, mobile);
+  return tree;
+}
+/**
+ * Carte, disposition d'origine en conteneurs. En haut : le titre à gauche ; à droite, la
+ * météo puis la boussole et les coordonnées. En bas, écran large : les vignettes des plans à
+ * gauche, l'heure au centre, la légende au-dessus des boutons à droite ; mobile : légende,
+ * boutons, heure puis vignettes, les uns sous les autres.
+ */
+function mapLayout(tree: LNode, zone: 'top' | 'bottom', mobile: boolean): LNode {
+  const cols = tree.items.filter(isNode);
+  const first = cols[0]?.items ?? [];
+  const last = cols.length > 1 ? cols[cols.length - 1].items : [];
+  const mid = cols.length > 2 ? cols[1].items : [];
+  const row = (items: (BarItem | LNode)[], extra: Partial<LNode> = {}): LNode => ({ dir: 'row', items, ...extra });
+  if (zone === 'top') {
+    const right: LNode = { dir: 'column', align: 'end', gap: 8, items: ['p:hud', row(['p:compass', 'p:coords'], { gap: 8, align: 'center', justify: 'end' }), ...last] };
+    const left = row(['p:maptitle', ...first]);
+    if (mobile) return { dir: 'column', align: 'stretch', gap: 8, items: [left, ...(mid.length ? [row(mid, { justify: 'center' })] : []), right] };
+    return { dir: 'row', justify: 'between', align: 'start', items: [{ ...left, size: '1fr' }, ...(mid.length ? [row(mid)] : []), right] };
+  }
+  const buttons = row(last, { gap: 10, justify: 'end' });
+  if (mobile) {
+    // Légende et boutons à 10 px les uns des autres, 16 px au-dessus de l'heure et des vignettes.
+    const above: LNode = { dir: 'column', align: 'stretch', gap: 10, items: [row(['p:legend'], { justify: 'end' }), ...(first.length ? [row(first, { gap: 10 })] : []), ...(mid.length ? [row(mid, { gap: 10, justify: 'center' })] : []), buttons] };
+    return { dir: 'column', align: 'center', gap: 16, items: [above, 'p:time', 'p:views'] };
+  }
+  return {
+    dir: 'row',
+    justify: 'between',
+    align: 'end',
+    items: [
+      row(['p:views', ...first], { size: '1fr', align: 'end', gap: 10 }),
+      { dir: 'column', align: 'center', gap: 10, items: [...(mid.length ? [row(mid, { gap: 10 })] : []), 'p:time'] },
+      { dir: 'column', size: '1fr', align: 'end', gap: 10, items: ['p:legend', buttons] },
+    ],
+  };
+}
+/** Ce qu'une vue de la carte apporte à sa disposition (voir MapView). */
+export interface MapPlan {
+  layout?: BarLayout;
+  hud?: false;
+  compass?: false;
+  coords?: false;
+}
+/** Disposition propre d'une vue de la carte pour une zone (mobile : la sienne, sinon la large). */
+export const planOwnLayout = (plan: MapPlan | undefined, zone: 'top' | 'bottom', mobile: boolean): LNode | undefined =>
+  (mobile ? plan?.layout?.[`${zone}Mobile` as LZone] : undefined) ?? plan?.layout?.[zone];
+/**
+ * Zone de la carte pour une vue : sa disposition propre, sinon celle de la carte, avec les
+ * éléments que la vue masque (météo, boussole, coordonnées) en éléments masqués.
+ */
+export function mapPlanTree(b: Partial<BarConfig>, plan: MapPlan | undefined, zone: 'top' | 'bottom', mobile: boolean): LNode {
+  const own = planOwnLayout(plan, zone, mobile);
+  if (own) return own;
+  const t = layoutOf(b, zone, mobile, 'map');
+  const has = layoutItems(t);
+  const off = ([plan?.hud === false && 'p:hud', plan?.compass === false && 'p:compass', plan?.coords === false && 'p:coords'].filter(Boolean) as BarItem[]).filter((a) => has.includes(a));
+  return off.length ? { ...t, hide: [...new Set([...(t.hide ?? []), ...off])] } : t;
+}
+/** Élément masqué dans sa zone (gardé dans la disposition). */
+export const isHiddenItem = (root: LNode | undefined, a: BarItem) => !!root?.hide?.includes(a);
+/** Éléments non affichés d'une zone : masqués, ou dans un conteneur masqué. */
+export function hiddenItems(root: LNode): BarItem[] {
+  const off = (n: LNode): BarItem[] => n.items.flatMap((x) => (isNode(x) ? (x.off ? layoutItems(x) : off(x)) : []));
+  return [...new Set([...(root.hide ?? []), ...off(root)])];
+}
+/** Arbre lisible (contrôle, journal) : une ligne par conteneur et par élément. */
+export function layoutOutline(n: LNode, depth = 0): string {
+  const pad = '  '.repeat(depth);
+  const opts = [n.dir === 'row' ? 'en ligne' : 'empilés', n.off ? 'masqué' : '', n.over ? 'par-dessus' : '', n.gap != null ? `écart ${n.gap}` : '', n.size && n.size !== 'auto' ? `largeur ${n.size}` : '', n.justify ? `répartition ${n.justify}` : '', n.align ? `alignement ${n.align}` : ''].filter(Boolean).join(', ');
+  return [`${pad}▣ ${n.name ?? 'Conteneur'} (${opts})`, ...n.items.map((x) => (isNode(x) ? layoutOutline(x, depth + 1) : `${pad}  • ${x}${n.hide?.includes(x) ? ' (masqué)' : ''}`)), ...(depth === 0 && n.hide?.length ? [`${pad}  (masqués : ${n.hide.join(', ')})`] : [])].join('\n');
+}
+/** Repère d'un conteneur : H (haut) ou B (bas), puis son rang à chaque niveau (« H1.2 »). */
+export function nodeLabel(zone: 'top' | 'bottom', path: number[]): string {
+  return (zone === 'top' ? 'H' : 'B') + path.map((i) => i + 1).join('.');
+}
+/** Arbre sans un élément (partout où il est). */
+export function stripItem(n: LNode, item: BarItem): LNode {
+  const out: LNode = { ...n, items: n.items.filter((x) => x !== item).map((x) => (isNode(x) ? stripItem(x, item) : x)) };
+  if (n.hide) out.hide = n.hide.filter((x) => x !== item);
+  return out;
 }

@@ -67,6 +67,32 @@ const within = (v: unknown, n: string, min: number, max: number): number => {
   if (x < min || x > max) throw new Error(`${n} doit être entre ${min} et ${max}`);
   return x;
 };
+/** Éléments rangeables : actions, boutons créés, pièces (titre, fiche, éléments de la carte…), frise. */
+const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|mapback|tl|btn:[\w-]{1,40}|p:(title|author|more|share|info|about|maptitle|legend|hud|geo|compass|coords|views|time))$/;
+/** Disposition en conteneurs imbriqués : 4 niveaux, 12 enfants par conteneur au plus. */
+const SIZE = /^(auto|\d{1,3}(\.\d+)?(%|fr|px))$/;
+const node = (v: unknown, m: string, depth: number): Record<string, unknown> => {
+  if (depth > 5) throw new Error(`${m} : 5 niveaux de conteneurs au plus`);
+  const q = (v ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(q.items) || q.items.length > 12) throw new Error(`${m}.items : 12 enfants au plus`);
+  return {
+    dir: str(q.dir, `${m}.dir`, /^(row|column)$/),
+    items: q.items.map((x, i) => (typeof x === 'string' ? str(x, `${m}.items[${i}]`, ACT) : node(x, `${m}.items[${i}]`, depth + 1))),
+    ...(q.size != null ? { size: str(q.size, `${m}.size`, SIZE) } : {}),
+    ...(q.justify != null ? { justify: str(q.justify, `${m}.justify`, /^(start|center|end|between)$/) } : {}),
+    ...(q.align != null ? { align: str(q.align, `${m}.align`, /^(start|center|end|stretch)$/) } : {}),
+    ...(q.gap != null ? { gap: Math.round(within(q.gap, `${m}.gap`, 0, 80)) } : {}),
+    ...(q.name != null ? { name: str(q.name, `${m}.name`).slice(0, 40) } : {}),
+    ...(q.over === true ? { over: true } : {}),
+    ...(q.off === true ? { off: true } : {}),
+    // Racine : éléments masqués de la zone (gardés dans l'arbre).
+    ...(depth === 1 && Array.isArray(q.hide) ? { hide: q.hide.slice(0, 60).map((x, i) => str(x, `${m}.hide[${i}]`, ACT)) } : {}),
+  };
+};
+const layoutOf = (v: unknown, m: string) => {
+  const q = (v ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(['top', 'bottom', 'topMobile', 'bottomMobile'].filter((k) => q[k] != null).map((k) => [k, node(q[k], `${m}.${k}`, 1)]));
+};
 /** Chemin d'un média du site (/projects/…) ou adresse http(s), 500 caractères au plus. */
 const media = (v: unknown, n: string): string => {
   const x = str(v, n);
@@ -75,11 +101,28 @@ const media = (v: unknown, n: string): string => {
 };
 const ZONE_SHAPES = ['box', 'sphere', 'cylinder'];
 /** Point d'intérêt : texte (défaut) ou zone (formes, tracés, miniature, bulle et volet). */
+/** Apparence d'un point : couleur (id d'une couleur du design) et icône SVG. */
+function markerOf(v: unknown, n: string) {
+  if (v == null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${n} doit être un objet`);
+  const m = v as Record<string, unknown>;
+  const out: { color?: string; icon?: string } = {};
+  if (m.color) out.color = str(m.color, `${n}.color`, /^[\w-]{1,40}$/);
+  if (m.icon) {
+    const svg = str(m.icon, `${n}.icon`);
+    if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${n}.icon : SVG invalide`);
+    out.icon = svg;
+  }
+  return out.color || out.icon ? out : undefined;
+}
+
 function hotspotOf(h: Record<string, unknown>, q: string) {
+  const marker = markerOf(h?.marker, `${q}.marker`);
   const base = {
     id: str(h?.id, `${q}.id`, /^[\w-]{1,40}$/),
     position: vec3(h?.position, `${q}.position`),
     text: str(h?.text ?? '', `${q}.text`),
+    ...(marker ? { marker } : {}),
   };
   const durationMs = h.durationMs != null ? Math.round(within(h.durationMs, `${q}.durationMs`, 1000, 120000)) : undefined;
   if (h.kind == null || h.kind === 'text') return { ...base, ...(durationMs ? { durationMs } : {}) };
@@ -218,6 +261,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
           thumbnail: str(w.thumbnail ?? '', `${p}.thumbnail`),
           slug,
           focus: vec3(w.focus, `${p}.focus`),
+          ...(markerOf(w.marker, `${p}.marker`) ? { marker: markerOf(w.marker, `${p}.marker`) } : {}),
           ...(w.occluders != null ? { occluders: occluderIds(w.occluders, `${p}.occluders`) } : {}),
           cameraPoints: w.cameraPoints.map((c: unknown, j: number) => vec3(c, `${p}.cameraPoints[${j}]`)),
           ...(bounds ? { bounds } : {}),
@@ -320,6 +364,8 @@ OBJECT_KEYS.ui = {
           if (w[k] !== false) throw new Error(`${p}.${k} : seule la valeur faux est permise`);
           out[k] = false;
         }
+        // Disposition propre à cette vue (zones de la carte) ; absente : celle de la carte.
+        if (w.layout != null) out.layout = layoutOf(w.layout, `${p}.layout`);
         if (w.thumb != null) out.thumb = str(w.thumb, `${p}.thumb`, /^\/projects\/[\w-]{1,80}\/media\/[\w-]{1,80}\.(webp|jpe?g|png)$/i);
         if (w.legend != null) {
           if (w.legend !== true) throw new Error(`${p}.legend : seule la valeur vrai est permise`);
@@ -779,7 +825,7 @@ OBJECT_KEYS.design = {
     }),
   bars: (v, n) => {
     const q = (v ?? {}) as Record<string, unknown>;
-    const ACT = /^(tour|motion|map|collection|exit|pause|about|share|tourpause|orbit|back|walk|mapback|btn:[\w-]{1,40})$/;
+    // Actions, boutons créés, pièces (titre, fiche, éléments de la carte…), frise.
     const list = (v: unknown, m: string) => {
       if (v == null) return [];
       if (!Array.isArray(v) || v.length > 8) throw new Error(`${m} : 8 boutons au plus`);
@@ -793,7 +839,8 @@ OBJECT_KEYS.design = {
           items: list(cc.items, `${m}[${i}].items`),
           align: str(cc.align, `${m}[${i}].align`, /^(start|center|end)$/),
           ...(cc.v != null ? { v: str(cc.v, `${m}[${i}].v`, /^(bottom|middle|top)$/) } : {}),
-          ...(cc.row != null ? { row: cc.row === 2 ? 2 : (() => { throw new Error(`${m}[${i}].row : 2 ou absent`); })() } : {}),
+          ...(cc.row != null ? { row: [2, 3, 4].includes(cc.row as number) ? (cc.row as number) : (() => { throw new Error(`${m}[${i}].row : 2 à 4 ou absent`); })() } : {}),
+          ...(cc.dir === 'column' ? { dir: 'column' } : {}),
         };
       });
     };
@@ -808,6 +855,10 @@ OBJECT_KEYS.design = {
         top: b.top == null ? null : str(b.top, `${m}.top`, ACT),
         ...(b.cells != null ? { cells: cellList(b.cells, `${m}.cells`) } : {}),
         ...(b.cellsMobile != null ? { cellsMobile: cellList(b.cellsMobile, `${m}.cellsMobile`) } : {}),
+        ...(b.topCells != null ? { topCells: Array.isArray(b.topCells) && b.topCells.length === 0 ? [] : cellList(b.topCells, `${m}.topCells`) } : {}),
+        ...(b.topCellsMobile != null ? { topCellsMobile: cellList(b.topCellsMobile, `${m}.topCellsMobile`) } : {}),
+        ...(b.pieces === true ? { pieces: true } : {}),
+        ...(b.layout != null ? { layout: layoutOf(b.layout, `${m}.layout`) } : {}),
         ...(b.zone != null
           ? {
               zone: (() => {

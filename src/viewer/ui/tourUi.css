@@ -312,17 +312,17 @@
 }
 .pv-spot--zone.is-active {
   --pv-spot-size: 60px;
-  background: var(--pv-white);
-  border: 3px solid var(--pv-white);
+  background: var(--cmp-fg, var(--pv-white));
+  border: 3px solid var(--cmp-fg, var(--pv-white));
   box-shadow: 0 4px 18px rgb(0 0 0 / 0.45);
 }
 /* Vue extérieure : points d'intérêt blancs (noirs seulement en visite guidée). */
 .pv-hotspots.is-ext .pv-spot {
-  background: var(--pv-white);
+  background: var(--cmp-fg, var(--pv-white));
   box-shadow: 0 0 0 2px rgb(0 0 0 / 0.25), 0 2px 8px rgb(0 0 0 / 0.35);
 }
 .pv-hotspots.is-ext .pv-spot--zone {
-  border-color: var(--pv-white);
+  border-color: var(--cmp-fg, var(--pv-white));
 }
 .pv-spot__img {
   position: absolute;
@@ -1579,7 +1579,8 @@
   gap: 5px;
   box-sizing: border-box;
   width: 160px;
-  height: min(620px, calc(100% - 330px));
+  /* Hauteur du contenu (vignettes au plus carrées), plafonnée à la place d'origine. */
+  max-height: min(620px, calc(100% - 330px));
   padding: 6px;
   border-radius: 14px;
   background: var(--pv-black);
@@ -1589,6 +1590,10 @@
   position: relative;
   flex: 1;
   min-height: 0;
+  /* Jamais plus haute que large : carrée au plus, plus basse si la place manque. */
+  aspect-ratio: 1;
+  flex-basis: auto;
+  min-width: 0;
   padding: 0;
   border: 0;
   border-radius: 10px;
@@ -1758,12 +1763,13 @@
     bottom: max(10px, env(safe-area-inset-bottom));
     flex-direction: row;
     width: auto;
-    height: 90px;
+    max-height: 90px;
     padding: 5px;
     gap: 4px;
     border-radius: 12px;
   }
   .pv-map__view {
+    max-height: 80px;
     border-radius: 9px;
   }
   .pv-map__back {
@@ -1997,7 +2003,7 @@
 /* Titre à côté du point : au survol, desktop seulement (le point, lui, ne change pas).
    Hors du bouton et sans clic : seul le rond réagit au survol, le titre ne cache pas
    les points voisins. */
-.pv-ext-dot span {
+.pv-ext-dot > span {
   position: absolute;
   left: calc(100% + 10px);
   top: 50%;
@@ -2008,18 +2014,18 @@
   translate: -4px 0;
   transition: opacity 0.25s ease, translate 0.25s ease;
 }
-.pv-ext-dot:hover span,
-.pv-ext-dot:focus-visible span {
+.pv-ext-dot:hover > span,
+.pv-ext-dot:focus-visible > span {
   opacity: 1;
   translate: 0 0;
 }
 @container pv (max-width: 719px) {
-  .pv-ext-dot span {
+  .pv-ext-dot > span {
     display: none;
   }
 }
 @media (hover: none) {
-  .pv-ext-dot span {
+  .pv-ext-dot > span {
     display: none;
   }
 }
@@ -4114,9 +4120,390 @@
   }
 }
 
-/* Carte sur mobile : l'encart d'une œuvre prend la place des boutons du bas. */
-.pv-xbar.is-undercard .pv-zone {
+/* Carte sur mobile : l'encart d'une œuvre prend la place des boutons du bas (les vignettes
+   des plans, rangées dessous, restent affichées). */
+.pv-xbar.is-undercard .pv-zone:not(.pv-zone--top) [data-item]:not([data-piece='views']) {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
+}
+
+/* ---- Apparence propre à un point (œuvre, point d'intérêt) : couleur du design, icône ----
+   Le rond grandit autour de son centre : le placement du point ne change pas. */
+.pv-ui .pv-spot.has-color,
+.pv-ui .pv-spot.has-color.is-active,
+.pv-ui .pv-hotspots.is-ext .pv-spot.has-color,
+.pv-ui .pv-map__dot.has-color,
+.pv-ui .pv-ext-dots .pv-ext-dot .pv-map__dot.has-color {
+  background: var(--pt-c);
+}
+.pv-ui .pv-spot--zone.has-color {
+  border-color: var(--pt-c);
+}
+.pv-pt-icon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pv-ui .pv-pt-icon svg {
+  width: 62%;
+  height: 62%;
+}
+.pv-spot.has-icon {
+  color: var(--pt-ink, var(--cmp-fg, #fff));
+}
+.pv-spot.has-icon:not(.pv-spot--zone) {
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+}
+.pv-spot.has-icon.is-active,
+.pv-hotspots.is-ext .pv-spot.has-icon {
+  color: var(--pt-ink, var(--cmp-bg, #111));
+}
+.pv-spot--zone.has-icon {
+  --pv-spot-size: 26px;
+}
+.pv-spot--zone.has-icon.is-active {
+  --pv-spot-size: 60px;
+}
+.pv-spot--zone.is-active .pv-pt-icon:has(+ .pv-spot__img) {
+  opacity: 0;
+}
+.pv-map__dot.has-icon {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  color: var(--pt-ink, #111);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.25), 0 2px 10px rgb(0 0 0 / 0.35);
+}
+.pv-ext-dot.is-icon {
+  translate: -13px -50%;
+}
+.pv-ext-dot.is-icon .pv-map__dot {
+  margin: 0;
+}
+
+/* =====================================================================================
+   ZONE DU HAUT en compartiments (Interface › Boutons de l'écran) : même grille que celle du
+   bas, posée contre le haut. L'ancien emplacement « en haut à droite » (le monument) en est
+   un compartiment à droite : même place, même taille.
+   ===================================================================================== */
+.pv-ui :is(.pv-bar, .pv-head) > .pv-zone.pv-zone--top {
+  top: var(--pvb-edge);
+  bottom: auto;
+  left: var(--pvb-edge);
+  right: var(--pvb-edge);
+  align-items: start;
+  /* Colonnes égales : le centre reste au centre ; un titre long déborde de la sienne (il peut
+     passer sous le monument, comme avant) au lieu de pousser les autres hors de l'écran. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.pv-zone--top > :is(.pv-zone__side, .pv-zone__mid),
+.pv-zone--top .pv-line {
+  align-items: flex-start;
+}
+.pv-zone--top :is(.pv-cell, .pv-node:not(.pv-head__actions)) > .pv-round {
+  width: 58px;
+  height: 58px;
+}
+@container pv (max-width: 719px) {
+  .pv-ui :is(.pv-bar, .pv-head) > .pv-zone.pv-zone--top {
+    top: max(20px, env(safe-area-inset-top));
+    left: 20px;
+    right: 20px;
+  }
+}
+/* Compartiment « empilé » : ses éléments les uns sous les autres, alignés comme sa colonne. */
+.pv-cell.pv-cell--col {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.pv-zone__mid .pv-cell.pv-cell--col {
+  align-items: center;
+}
+.pv-zone__side--r .pv-cell.pv-cell--col,
+.pv-dock__side--r .pv-cell.pv-cell--col {
+  align-items: flex-end;
+}
+.pv-bar__center .pv-cell.pv-cell--col {
+  align-items: center;
+}
+
+/* =====================================================================================
+   PIÈCES dans les compartiments (titre, auteur, Découvrir, Partager, fiche, « à propos »).
+   Visite : la zone du haut est dans l'en-tête, qui couvre alors l'écran (sans rien capter).
+   Rangement d'origine : mêmes places qu'avant (largeur du titre, écarts, fiche).
+   ===================================================================================== */
+.pv-ui .pv-head.pv-head--zoned {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.pv-head--zoned > :not(.pv-zone) {
+  display: none;
+}
+/* Titre, auteur et fiche chacun sur sa ligne ; les boutons entre eux sur une même ligne. */
+.pv-cell.pv-cell--flow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  flex: none;
+}
+.pv-cell.pv-cell--flow.pv-cell--wide {
+  width: calc(100cqw - var(--pvb-edge) - 160px);
+}
+.pv-cell--flow > .pv-hline {
+  flex-wrap: wrap;
+}
+.pv-zone__mid .pv-cell--flow > .pv-hline {
+  justify-content: center;
+}
+.pv-zone__side--r .pv-cell--flow > .pv-hline {
+  justify-content: flex-end;
+}
+.pv-cell--flow > .pv-head__row {
+  min-width: 0;
+}
+/* Fiche dans un compartiment : à sa place, hauteur posée par tourUi.ts (placeInfo). */
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-info {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin-left: calc(clamp(16px, 2cqw, 24px) - var(--pvb-edge));
+}
+/* Fiche ouverte : « Découvrir » et « Partager » laissent leur place ; une ligne vide aussi. */
+.pv-ui.is-info :is(.pv-cell, .pv-node) [data-piece='more'],
+.pv-ui.is-info :is(.pv-cell, .pv-node) [data-piece='share'],
+.pv-ui.is-info .pv-hline:not(:has(> :not([data-piece='more'], [data-piece='share']))) {
+  display: none;
+}
+.pv-ui.is-info .pv-node.pv-head__actions:not(:has(> :not([data-piece='more'], [data-piece='share']))) {
+  display: none;
+}
+/* « à propos » rangé : même place qu'avant contre le haut et le bord. */
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-about-btn {
+  position: relative;
+  top: auto;
+  right: auto;
+  margin-top: calc(clamp(16px, 4cqh, 44px) - var(--pvb-edge));
+  margin-right: calc(clamp(16px, 5cqw, 64px) - var(--pvb-edge));
+}
+@container pv (max-width: 719px) {
+  .pv-cell.pv-cell--flow.pv-cell--wide {
+    width: calc(100cqw - 40px);
+  }
+  :is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-info {
+    margin-left: 8px;
+    margin-right: 8px;
+  }
+  :is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-about-btn {
+    margin-top: 0;
+    margin-right: -2px;
+  }
+}
+
+/* Auteur vide : dans une colonne flexible, sa marge ne fusionne plus avec la suivante. */
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-author:empty {
+  display: none;
+}
+
+/* ---- Carte : pièces rangées dans un compartiment de sa barre (sinon à leur place d'origine). */
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > :is(.pv-map__head, .pv-map__hud, .pv-map__geo, .pv-map__legend, .pv-map__views, .pv-map__time),
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-hline > :is(.pv-map__geo, .pv-map__legend, .pv-map__time) {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  transform: none;
+  margin: 0;
+  flex: none;
+}
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__views {
+  max-height: min(620px, calc(100cqh - 330px));
+}
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__legend,
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-hline > .pv-map__legend {
+  max-width: min(520px, calc(100cqw - 48px));
+}
+.pv-zone__side--l .pv-cell > .pv-map__legend,
+.pv-zone__side--l .pv-hline > .pv-map__legend {
+  justify-content: flex-start;
+}
+.pv-zone__mid .pv-cell > .pv-map__legend,
+.pv-zone__mid .pv-hline > .pv-map__legend {
+  justify-content: center;
+}
+/* Colonne d'éléments de carte : chacun à sa taille, aligné selon la colonne, espacés. */
+.pv-cell--flow:not(.pv-cell--wide) {
+  gap: 10px;
+  align-items: flex-start;
+}
+.pv-zone__mid .pv-cell--flow:not(.pv-cell--wide) {
+  align-items: center;
+}
+.pv-zone__side--r .pv-cell--flow:not(.pv-cell--wide) {
+  align-items: flex-end;
+}
+.pv-cell--flow:not(.pv-cell--wide) > .pv-hline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+@container pv (max-width: 719px) {
+  :is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__views {
+    width: calc(100cqw - 32px);
+    max-height: 90px;
+  }
+}
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__head {
+  max-width: min(440px, calc(100cqw - 60px));
+}
+/* Boussole et coordonnées rangées chacune à sa place (hors de leur boîte d'origine). */
+.pv-map__compass[hidden],
+.pv-map__coords[hidden] {
+  display: none !important;
+}
+:is(.pv-ui .pv-cell, .pv-ui .pv-node) > :is(.pv-map__compass, .pv-map__coords) {
+  position: relative;
+  flex: none;
+  margin: 0;
+}
+/* Zones de la carte : en haut, aux marges du titre ; en bas, les vignettes des plans y sont
+   rangées (sinon, à leur place d'origine, la zone reste à leur droite ou au-dessus). */
+.pv-ui .pv-xbar[data-bar='map'] > .pv-zone.pv-zone--top {
+  top: clamp(16px, 3.5cqh, 30px);
+  left: 30px;
+  right: 30px;
+}
+.pv-xbar[data-bar='map']:not(.is-views-home) > .pv-zone:not(.pv-zone--top) {
+  left: 30px;
+}
+@container pv (max-width: 719px) {
+  .pv-ui .pv-xbar[data-bar='map'] > .pv-zone.pv-zone--top {
+    top: max(24px, env(safe-area-inset-top));
+    left: 24px;
+    right: 24px;
+  }
+  .pv-xbar[data-bar='map']:not(.is-views-home) > .pv-zone:not(.pv-zone--top) {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 16px;
+    right: 16px;
+  }
+  /* Météo compacte : au plus la moitié de l'écran (comme à sa place d'origine). */
+  :is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__hud {
+    max-width: 52cqw;
+  }
+  :is(.pv-ui .pv-cell, .pv-ui .pv-node) > .pv-map__legend {
+    max-width: 100%;
+  }
+}
+
+/* =====================================================================================
+   DISPOSITION EN CONTENEURS (Interface › Disposition) : une zone rangée selon un arbre.
+   Un conteneur range ses enfants en ligne ou empilés (empilés : chaque conteneur prend
+   toute la largeur) ; largeur d'un enfant en ligne : style flex posé par tourUi.ts.
+   ===================================================================================== */
+.pv-zone.pv-zone--tree {
+  display: flex;
+  align-items: flex-end;
+}
+.pv-zone--top.pv-zone--tree {
+  align-items: flex-start;
+}
+.pv-zone--tree > :is(.pv-zone__side, .pv-zone__mid),
+.pv-dock.pv-dock--tree > :is(.pv-dock__side, .pv-dock__tl, .pv-bar__center) {
+  display: none;
+}
+.pv-ui .pv-dock.pv-dock--tree {
+  display: flex;
+  align-items: flex-end;
+}
+:is(.pv-zone, .pv-dock) > .pv-node {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pv-node {
+  display: flex;
+  gap: 10px;
+  pointer-events: none;
+}
+.pv-ui .pv-dock .pv-node {
+  gap: var(--pvb-gap);
+}
+.pv-node--row {
+  align-items: center;
+}
+.pv-node--row:has(> .pv-node),
+.pv-node--row:has(> .pv-mapslot) {
+  align-items: flex-end;
+}
+.pv-zone--top .pv-node--row:has(> .pv-node) {
+  align-items: flex-start;
+}
+.pv-node--column {
+  flex-direction: column;
+  align-items: flex-start;
+}
+/* Empilés : un conteneur prend toute la largeur ; ses éléments s'y placent selon sa répartition. */
+.pv-node--column > .pv-node {
+  align-self: stretch;
+}
+/* Dock : une rangée de boutons garde la hauteur de la frise (boutons centrés sur elle). */
+.pv-ui .pv-dock .pv-node--row:not(:has(.pv-node, .pv-tlslot)) {
+  min-height: var(--pvb-panel-h);
+}
+.pv-tlslot {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 220px;
+  align-self: stretch;
+}
+.pv-node:has(> .pv-tlslot) {
+  min-width: 220px;
+}
+.pv-dock.is-notl .pv-tlslot,
+.pv-dock.is-notl .pv-node:has(> .pv-tlslot):not(:has(> :not(.pv-tlslot))) {
+  display: none;
+}
+.pv-ui :is(.pv-zone, .pv-dock).is-fit-small > .pv-node {
+  zoom: 0.84;
+}
+@container pv (max-width: 719px) {
+  .pv-ui .pv-dock .pv-node--row:not(:has(.pv-node, .pv-tlslot)) {
+    min-height: 0;
+  }
+}
+/* Par-dessus : ne réserve pas sa place (ex. : la sortie sur le titre, sur mobile). */
+.pv-node:has(> .pv-node--over) {
+  position: relative;
+}
+.pv-node.pv-node--over {
+  position: absolute;
+}
+.pv-node--over.is-over-h {
+  top: 0;
+}
+:is(.pv-zone:not(.pv-zone--top), .pv-dock) .pv-node--over.is-over-h {
+  top: auto;
+  bottom: 0;
+}
+.pv-node--over.is-over-h.is-over-end {
+  right: 0;
+}
+.pv-node--over.is-over-h.is-over-start {
+  left: 0;
+}
+.pv-node--over.is-over-v {
+  left: 0;
+  right: 0;
+}
+.pv-node--over.is-over-v.is-over-end {
+  bottom: 0;
+}
+.pv-node--over.is-over-v.is-over-start {
+  top: 0;
 }

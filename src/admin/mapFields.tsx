@@ -238,10 +238,16 @@ function ViewOptions({ v, i, set, readOnly }: { v: MapView; i: number; set: (i: 
       <details>
         <summary style={{ ...small, cursor: 'pointer' }}>Données du lieu, boussole, coordonnées</summary>
         <div style={{ display: 'grid', gap: 2, paddingTop: 4 }}>
-          {check('Données du lieu (météo, air) dans cette vue', v.hud !== false, (on) => set(i, { hud: on ? undefined : false }))}
-          {check('Boussole dans cette vue', v.compass !== false, (on) => set(i, { compass: on ? undefined : false }))}
-          {check('Coordonnées du point de focus dans cette vue', v.coords !== false, (on) => set(i, { coords: on ? undefined : false }))}
-          <span style={small}>Elles s’affichent seulement si elles sont activées pour la carte (groupes « Données du lieu » et « Boussole et coordonnées »).</span>
+          {v.layout ? (
+            <span style={small}>Cette vue a sa propre disposition : masquez ou affichez ces éléments avec l’œil, dans Interface › Carte › Disposition (plan « {v.name || `Vue ${i + 1}`} »).</span>
+          ) : (
+            <>
+              {check('Données du lieu (météo, air) dans cette vue', v.hud !== false, (on) => set(i, { hud: on ? undefined : false }))}
+              {check('Boussole dans cette vue', v.compass !== false, (on) => set(i, { compass: on ? undefined : false }))}
+              {check('Coordonnées du point de focus dans cette vue', v.coords !== false, (on) => set(i, { coords: on ? undefined : false }))}
+              <span style={small}>Elles s’affichent seulement si elles sont activées pour la carte (groupes « Données du lieu » et « Boussole et coordonnées »). Même effet que l’œil dans Interface › Carte › Disposition, plan de cette vue.</span>
+            </>
+          )}
         </div>
       </details>
       <details>

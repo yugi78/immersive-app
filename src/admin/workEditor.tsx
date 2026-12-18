@@ -2,11 +2,12 @@ import { createUsePuck, useGetPuck, type CustomField } from '@puckeditor/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { isSplat } from '../viewer/config/scene-model';
 import { useStructure } from './structureStore';
-import type { ContentBlock, TourBounds, TourHotspot, Vec3 } from '../viewer/config/types';
+import type { ContentBlock, PointMarker, TourBounds, TourHotspot, Vec3 } from '../viewer/config/types';
 import { bridge, useWorkTab } from './bridge';
 import { Icon } from './icons';
 import { Inspect } from './inspector';
 import { boundsField, cameraPointsField, pointField, previewField, workIndex } from './tourFields';
+import { MarkerField } from './markerField';
 import { blocksField, externalIdField, hotspotsField, ThumbnailUI } from './workFields';
 
 const usePuck = createUsePuck();
@@ -18,6 +19,7 @@ type Item = {
   id: string;
   externalId?: string;
   infos?: { title: string; author: string; thumbnail: string };
+  marker?: PointMarker;
   parcours?: { focus: Vec3; cameraPoints: Vec3[]; bounds: TourBounds | null; occluders?: string[]; zoomOutExit?: boolean };
   hotspots?: TourHotspot[];
   blocks?: ContentBlock[];
@@ -176,6 +178,7 @@ function WorkEditor({ name }: { name: string }) {
               <input className="bo-input" value={infos.author} onChange={(e) => patch({ infos: { ...infos, author: e.currentTarget.value } })} />
             </label>
             <ThumbnailUI value={infos.thumbnail} name={`${base}.infos.thumbnail`} onChange={(thumbnail) => patch({ infos: { ...infos, thumbnail } })} />
+            <MarkerField label="Point de l’œuvre (vue extérieure, carte)" value={item.marker} onChange={(marker) => patch({ marker })} />
             <Custom field={externalIdField} name={`${base}.externalId`} value={item.externalId} onChange={() => {}} />
           </div>
         )}

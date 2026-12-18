@@ -6,6 +6,8 @@ import type { MapViewer } from '../map/mapView';
 import type { Tour } from '../tour/tour';
 import { withBase } from '../url';
 import { ICONS } from './icons';
+import { applyMarker } from './pointMarker';
+import type { DesignConfig } from '../config/design';
 
 /** Heure de la scène réglable par le visiteur dans la carte (tirette, bouton « sans éclairage »). */
 export interface MapTimeControls {
@@ -22,6 +24,8 @@ export interface MapUiOptions {
   map: MapViewer;
   tour: Tour;
   works: () => TourWork[];
+  /** Design : couleurs des points. */
+  design?: () => DesignConfig;
   ui: () => UiConfig;
   mobile: () => boolean;
   /** Main « Déplacez-vous librement » (avec texte, durée en s). */
@@ -34,6 +38,8 @@ export interface MapUiOptions {
   barTop?: () => number | null;
   /** Mobile : l'encart d'une œuvre prend la place de la barre. */
   hideBar?: (hide: boolean) => void;
+  /** Vue choisie (vignette, back-office) : la barre prend la disposition de cette vue. */
+  onView?: (view: number) => void;
   goToWork: (i: number) => void;
   /** Ouverture / fermeture : l'interface de la visite se masque ou revient. */
   onToggle: (open: boolean) => void;
@@ -158,7 +164,9 @@ export function createMapUi(o: MapUiOptions) {
     o.time?.setHour(Number(time.range.value));
     time.out.textContent = fmtHour(Number(time.range.value));
   });
-  const chrome = () => [e.head, e.hud, e.geo, e.legend, e.dots, e.views, time.box];
+  /** Boussole et coordonnées sorties de leur boîte d'origine (rangées dans un conteneur). */
+  const geoOut = () => [e.compass, e.coords].filter((n) => !e.geo.contains(n));
+  const chrome = () => [e.head, e.hud, e.geo, ...geoOut(), e.legend, e.dots, e.views, time.box];
   // Boussole et coordonnées du point de focus, mises à jour à chaque image carte ouverte.
   const geoA = new Vector3();
   const geoB = new Vector3();
@@ -180,11 +188,12 @@ export function createMapUi(o: MapUiOptions) {
     if (e.hud.style.display !== hudOff) e.hud.style.display = hudOff;
     e.compass.hidden = !north;
     e.coords.hidden = !g;
-    e.geo.hidden = !north && !g;
+    // Boussole et coordonnées rangées chacune dans un conteneur : leur boîte d'origine se vide.
+    e.geo.hidden = !((north && e.geo.contains(e.compass)) || (g && e.geo.contains(e.coords)));
     renderLegend(m);
     placeLegend();
     // Sous le panneau des données du lieu quand il est affiché.
-    const top = e.hud.hidden || hudOff ? '' : `${e.hud.offsetTop + e.hud.offsetHeight + 8}px`;
+    const top = e.hud.hidden || hudOff || !el.contains(e.hud) || !el.contains(e.geo) ? '' : `${e.hud.offsetTop + e.hud.offsetHeight + 8}px`;
     if (e.geo.style.top !== top) e.geo.style.top = top;
     if (north && f) {
       const cam = o.map.camera;
@@ -217,7 +226,7 @@ export function createMapUi(o: MapUiOptions) {
   }
   /** Légende au-dessus des boutons affichés de la barre (sinon le bas de la carte), à droite. */
   function placeLegend() {
-    if (e.legend.hidden) return;
+    if (e.legend.hidden || !el.contains(e.legend)) return;
     const barTop = o.barTop?.() ?? el.clientHeight - 24;
     const b = `${Math.max(Math.round(el.clientHeight - barTop + 10), 16)}px`;
     if (e.legend.style.bottom !== b) e.legend.style.bottom = b;
@@ -277,6 +286,7 @@ export function createMapUi(o: MapUiOptions) {
       b.className = 'pv-map__dot';
       b.dataset.work = String(i);
       b.setAttribute('aria-label', w.title);
+      applyMarker(b, w.marker, o.design?.());
       e.dots.appendChild(b);
       return { el: b, pos: new Vector3(...w.focus) };
     });
@@ -323,28 +333,42 @@ export function createMapUi(o: MapUiOptions) {
       b.classList.toggle('is-current', j === i);
       b.setAttribute('aria-selected', String(j === i));
     });
+    o.onView?.(i);
   }
 
   /** Zone libre de l'écran pour cadrer la vue (hors titres, vignettes et boutons). */
-  const box = (n: HTMLElement) => ({
-    left: n.offsetLeft,
-    top: n.offsetTop,
-    right: n.offsetLeft + n.offsetWidth,
-    bottom: n.offsetTop + n.offsetHeight,
-  });
+  /**
+   * Boîte dans la vue, en positions de mise en page (offset*, sans les glissements GSAP),
+   * même rangée dans un compartiment hors de la carte ; null si masquée (display: none).
+   */
+  const box = (n: HTMLElement) => {
+    if (!n.offsetParent || n.offsetHeight <= 0) return null;
+    let left = 0;
+    let top = 0;
+    for (let p: HTMLElement | null = n; p && p !== o.root && o.root.contains(p); p = p.offsetParent as HTMLElement | null) {
+      left += p.offsetLeft;
+      top += p.offsetTop;
+    }
+    return { left, top, right: left + n.offsetWidth, bottom: top + n.offsetHeight };
+  };
   function measureSafe() {
     // Positions de mise en page (offset*) : indépendantes des glissements animés (GSAP),
     // sinon le cadrage suit l'animation d'entrée et le plan saute de quelques pixels.
     const r = { left: 0, top: 0, width: el.clientWidth, height: el.clientHeight };
-    const head = box(e.head);
-    const views = box(e.views);
+    // Titre : seulement dans la moitié haute ; vignettes : à gauche (écran large) ou en bas (mobile).
+    const H = r.height;
+    const h0 = box(e.head);
+    const head = h0 && h0.top < H / 2 ? h0 : { bottom: 0 };
+    const v0 = box(e.views);
     // Haut des boutons de la barre (compartiments de la carte), sinon le bas de l'écran.
     const barTop = o.barTop?.() ?? r.height - 24;
     if (o.mobile()) {
       const top = head.bottom - r.top + 12;
+      const views = v0 && v0.top > H / 2 ? v0 : { top: Infinity };
       const bottom = Math.min(views.top, barTop) - r.top - 12;
       map.setSafeRect({ left: 16, top, width: r.width - 32, height: Math.max(bottom - top, 50) });
     } else {
+      const views = v0 && v0.left + v0.right < r.width ? v0 : { right: 0 };
       const left = views.right - r.left + 40;
       const top = Math.max(head.bottom - r.top + 4, 24);
       const bottom = barTop - r.top - 16;
@@ -454,7 +478,7 @@ export function createMapUi(o: MapUiOptions) {
     else map.zoomAt(p.x, p.y, 2);
   });
 
-  el.addEventListener('click', (ev) => {
+  function onClick(ev: MouseEvent) {
     const t = ev.target as HTMLElement;
     const dot = t.closest<HTMLElement>('.pv-map__dot');
     if (dot) return openCard(Number(dot.dataset.work));
@@ -471,8 +495,10 @@ export function createMapUi(o: MapUiOptions) {
       close();
       o.goToWork(i);
     }
-  });
-
+  }
+  el.addEventListener('click', onClick);
+  // Vignettes et heure rangées dans un compartiment (hors de la carte) : mêmes actions.
+  for (const n of [e.views, time.box]) n.addEventListener('click', (ev) => !el.contains(n) && onClick(ev));
   // ---- Ouverture / fermeture -------------------------------------------------------
   let tl: gsap.core.Timeline | null = null;
   function openMap(view = 0) {
@@ -514,7 +540,7 @@ export function createMapUi(o: MapUiOptions) {
       })
       .to(e.bg, { autoAlpha: 0, duration: D(0.55), ease: 'power1.inOut' })
       .fromTo(
-        [e.head, e.hud, e.geo, e.legend, e.views, e.dots],
+        [e.head, e.hud, e.geo, ...geoOut(), e.legend, e.views, e.dots],
         { autoAlpha: 0, y: 12 },
         { autoAlpha: 1, y: 0, duration: D(0.5), ease: 'power2.out', stagger: D(0.05), clearProps: 'transform' },
         '<0.1',
@@ -599,11 +625,17 @@ export function createMapUi(o: MapUiOptions) {
     if (!was) tour.start(0);
   }
   return {
+    /** Éléments rangeables dans les compartiments de la barre de la carte. */
+    pieces: { maptitle: e.head, hud: e.hud, compass: e.compass, coords: e.coords, legend: e.legend, views: e.views, time: time.box } as Record<string, HTMLElement>,
     open: openMap,
     back,
     close,
     get isOpen() {
       return open;
+    },
+    /** Vue affichée (ou la dernière). */
+    get view() {
+      return map.view;
     },
     update,
     /** Réglages ou œuvres modifiés (back-office). */

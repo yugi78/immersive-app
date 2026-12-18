@@ -1,6 +1,7 @@
 import { FieldLabel, type CustomField } from '@puckeditor/core';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
+import { MarkerField } from './markerField';
 import type { ContentBlock, TourHotspot, Vec3 } from '../viewer/config/types';
 import { withBase } from '../viewer/url';
 import { uploadImage } from './backend';
@@ -221,6 +222,7 @@ function HotspotsUI({ value, onChange, name }: { value: TourHotspot[]; onChange:
                 s
               </label>
             </div>
+            <MarkerField value={h.marker} onChange={(marker) => set(j, { marker })} />
             <textarea
               className="bo-textarea"
               value={h.text}
