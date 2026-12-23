@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { AssetItem } from '../config/types';
+import { trimKtx2 } from './ktxTrim';
 import { fitTextures, type MOBILE_TEXTURES } from './textureBudget';
 
 export interface LoadedAsset {
@@ -59,6 +60,10 @@ export async function loadAssets(
   };
 
   const ktx2 = new KTX2Loader(manager).setTranscoderPath(basisTranscoderPath).detectSupport(renderer);
+  if (textures) {
+    const parse = ktx2.parse.bind(ktx2);
+    ktx2.parse = (buffer, ...rest) => parse(trimKtx2(buffer, textures.side), ...rest);
+  }
   const gltf = new GLTFLoader(manager).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 
   // Réseau mobile : une coupure d'un instant ne doit pas arrêter tout le site.

@@ -99,6 +99,9 @@ export function createSplats(o: SplatsOptions) {
     o.onResolution?.(d.resolution ?? 1);
   }
   applyLod();
+  // Mobile : deux morceaux décodés à la fois (au lieu de trois), pour étaler la mémoire.
+  if (o.mobile) spark.numLodFetchers = 2;
+  keepPaged(spark as unknown as KeepInternals);
   const stopRecycling = recycleSort(spark as unknown as SortInternals, o.renderer);
 
   // BUDGET ADAPTATIF : images par seconde mesurées sur des fenêtres de `downSeconds` ;
@@ -558,6 +561,23 @@ function installPickDepth(spark: SparkRenderer) {
 }
 
 /** Abandonne la copie en mémoire vive d'une texture déjà créée sur la carte graphique. */
+type KeepInternals = { cleanupLodTrees?(worker: unknown): Promise<void>; lodIds: Map<object, { lastTouched: number }> };
+/**
+ * NUAGE PAR MORCEAUX GARDÉ quand il n'est plus affiché. Sa place sur la carte graphique est
+ * réservée une fois pour toutes : l'oublier ne libère rien, mais chaque retour au sol
+ * retéléchargeait et redécodait tout d'un coup (≈ 70 Mo et plus, iPhone bloqué). Ses pages
+ * restent reprises en priorité dès qu'un autre nuage en a besoin.
+ */
+function keepPaged(s: KeepInternals) {
+  const clean = s.cleanupLodTrees;
+  if (typeof clean !== 'function') return;
+  s.cleanupLodTrees = (worker) => {
+    const now = performance.now();
+    for (const [splats, record] of s.lodIds) if ('fetchDecodeChunk' in splats) record.lastTouched = now;
+    return clean.call(s, worker);
+  };
+}
+
 /** Rouages du tri de Spark 2.4 (non publics : à revoir à chaque mise à jour). */
 type SortPass = { mappingVersion: number; mappingChanged(): boolean; viewOrigin: Vector3; viewDirection: Vector3; numSplats: number; maxSplats: number };
 type SortInternals = {
