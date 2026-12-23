@@ -60,7 +60,7 @@ export const DEFAULT_OPTIONS: OptimizeOptions = {
   textures: 'webp',
   quality: 90,
   effort: 5,
-  maxTextureSize: 0,
+  maxTextureSize: 4096,
   encoder: 'auto',
 };
 

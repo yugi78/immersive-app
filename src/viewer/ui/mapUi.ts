@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { TourWork, UiConfig } from '../config/types';
 import type { MapViewer } from '../map/mapView';
 import type { Tour } from '../tour/tour';
-import { withBase } from '../url';
+import { mini, withBase } from '../url';
 import { ICONS } from './icons';
 import { applyMarker } from './pointMarker';
 import type { DesignConfig } from '../config/design';
@@ -146,7 +146,7 @@ export function createMapUi(o: MapUiOptions) {
         const d3 = !!v.free && v.kind !== 'ceiling';
         const tip = d3 ? 'Vue 3D : on peut tourner autour' : 'Vue 2D : orientation fixe';
         // Image prise avec la vue : rien à rendre ; sinon vignette rendue en direct.
-        const pic = v.thumb ? `<img src="${esc(v.thumb)}" alt="" width="240" height="200" decoding="async">` : `<canvas width="240" height="200"></canvas>`;
+        const pic = v.thumb ? `<img src="${esc(withBase(mini(v.thumb, 'carte')))}" alt="" width="240" height="200" decoding="async">` : `<canvas width="240" height="200"></canvas>`;
         return `<button type="button" class="pv-map__view" role="tab" data-view="${i}" aria-label="${esc(v.name || `Vue ${i + 1}`)} (${tip})" title="${tip}">${pic}<span class="pv-map__dim" aria-hidden="true">${esc(v.name || `Vue ${i + 1}`)}</span></button>`;
       })
       .join('');
@@ -341,7 +341,7 @@ export function createMapUi(o: MapUiOptions) {
     const w = o.works()[i];
     if (!w) return;
     card = i;
-    e.cardImg.innerHTML = w.thumbnail ? `<img src="${esc(withBase(w.thumbnail))}" alt="">` : '';
+    e.cardImg.innerHTML = w.thumbnail ? `<img src="${esc(withBase(mini(w.thumbnail, 'carte')))}" alt="">` : '';
     e.cardImg.style.display = w.thumbnail ? '' : 'none';
     e.cardTitle.textContent = w.title;
     e.cardAuthor.textContent = w.author;

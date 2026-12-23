@@ -6,6 +6,7 @@ import { createWalk } from './nav/walk';
 import type { GeoDef, NavigationDef, SplatLodDef, VectorsDef } from './config/scene-model';
 import { isGlb, isSplat, isTiled, normalizeScene, type RenderMode, DEFAULT_POINT_LIGHT, DEFAULT_TIME, DEFAULT_TIME_FLOW, type SunCycleDef, type CullVolumeDef, type ProbesDef, type EnvironmentDef, type PointLightDef, type TimeDef, type TimelineDef, type TimelineTarget, type TimelineValues, type GlbObject, type MaterialDef, type MapFlags, type ObjectColor, type ObjectShadow, type ObjectTransform, type SceneObject, type SunDef, type ScanLimits } from './config/scene-model';
 import { loadAssets } from './loaders/assets';
+import { MOBILE_TEXTURES } from './loaders/textureBudget';
 import { createCutaway } from './cutaway/cutaway';
 import { createMist } from './scene/mist';
 import { createZoneShade } from './scene/zoneShade';
@@ -45,6 +46,7 @@ import { computeReference, type SceneReference } from './scene/reference';
 import { prepareAsset } from './scene/prepare';
 import { createRenderer } from './scene/renderer';
 import { createProgress } from './ui/progress';
+import { showLost, watchContext } from './ui/contextLost';
 import { createStartScreen } from './ui/startScreen';
 import { createTour, type Tour } from './tour/tour';
 import { createTourUi, type TourUi } from './ui/tourUi';
@@ -391,7 +393,15 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   const splatObjects = model.objects.filter(isSplat).filter((o) => opts.editor || o.visible !== false);
   // Antialiasing matériel coupé dès que la scène a des splats : chaque splat transparent
   // serait mélangé 4 fois par pixel (≈ 37 → 61 i/s au sol, 2,5 M splats, 1600 × 900).
-  const { renderer, scene } = createRenderer(container, cfg.renderer, { antialias: !splatObjects.length });
+  const { renderer, scene } = (() => {
+    try {
+      return createRenderer(container, cfg.renderer, { antialias: !splatObjects.length });
+    } catch (err) {
+      // Navigateur sans WebGL, ou plus de mémoire pour l'ouvrir : le dire, au lieu d'une page vide.
+      showLost(container, 'L’affichage 3D n’a pas pu démarrer sur cet appareil. Fermez d’autres onglets, puis réessayez.', 'Réessayer');
+      throw err;
+    }
+  })();
   /** Densité de pixels de départ (écran, plafonnée par la config) ; la résolution des splats s'y applique. */
   const basePixelRatio = renderer.getPixelRatio();
   renderer.domElement.style.visibility = 'hidden';
@@ -492,6 +502,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     // URL de scene.json écrites depuis la racine : préfixées par la base du site.
     const items = glbObjects.map((o) => ({ id: o.id, url: withBase(o.file), optional: o.optional }));
     assets = await loadAssets(items, renderer, basisPath, {
+      // iPhone : l'essentiel de la mémoire est là ; l'ordinateur garde la taille d'origine.
+      textures: isMobile() ? MOBILE_TEXTURES : undefined,
       onProgress: (r) => {
         assetsRatio = r;
         report();
@@ -500,6 +512,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   } catch (err) {
     console.error('[viewer] échec du chargement', err);
     progress.error('Impossible de charger la maquette.');
+    showLost(container, 'Impossible de charger la maquette. Vérifiez votre connexion, puis réessayez.', 'Réessayer');
     throw err;
   }
 
@@ -1593,6 +1606,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
   }
 
   scenario.begin();
+  const stopContextWatch = watchContext(container, renderer.domElement);
   const timer = new Timer();
   timer.connect(document);
   /** Temps entre images (ms, moyenne glissante) pour le compteur du back-office. */
@@ -2160,6 +2174,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
     }
     // Carte fermée : carte IGN pleinement visible, quel que soit le chemin de sortie.
     setIgnFade(1);
+    // Ses étiquettes 3D (force du vent) se retirent elles-mêmes, une fois la carte inactive.
+    mapHud3d.update(delta);
     navDrop.update(delta);
     if (scenario.driving) {
       // Intro, boucle d'attente ou raccord : le scénario pilote la caméra (figé derrière
@@ -2950,6 +2966,7 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       perf?.dispose();
       ro.disconnect();
       timer.dispose();
+      stopContextWatch();
       scenario.dispose();
       orbit.dispose();
       scan?.dispose();

@@ -14,6 +14,8 @@ import { assistantHandler, journalHandler } from './assistant-api';
 // been closed ») et la conversion échoue à la fin.
 import * as splatImport from './splat-import';
 import * as splatIo from './splat-io';
+import { devGuard, readText, writeSafe } from './dev-guard';
+import { CONFLICT, contentVersion, isStale } from '../src/viewer/config/contentVersion';
 
 /**
  * API de dev pour le back-office Puck : écrit les réglages de scène directement
@@ -90,6 +92,9 @@ export default function sceneConfigApi(): AstroIntegration {
         }
         const schema = fileURLToPath(new URL('./scene-config-schema.ts', import.meta.url));
 
+        // Toutes les routes locales : pages de ce serveur seulement.
+        server.middlewares.use('/__admin', devGuard);
+
         // Assistant du back-office : relais vers le modèle de langage (clé dans .env) et journal.
         server.middlewares.use('/__admin/assistant-journal', journalHandler(projectsDir));
         server.middlewares.use('/__admin/assistant', assistantHandler(fileURLToPath(new URL('../', import.meta.url))));
@@ -105,8 +110,7 @@ export default function sceneConfigApi(): AstroIntegration {
           };
           if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
           try {
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             const body = JSON.parse(raw) as { name?: unknown; slug?: unknown; template?: unknown };
             const name = typeof body.name === 'string' ? body.name.trim() : '';
             const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
@@ -218,10 +222,15 @@ export default function sceneConfigApi(): AstroIntegration {
               scene.objects.push({ id, name: options.objectName?.trim() || base, material, file, ...(first ? { reference: true } : {}) });
             }
             const eol = text.includes('\r\n') ? '\r\n' : '\n';
-            await writeFile(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+            await writeSafe(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol);
             const warnings: string[] = [];
             if (glb.byteLength > HOST_FILE_MAX)
               warnings.push(`Le fichier optimisé fait ${(glb.byteLength / 1048576).toFixed(1)} Mo : au-delà de 25 Mo, l’espace client (Cloudflare Pages) le refusera. Réduisez les textures ou passez en KTX2.`);
+            // Mêmes règles que le contrôle du projet : prévenir dès l'import.
+            const label = String(scene.objects.find((o) => o.id === id)?.name ?? id);
+            const C = (await server.ssrLoadModule(fileURLToPath(new URL('./project-check.ts', import.meta.url)))) as typeof import('./project-check');
+            const check = await C.checkProject(slug).catch(() => null);
+            for (const f of check?.findings ?? []) if (f.level !== 'info' && (f.text.startsWith(`« ${label} »`) || /^(Textures|Mémoire graphique)/.test(f.text))) warnings.push(f.fix ? `${f.text}. ${f.fix}` : f.text);
             logger.info(`import ${slug}/${base}.glb : ${(report.before / 1e6).toFixed(2)} → ${(report.after / 1e6).toFixed(2)} Mo en ${report.seconds} s (objet ${id})`);
             send(200, { ok: true, id, file, report, warnings });
           } catch (err) {
@@ -303,8 +312,7 @@ export default function sceneConfigApi(): AstroIntegration {
               logger.info(`tuilage ${slug} : source reçue src/${base}.glb (${Math.round(size / 1e6)} Mo)`);
               return send(200, { ok: true, file: `src/${base}.glb` });
             }
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             const body = raw ? JSON.parse(raw) : {};
             const action = url.searchParams.get('action');
             if (action === 'cancel') {
@@ -332,7 +340,7 @@ export default function sceneConfigApi(): AstroIntegration {
                 scene.objects.push(target);
               }
               const eol = text.includes('\r\n') ? '\r\n' : '\n';
-              await writeFile(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+              await writeSafe(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol);
               logger.info(`scan ${slug} : la scène utilise ${output}/`);
               return send(200, { ok: true, object: target.id, manifest });
             }
@@ -407,8 +415,7 @@ export default function sceneConfigApi(): AstroIntegration {
               return send(200, { meta: await C.readMeta(models, id) });
             }
             if (req.method !== 'POST' || url.searchParams.get('action') !== 'run') return send(405, { error: 'GET, ou POST action=run' });
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             const body = JSON.parse(raw || '{}') as { file?: string; transform?: { position?: number[]; rotation?: number[]; scale?: number[] }; params?: object };
             const t0 = Date.now();
             const meta = await C.runClassify(models, slug, id, String(body.file ?? ''), body.transform, body.params ?? {});
@@ -525,8 +532,7 @@ export default function sceneConfigApi(): AstroIntegration {
               logger.info(`splats ${slug} : source reçue src/${base}${ext} (${Math.round(size / 1e6)} Mo)`);
               return send(200, { ok: true, file: `src/${base}${ext}` });
             }
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             const body = (raw ? JSON.parse(raw) : {}) as import('./splat-import').SplatImportOptions;
             if (action === 'cancel') {
               if (cur?.running) cur.kill();
@@ -745,6 +751,19 @@ export default function sceneConfigApi(): AstroIntegration {
           }
         });
 
+        // Contrôle du projet avant mise en ligne (lecture seule) : GET ?project
+        server.middlewares.use('/__admin/project-check', async (req, res) => {
+          res.setHeader('content-type', 'application/json');
+          try {
+            const { slug } = await projectOf(req.originalUrl ?? req.url);
+            const C = (await server.ssrLoadModule(fileURLToPath(new URL('./project-check.ts', import.meta.url)))) as typeof import('./project-check');
+            res.end(JSON.stringify(await C.checkProject(slug)));
+          } catch (err) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+          }
+        });
+
         // Fichiers 3D du projet (models/) : liste avec taille et usage ; mise à la corbeille
         // du projet (déplacés, hors du site et de Git) ; vidage de la corbeille (définitif).
         //   GET  ?project                       → { entries, trash }
@@ -768,8 +787,7 @@ export default function sceneConfigApi(): AstroIntegration {
             if (req.method !== 'POST') return send(405, { error: 'GET ou POST uniquement' });
             const action = new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams.get('action');
             if (action === 'trash') {
-              let raw = '';
-              for await (const chunk of req) raw += chunk;
+              const raw = await readText(req);
               const paths = (JSON.parse(raw || '{}') as { paths?: unknown }).paths;
               if (!Array.isArray(paths) || !paths.length) throw new Error('Aucun fichier indiqué');
               const r = await F.trashModels(models, trash, urlBase, objects, paths);
@@ -798,8 +816,7 @@ export default function sceneConfigApi(): AstroIntegration {
           };
           if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
           try {
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             const { sanitizeStructure } = (await server.ssrLoadModule(structureSchema)) as typeof import('./scene-structure-schema');
             const { objects, materials, lighting, hasLighting, renderMode, navigation, geo, splatLod, vectors } = sanitizeStructure(JSON.parse(raw));
             const { scene: sceneFile, slug } = await projectOf(req.originalUrl ?? req.url);
@@ -836,7 +853,7 @@ export default function sceneConfigApi(): AstroIntegration {
             if (splatLod) out.splatLod = splatLod;
             for (const [k, v] of Object.entries(scene)) if (!(k in out)) out[k] = v;
             const eol = text.includes('\r\n') ? '\r\n' : '\n';
-            await writeFile(sceneFile, JSON.stringify(out, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+            await writeSafe(sceneFile, JSON.stringify(out, null, 2).replace(/\n/g, eol) + eol);
             logger.info(`${slug}/scene.json : structure mise à jour (${objects.length} objets, ${Object.keys(materials).length} matériaux)`);
             send(200, { ok: true });
           } catch (err) {
@@ -981,17 +998,18 @@ export default function sceneConfigApi(): AstroIntegration {
           };
           if (req.method !== 'POST') return send(405, { error: 'POST uniquement' });
           try {
-            let raw = '';
-            for await (const chunk of req) raw += chunk;
+            const raw = await readText(req);
             // Chargé via Vite à chaque requête : toujours la version à jour du fichier.
             const { sanitize, applyPatch } = (await server.ssrLoadModule(schema)) as typeof import('./scene-config-schema');
             const patch = sanitize(JSON.parse(raw));
             const { content: file, slug } = await projectOf(req.originalUrl ?? req.url);
             const config = JSON.parse(await readFile(file, 'utf8'));
+            // Contenu publié depuis un autre onglet : refus, sauf confirmation (force=1).
+            if (isStale(config, new URL(req.originalUrl ?? req.url ?? '', 'http://x').searchParams)) return send(409, { error: CONFLICT, conflict: true });
             applyPatch(config, patch);
-            await writeFile(file, JSON.stringify(config, null, 2) + '\n', 'utf8');
+            await writeSafe(file, JSON.stringify(config, null, 2) + '\n');
             logger.info(`${slug}/content.json mis à jour : ${Object.keys(patch).join(', ')}`);
-            send(200, { ok: true, config });
+            send(200, { ok: true, config, version: contentVersion(config) });
           } catch (err) {
             send(400, { error: err instanceof Error ? err.message : String(err) });
           }

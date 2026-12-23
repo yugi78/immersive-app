@@ -14,7 +14,8 @@
     "add-client": "node scripts/add-client.mjs",
     "preview": "astro preview",
     "astro": "astro",
-    "oeuvres": "node integrations/works-sync/run.ts"
+    "oeuvres": "node integrations/works-sync/run.ts",
+    "verifier": "node scripts/verifier-projet.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",

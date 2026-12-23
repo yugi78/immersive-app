@@ -1,3 +1,4 @@
+import { cleanHtml } from '../config/safeHtml';
 import type { StartConfig } from '../config/types';
 import { withBase } from '../url';
 
@@ -40,7 +41,7 @@ export function createStartScreen(container: HTMLElement, initial: StartConfig) 
   function render() {
     title.textContent = cfg.title;
     title.hidden = !cfg.title;
-    desc.innerHTML = cfg.description ?? '';
+    desc.innerHTML = cleanHtml(cfg.description ?? '');
     desc.hidden = !desc.textContent?.trim() && !desc.querySelector('img');
     root.classList.toggle('has-image', !!cfg.image);
     bg.style.backgroundImage = cfg.image ? `url("${withBase(cfg.image).replace(/"/g, '%22')}")` : '';

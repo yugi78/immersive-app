@@ -63,12 +63,14 @@ const send = (res: ServerResponse, status: number, data: unknown) => {
 };
 
 async function body(req: IncomingMessage, max: number): Promise<unknown> {
-  let raw = '';
+  const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > max) throw new Error('Demande trop volumineuse');
+    size += (chunk as Buffer).length;
+    if (size > max) throw new Error('Demande trop volumineuse');
+    chunks.push(chunk as Buffer);
   }
-  return JSON.parse(raw);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
 /** Conversation → réponse du modèle (un tour : texte et/ou appels d'outils). */

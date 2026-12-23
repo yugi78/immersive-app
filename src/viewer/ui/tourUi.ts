@@ -4,7 +4,8 @@ import { SplitText } from 'gsap/SplitText';
 import { Euler, Vector3, type PerspectiveCamera } from 'three';
 import type { TourHotspot, TourWork, UiConfig } from '../config/types';
 import type { Tour, TourStatus } from '../tour/tour';
-import { withBase } from '../url';
+import { cleanHtml } from '../config/safeHtml';
+import { mini, original, withBase } from '../url';
 import { ICONS } from './icons';
 import { applyMarker } from './pointMarker';
 import type { MinimapImage } from './minimap';
@@ -155,6 +156,15 @@ export function createTourUi(o: TourUiOptions) {
   const cam = () => o.viewCamera?.() ?? o.camera;
   const MOBILE = containerQuery(o.container);
   const root = document.createElement('div');
+  // Petite copie absente (image à peine envoyée, site pas encore reconstruit) : l'originale.
+  root.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target as HTMLImageElement;
+      if (img.tagName === 'IMG' && original(img.src) !== img.src) img.src = original(img.src);
+    },
+    true,
+  );
   root.className = 'pv-ui';
   root.innerHTML = `
     <div class="pv-veil"></div>
@@ -798,9 +808,9 @@ export function createTourUi(o: TourUiOptions) {
           .map((b) =>
             b.type === 'image'
               ? b.src
-                ? `<figure class="pv-block pv-block--image"><img src="${esc(withBase(b.src))}" alt="${esc(b.alt)}" loading="lazy" data-zoom><button type="button" class="pv-block__zoom" data-zoom aria-label="Agrandir l'image">${ICONS.expand}</button></figure>`
+                ? `<figure class="pv-block pv-block--image"><img src="${esc(withBase(mini(b.src, 'fiche')))}" alt="${esc(b.alt)}" loading="lazy" data-zoom><button type="button" class="pv-block__zoom" data-zoom aria-label="Agrandir l'image">${ICONS.expand}</button></figure>`
                 : ''
-              : `<div class="pv-block pv-block--text">${b.html}</div>`,
+              : `<div class="pv-block pv-block--text">${cleanHtml(b.html)}</div>`,
           )
           .join('')
       : `<div class="pv-block pv-block--text"><p>${esc(w.title)}${w.author ? ` — ${esc(w.author)}` : ''}</p></div>`;
@@ -975,7 +985,7 @@ export function createTourUi(o: TourUiOptions) {
         if (h.thumbnail) {
           const img = document.createElement('img');
           img.className = 'pv-spot__img';
-          img.src = withBase(h.thumbnail);
+          img.src = withBase(mini(h.thumbnail, 'pastille'));
           img.alt = '';
           img.loading = 'lazy';
           dot.append(img);
@@ -1382,9 +1392,9 @@ export function createTourUi(o: TourUiOptions) {
     const img = slides.length >= 2 ? slides[0] : slides[0] || c.image || h.thumbnail || '';
     stopSlides();
     if (slides.length >= 2) {
-      zc.img.innerHTML = `<div class="pv-slides">${slides.map((src, j) => `<img src="${esc(withBase(src))}" alt=""${j ? ' loading="lazy" class="is-hidden"' : ''}>`).join('')}</div>`;
+      zc.img.innerHTML = `<div class="pv-slides">${slides.map((src, j) => `<img src="${esc(withBase(mini(src, 'carte')))}" alt=""${j ? ' loading="lazy" class="is-hidden"' : ''}>`).join('')}</div>`;
       startSlides(c.slideMs ?? 2000);
-    } else zc.img.innerHTML = img ? `<img src="${esc(withBase(img))}" alt="">` : '';
+    } else zc.img.innerHTML = img ? `<img src="${esc(withBase(mini(img, 'carte')))}" alt="">` : '';
     zc.img.style.display = img ? '' : 'none';
     zc.title.textContent = c.title || h.text;
     zc.sub.textContent = c.subtitle ?? '';
@@ -1464,7 +1474,7 @@ export function createTourUi(o: TourUiOptions) {
     zc.panelVideo.innerHTML = c.video ? videoHtml(c.video) : '';
     zc.panelVideo.style.display = c.video ? '' : 'none';
     // Texte riche saisi dans le back-office (comme « À propos »).
-    zc.panelText.innerHTML = c.html ?? '';
+    zc.panelText.innerHTML = cleanHtml(c.html ?? '');
     zc.panelText.style.display = c.html ? '' : 'none';
     el.zpanel.classList.toggle('is-full', !c.html || !c.video);
     pausedByPanel = false;
@@ -1500,7 +1510,7 @@ export function createTourUi(o: TourUiOptions) {
   // ---- Bandeau de vignettes -------------------------------------------------------
   const thumbHtml = (w: TourWork, cls: string) =>
     w.thumbnail
-      ? `<img class="${cls}" src="${esc(withBase(w.thumbnail))}" alt="" loading="lazy">`
+      ? `<img class="${cls}" src="${esc(withBase(mini(w.thumbnail, 'carte')))}" alt="" loading="lazy">`
       : `<span class="${cls} pv-noimg">${esc(w.title)}</span>`;
   function buildStrip() {
     el.strip.innerHTML = o
@@ -1509,7 +1519,7 @@ export function createTourUi(o: TourUiOptions) {
       .map(
         (w, i) =>
           `<button type="button" class="pv-thumb" data-work="${i}">${
-            w.thumbnail ? `<img class="pv-thumb__img" src="${esc(withBase(w.thumbnail))}" alt="" loading="lazy">` : ''
+            w.thumbnail ? `<img class="pv-thumb__img" src="${esc(withBase(mini(w.thumbnail, 'carte')))}" alt="" loading="lazy">` : ''
           }<span class="pv-thumb__title">${esc(w.title)}</span></button>`,
       )
       .join('');
@@ -1779,7 +1789,7 @@ export function createTourUi(o: TourUiOptions) {
       .map((z, i) => {
         // Image de la zone, sinon la vignette de sa première œuvre.
         const src = z.image || works[z.works[0]]?.thumbnail || '';
-        const img = src ? `<img src="${esc(withBase(src))}" alt="" loading="lazy" draggable="false">` : '';
+        const img = src ? `<img src="${esc(withBase(mini(src, 'carte')))}" alt="" loading="lazy" draggable="false">` : '';
         return `<button type="button" class="pv-zcard" data-zone="${esc(z.id)}" style="grid-area:${zoneArea(i, zs.length)}">${img}<span>${esc(z.name)}</span></button>`;
       })
       .join('');
@@ -2093,7 +2103,7 @@ export function createTourUi(o: TourUiOptions) {
   el.infoScroll.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
     const img = t?.closest('figure')?.querySelector('img');
-    if (img) openLightbox(img.currentSrc || img.src, img.alt);
+    if (img) openLightbox(original(img.currentSrc || img.src), img.alt);
   });
   /** Appui commencé sur l'image (le « click » qui suit arrive sur la scène, qui capture le pointeur). */
   let pressOnImg = false;
@@ -2176,7 +2186,7 @@ export function createTourUi(o: TourUiOptions) {
   function openAbout(on: boolean) {
     aboutOpen = on;
     if (on) {
-      el.aboutText.innerHTML = o.ui().aboutHtml;
+      el.aboutText.innerHTML = cleanHtml(o.ui().aboutHtml);
       gsap.fromTo(el.aboutText.children, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: D(0.5), stagger: D(0.06), delay: D(0.1) });
     }
     fade(el.about, on);
@@ -2933,7 +2943,7 @@ export function createTourUi(o: TourUiOptions) {
     el.tlMarkers.innerHTML = (tl?.markers ?? [])
       .map((m) => {
         const w = works[m.work];
-        const img = w?.thumbnail ? `<img src="${esc(withBase(w.thumbnail))}" alt="" loading="lazy" draggable="false">` : '';
+        const img = w?.thumbnail ? `<img src="${esc(withBase(mini(w.thumbnail, 'pastille')))}" alt="" loading="lazy" draggable="false">` : '';
         return `<button type="button" class="pv-tl__marker" data-marker="${esc(m.id)}" data-t="${m.t}" data-work="${m.work}" aria-label="${esc(w?.title ?? '')}" title="${esc(w?.title ?? '')}">${img}</button>`;
       })
       .join('');

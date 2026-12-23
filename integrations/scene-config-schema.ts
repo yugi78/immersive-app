@@ -5,6 +5,7 @@
  * requête : une modification ici est prise en compte sans redémarrer `astro dev`.
  * Pour exposer un nouveau réglage dans Puck, ajouter sa clé ci-dessous.
  */
+import { cleanHtml, cleanSvgMarkup } from '../src/viewer/config/safeHtml.ts';
 
 const NUMBER_KEYS = {
   focus: ['heightOffset', 'offsetX', 'offsetZ'],
@@ -48,6 +49,16 @@ const vec3 = (v: unknown, n: string): [number, number, number] => {
 const str = (v: unknown, n: string, re?: RegExp): string => {
   if (typeof v !== 'string' || (re && !re.test(v))) throw new Error(`${n} invalide`);
   return v;
+};
+
+/** Texte riche : seules les balises de mise en forme restent. */
+const html = (v: unknown, n: string): string => cleanHtml(str(v, n));
+/** Icône SVG : dessin seul, réécrit sans script, évènement ni adresse extérieure. */
+const svgOf = (v: unknown, n: string): string => {
+  const s = str(v, n);
+  const out = /^\s*<svg[\s>]/i.test(s) ? cleanSvgMarkup(s) : '';
+  if (!out) throw new Error(`${n} : SVG invalide`);
+  return out;
 };
 
 /** Valeurs structurées (objets, listes), validées en entier. */
@@ -109,8 +120,7 @@ function markerOf(v: unknown, n: string) {
   const out: { color?: string; icon?: string } = {};
   if (m.color) out.color = str(m.color, `${n}.color`, /^[\w-]{1,40}$/);
   if (m.icon) {
-    const svg = str(m.icon, `${n}.icon`);
-    if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${n}.icon : SVG invalide`);
+    const svg = svgOf(m.icon, `${n}.icon`);
     out.icon = svg;
   }
   return out.color || out.icon ? out : undefined;
@@ -179,7 +189,7 @@ function hotspotOf(h: Record<string, unknown>, q: string) {
     ...opt('image', media),
     ...opt('button', short),
     ...opt('video', media),
-    ...opt('html', str),
+    ...opt('html', html),
   };
   const thumbnail = h.thumbnail ? media(h.thumbnail, `${q}.thumbnail`) : '';
   return {
@@ -238,7 +248,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
         const cleanBlocks = blocks.map((b: Record<string, unknown>, j: number) => {
           const q = `${p}.content.blocks[${j}]`;
           if (b?.type === 'image') return { type: 'image', src: str(b.src ?? '', `${q}.src`), alt: str(b.alt ?? '', `${q}.alt`) };
-          if (b?.type === 'text') return { type: 'text', html: str(b.html ?? '', `${q}.html`) };
+          if (b?.type === 'text') return { type: 'text', html: html(b.html ?? '', `${q}.html`) };
           throw new Error(`${q}.type doit être text ou image`);
         });
         if (w.hotspots != null && !Array.isArray(w.hotspots)) throw new Error(`${p}.hotspots doit être une liste`);
@@ -276,7 +286,7 @@ const OBJECT_KEYS: Record<string, Record<string, Check>> = {
 
 // Interface publique : crédits (HTML du texte riche) et orientation de la mini-carte.
 OBJECT_KEYS.ui = {
-  aboutHtml: (v, n) => str(v, n),
+  aboutHtml: html,
   minimap: (v, n) => {
     const m = (v ?? {}) as Record<string, unknown>;
     const rot = (x: unknown, k: string) => {
@@ -399,8 +409,7 @@ OBJECT_KEYS.ui = {
             if (q.rot != null) o.rot = vec3(q.rot, `${n}.rot`);
             if (q.color != null) o.color = str(q.color, `${n}.color`, /^[\w-]{1,40}$/);
             if (q.svg != null) {
-              const svg = str(q.svg, `${n}.svg`);
-              if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${n}.svg : SVG invalide`);
+              const svg = svgOf(q.svg, `${n}.svg`);
               o.svg = svg;
             }
             return o;
@@ -811,7 +820,7 @@ OBJECT_KEYS.cutaway = {
 OBJECT_KEYS.start = {
   enabled: bool,
   title: (v, n) => str(v, n),
-  description: (v, n) => str(v, n),
+  description: html,
   image: (v, n) => str(v, n),
   button: (v, n) => str(v, n),
 };
@@ -859,8 +868,7 @@ OBJECT_KEYS.design = {
     })),
   icons: (v, n) =>
     idList(v, n, 64, (q, p) => {
-      const svg = str(q.svg, `${p}.svg`);
-      if (svg.length > 20000 || !/^\s*<svg[\s>]/i.test(svg) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(svg)) throw new Error(`${p}.svg : SVG invalide`);
+      const svg = svgOf(q.svg, `${p}.svg`);
       return { svg };
     }),
   bars: (v, n) => {
@@ -1002,15 +1010,12 @@ OBJECT_KEYS.design = {
       const mobile = o ? off(o.mobile, `${p}.offset.mobile`) : undefined;
       let icon: string | undefined;
       if (q.icon != null && q.icon !== '') {
-        icon = str(q.icon, `${p}.icon`);
-        // SVG seul, sans script ni gestionnaire d'évènement (le site l'insère tel quel, nettoyé).
-        if (icon.length > 20000 || !/^\s*<svg[\s>]/i.test(icon) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(icon)) throw new Error(`${p}.icon : SVG invalide`);
+        icon = svgOf(q.icon, `${p}.icon`);
       }
       // Bouton « Au sol » : icône du bonhomme attrapé, textes de la bulle d'aide.
       let grabIcon: string | undefined;
       if (q.grabIcon != null && q.grabIcon !== '') {
-        grabIcon = str(q.grabIcon, `${p}.grabIcon`);
-        if (grabIcon.length > 20000 || !/^\s*<svg[\s>]/i.test(grabIcon) || /<script|<foreignObject|<iframe|\son\w+\s*=/i.test(grabIcon)) throw new Error(`${p}.grabIcon : SVG invalide`);
+        grabIcon = svgOf(q.grabIcon, `${p}.grabIcon`);
       }
       const short = (x: unknown, m: string) => (x == null || x === '' ? undefined : str(x, m).slice(0, 200));
       const bubbleTitle = short(q.bubbleTitle, `${p}.bubbleTitle`);

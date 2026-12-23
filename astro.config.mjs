@@ -3,6 +3,7 @@ import { defineConfig } from 'astro/config';
 
 import react from '@astrojs/react';
 import sceneConfigApi from './integrations/scene-config-api.ts';
+import miniImages from './integrations/mini-images.ts';
 
 // https://astro.build/config
 export default defineConfig({
@@ -12,5 +13,5 @@ export default defineConfig({
   // En local, le site reste servi à la racine (localhost:4321/, /admin).
   site: 'https://immersive-app.stylz.fr',
   base: process.env.BASE_PATH || '/',
-  integrations: [react(), sceneConfigApi()],
+  integrations: [react(), sceneConfigApi(), miniImages()],
 });

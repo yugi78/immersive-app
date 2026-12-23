@@ -33,14 +33,18 @@ const DEFAULTS: Settings = {
   textures: 'webp',
   quality: { keep: 0, jpeg: 90, webp: 90, etc1s: 255, uastc: 2 },
   effort: 5,
-  maxTextureSize: 0,
+  // Au-delà, un téléphone manque de mémoire (voir loaders/textureBudget.ts).
+  maxTextureSize: 4096,
   encoder: 'auto',
 };
 const KEY = 'pv-model-import';
 const REPORT_KEY = 'pv-model-import-report';
 const load = (): Settings => {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    // Réglages gardés d'avant la limite de 4096 px : l'ancien défaut (« taille d'origine ») n'était pas un choix.
+    if (!saved.v && saved.maxTextureSize === 0) delete saved.maxTextureSize;
+    return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
   }
@@ -96,7 +100,7 @@ export function ModelImport({ objects, materials, dirty }: { objects: { id: stri
     setS((v) => {
       const next = { ...v, ...patch };
       try {
-        localStorage.setItem(KEY, JSON.stringify(next));
+        localStorage.setItem(KEY, JSON.stringify({ ...next, v: 2 }));
       } catch {
         // préférence non conservée
       }

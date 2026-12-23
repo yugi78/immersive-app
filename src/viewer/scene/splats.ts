@@ -1,4 +1,4 @@
-import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, Vector2, Vector3, WebGLRenderTarget, type Camera, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, RGIntegerFormat, Vector2, Vector3, WebGLRenderTarget, type Camera, type DataArrayTexture, type Object3D, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { splatLodOf, startTierIndex, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
@@ -116,8 +116,90 @@ export function createSplats(o: SplatsOptions) {
     winT = winN = upT = 0;
     applyLod();
   }
+  // SURVEILLANCE DES CALCULS DE SPARK (iPhone à court de mémoire). Le choix des niveaux de
+  // détail et le tri tournent chacun dans un processus de fond. S'il plante ou ne répond plus,
+  // Spark l'attend indéfiniment et ne le remplace jamais : le nuage au sol (.rad) ne revient
+  // plus de toute la visite. On remplace le processus et les morceaux se rechargent.
+  const STUCK_MS = 6000;
+  const guard = { lodId: '', lodT: 0, sortT: 0, sortAt: 0, count: 0, last: 0 };
+  function watch(dt: number) {
+    if (document.hidden || dt > 1000) {
+      guard.lodT = guard.sortT = 0;
+      return;
+    }
+    const s = spark as unknown as SparkInternals;
+    // Au plus une relance toutes les 10 s : un appareil à bout ne doit pas tourner en boucle.
+    const allowed = !guard.last || performance.now() - guard.last > 10000;
+    const lod = s.lodWorker;
+    if (lod) {
+      // Même demande sans réponse depuis plusieurs secondes (une demande prend quelques ms).
+      const pending = Object.keys(lod.messages)[0] ?? '';
+      guard.lodT = pending && pending === guard.lodId ? guard.lodT + dt : 0;
+      guard.lodId = pending;
+      if (allowed && (lod.trapped || guard.lodT > STUCK_MS)) restartLod(s, lod.trapped ? 'plantage' : 'sans réponse');
+    }
+    guard.sortT = s.sorting && s.lastSortTime === guard.sortAt ? guard.sortT + dt : 0;
+    guard.sortAt = s.lastSortTime;
+    if (allowed && (s.sortWorker?.trapped || guard.sortT > STUCK_MS)) restartSort(s);
+  }
+  function noteRestart(what: string) {
+    guard.count++;
+    guard.last = performance.now();
+    guard.lodT = guard.sortT = 0;
+    console.warn(`[splats] ${what} : processus relancé (${guard.count})`);
+  }
+  function restartLod(s: SparkInternals, why: string) {
+    noteRestart(`calcul des niveaux de détail (${why})`);
+    s.lodWorker?.dispose();
+    s.lodWorker = null;
+    // Tout ce que l'ancien processus connaissait est oublié ; la mémoire graphique est gardée.
+    for (const m of meshes.values()) if (m.paged) s.pager?.removeSplats(m.paged);
+    if (s.pager) s.pager.lodTreeUpdates = [];
+    for (const i of s.lodInstances.values()) i.texture.dispose();
+    s.lodInstances.clear();
+    s.lodIds.clear();
+    s.lodIdToSplats.clear();
+    s.lodInitFailed = new WeakSet();
+    s.lodInitQueue = [];
+    s.lodUpdates = [];
+    const pager = s.pager;
+    if (pager)
+      void s
+        .ensureLodWorker()
+        .exclusive(async (w) => {
+          s.pagerId = (await w.call('newLodTree', { capacity: pager.maxSplats })).lodId;
+        })
+        .catch((err: unknown) => console.warn('[splats] relance impossible', err));
+    s.lodDirty = true;
+    s.setDirty();
+  }
+  function restartSort(s: SparkInternals) {
+    noteRestart('tri');
+    s.sortWorker?.dispose();
+    s.sortWorker = null;
+    s.readback32 = new Uint32Array(0);
+    s.sorting = false;
+    s.sortDirty = true;
+    s.setDirty();
+  }
+
+  /** Affichage rendu après une coupure : les pages de la carte graphique sont vides. */
+  function onRestored() {
+    const s = spark as unknown as SparkInternals;
+    // Index des splats choisis : Spark y écrit directement et échoue en silence s'il n'est pas
+    // déjà recréé (le nuage n'apparaissait qu'au mouvement suivant de la caméra).
+    for (const m of meshes.values()) {
+      const t = (m.paged as unknown as { dynoIndices: { value: Texture } } | undefined)?.dynoIndices.value;
+      if (t) o.renderer.initTexture(t);
+    }
+    if (s.pager) restartLod(s, 'affichage rétabli');
+    if (s.sorting) restartSort(s);
+  }
+  o.renderer.domElement.addEventListener('webglcontextrestored', onRestored);
+
   /** Une image affichée (`dt` : ms depuis la précédente). */
   function tick(dt: number) {
+    watch(dt);
     if (!def.adaptive || forced || !spark.visible || dt > 1000 || document.hidden) {
       winT = winN = 0;
       return;
@@ -151,7 +233,17 @@ export function createSplats(o: SplatsOptions) {
   /** Nuages entiers chargés dont les bornes n'ont pas encore été calculées. */
   const wholeReady = new Set<SplatMesh>();
   const byPaged = new Map<unknown, SplatMesh>();
-  type Pager = { uploadPage: (page: number, packed: Uint32Array, ...rest: unknown[]) => void; pageToSplatsChunk: ({ splats: unknown } | undefined)[] };
+  type Pager = {
+    uploadPage: (page: number, packed: Uint32Array, sh: Uint32Array[], ext?: Uint32Array) => void;
+    pageToSplatsChunk: ({ splats: unknown } | undefined)[];
+    curSh: number;
+    packedTexture: { value: DataArrayTexture };
+    extTexture: { value: DataArrayTexture };
+    extSplats: boolean;
+    shTextures: { value: DataArrayTexture }[];
+    ensureShTextures(n: number): void;
+    newUint32ArrayTexture(perSplat: number): DataArrayTexture;
+  };
   let pagerRef: Pager | undefined;
   Object.defineProperty(spark, 'pager', {
     configurable: true,
@@ -159,11 +251,22 @@ export function createSplats(o: SplatsOptions) {
     set: (p: Pager | undefined) => {
       pagerRef = p;
       if (!p) return;
-      const upload = p.uploadPage.bind(p);
-      p.uploadPage = (page, packed, ...rest) => {
+      // MÉMOIRE : Spark garde en mémoire vive une copie de toutes les pages (≈ 100 Mo sur
+      // mobile, 270 Mo sur ordinateur) qui ne sert qu'à l'envoi. Chaque page est envoyée
+      // directement à la carte graphique et la copie est abandonnée. Après une perte de
+      // contexte, les pages sont retéléchargées (voir onRestored).
+      dropCopy(p.packedTexture.value);
+      if (p.extSplats) dropCopy(p.extTexture.value);
+      const create = p.newUint32ArrayTexture.bind(p);
+      p.newUint32ArrayTexture = (n) => dropCopy(create(n));
+      p.uploadPage = (page, packed, sh, ext) => {
         const mesh = byPaged.get(p.pageToSplatsChunk[page]?.splats);
         if (mesh) growBounds(mesh, packed);
-        upload(page, packed, ...rest);
+        uploadLayer(o.renderer, p.packedTexture.value, page, packed);
+        if (ext) uploadLayer(o.renderer, p.extTexture.value, page, ext);
+        p.curSh = Math.max(p.curSh, Math.min(sh.length, 3));
+        p.ensureShTextures(sh.length);
+        sh.forEach((data, i) => uploadLayer(o.renderer, p.shTextures[i].value, page, data));
       };
     },
   });
@@ -352,6 +455,7 @@ export function createSplats(o: SplatsOptions) {
       for (const m of meshes.values()) m.visible = on;
     },
     dispose() {
+      o.renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
       for (const m of meshes.values()) m.dispose();
       for (const r of roots.values()) r.removeFromParent();
       spark.removeFromParent();
@@ -362,6 +466,33 @@ export function createSplats(o: SplatsOptions) {
   };
 }
 export type Splats = ReturnType<typeof createSplats>;
+/** Rouages de Spark 2.4 utilisés pour relancer ses processus (non publics : à revoir à chaque mise à jour). */
+type SparkWorker = {
+  trapped: boolean;
+  messages: Record<string, unknown>;
+  dispose(): void;
+  exclusive<T>(fn: (w: SparkWorker) => Promise<T>): Promise<T>;
+  call(name: string, args: unknown): Promise<{ lodId: number }>;
+};
+type SparkInternals = {
+  lodWorker: SparkWorker | null;
+  sortWorker: SparkWorker | null;
+  ensureLodWorker(): SparkWorker;
+  pager?: { maxSplats: number; lodTreeUpdates: unknown[]; removeSplats(splats: unknown): void };
+  pagerId: number;
+  lodIds: Map<unknown, unknown>;
+  lodIdToSplats: Map<number, unknown>;
+  lodInstances: Map<unknown, { texture: { dispose(): void } }>;
+  lodInitFailed: WeakSet<object>;
+  lodInitQueue: unknown[];
+  lodUpdates: unknown[];
+  lodDirty: boolean;
+  sorting: boolean;
+  sortDirty: boolean;
+  lastSortTime: number;
+  readback32: Uint32Array;
+  setDirty(): void;
+};
 /** État du budget adaptatif. */
 export type TierState = {
   index: number;
@@ -411,6 +542,38 @@ function installPickDepth(spark: SparkRenderer) {
     // Version de Spark différente : pointage sur les splats indisponible, rendu inchangé.
     console.warn('[splats] pointage par profondeur indisponible', err);
   }
+}
+
+/** Abandonne la copie en mémoire vive d'une texture déjà créée sur la carte graphique. */
+function dropCopy(t: DataArrayTexture) {
+  (t.image as { data: Uint32Array }).data = new Uint32Array(0);
+  t.source.dataReady = false;
+  return t;
+}
+/** Envoie une page (une couche) à la carte graphique, sans passer par une copie complète. */
+function uploadLayer(renderer: WebGLRenderer, t: DataArrayTexture, layer: number, data: Uint32Array) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const props = renderer.properties as unknown as { get(x: unknown): { __webglTexture?: WebGLTexture } };
+  if (!props.get(t).__webglTexture) renderer.initTexture(t);
+  const tex = props.get(t).__webglTexture;
+  if (!tex) return;
+  const { width, height } = t.image as { width: number; height: number };
+  const rg = t.format === RGIntegerFormat;
+  const size = width * height * (rg ? 2 : 4);
+  let page = data;
+  // Dernier morceau d'un nuage : page incomplète, le reste est vide.
+  if (data.length < size) (page = new Uint32Array(size)).set(data);
+  const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+  const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+  renderer.state.activeTexture(gl.TEXTURE0);
+  renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, rg ? gl.RG_INTEGER : gl.RGBA_INTEGER, gl.UNSIGNED_INT, page, 0);
+  renderer.state.unbindTexture();
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
 }
 
 const tmpV = new Vector3();

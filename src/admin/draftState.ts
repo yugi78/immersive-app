@@ -26,3 +26,16 @@ export function useContentDirty() {
     () => dirty,
   );
 }
+
+/**
+ * Travail qu'un rechargement effacerait : contenu modifié, ni publié ni en cours d'envoi.
+ * Le navigateur demande alors confirmation avant de quitter ou de recharger la page.
+ */
+let unsaved = false;
+export const setUnsaved = (v: boolean) => void (unsaved = v);
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', (e) => {
+    if (!unsaved) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });

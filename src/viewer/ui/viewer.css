@@ -230,3 +230,34 @@
     transition: none;
   }
 }
+
+/* Affichage 3D interrompu (contexte graphique perdu) : message et rechargement. */
+.pv-lost {
+  font-family: var(--pv-font, 'Mona Sans', system-ui, sans-serif);
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  text-align: center;
+  color: #fff;
+  background: rgb(18 18 18 / 0.86);
+}
+.pv-lost p {
+  margin: 0;
+  max-width: 30ch;
+  line-height: 1.4;
+}
+.pv-lost button {
+  padding: 14px 28px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  color: #111;
+  background: #fff;
+  cursor: pointer;
+}

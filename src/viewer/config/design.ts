@@ -10,6 +10,7 @@
  * Rendu : des variables CSS (--pv-c-<couleur>, --pv-r-<arrondi>, --cmp-*) et des règles
  * injectées dans la page ; sans réglage, l'interface est identique à sa version d'origine.
  */
+import { cleanSvgMarkup } from './safeHtml';
 
 export interface DesignColor {
   id: string;
@@ -799,14 +800,7 @@ export const UI_SELECTORS: Record<string, string> = {
 const originalIcons = new WeakMap<Element, string>();
 
 /** Balisage SVG sûr : un seul <svg>, sans script, gestionnaire d'évènement ni lien externe. */
-export function cleanSvg(markup: string): string {
-  const m = /<svg[\s\S]*<\/svg>/i.exec(markup ?? '');
-  if (!m) return '';
-  let s = m[0];
-  if (/<script|<foreignObject|<iframe/i.test(s)) return '';
-  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href|xlink:href)\s*=\s*("|')\s*(?!#)[^"']*\2/gi, '');
-  return s.length <= 20000 ? s : '';
-}
+export const cleanSvg = cleanSvgMarkup;
 
 /**
  * Marque les éléments de l'interface (data-ui, data-cmp) et applique leurs textes et

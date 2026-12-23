@@ -40,6 +40,11 @@ jobs:
 
       - run: npm ci
 
+      # Une erreur (fichier 3D manquant, contenu invalide…) arrête tout ici : le site en ligne
+      # reste sur sa version précédente. Même contrôle en local : npm run verifier
+      - name: Contrôle des projets
+        run: npm run verifier
+
       - name: Build
         # Sans l'espace client : GitHub Pages n'a pas de fonctions serveur pour le protéger.
         run: npm run build:github-pages

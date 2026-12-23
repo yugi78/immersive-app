@@ -3,6 +3,7 @@
  * le back-office local (route /__admin/works-sync). Rien n'est affiché ici : chaque
  * opération renvoie son résultat.
  */
+import { writeSafe } from '../dev-guard.ts';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -43,7 +44,7 @@ async function writeContent(p: ReturnType<typeof syncPaths>, content: Content, w
   await mkdir(p.backups, { recursive: true });
   const backup = join(p.backups, `content-${stamp()}-${why}.json`);
   await copyFile(p.content, backup);
-  await writeFile(p.content, JSON.stringify(content, null, 2) + '\n', 'utf8');
+  await writeSafe(p.content, JSON.stringify(content, null, 2) + '\n');
   return backup;
 }
 

@@ -13,6 +13,7 @@
  *   commit dans le dépôt GitHub, ce qui relance la mise en ligne du site.
  */
 
+import { CONFLICT, contentVersion } from '../viewer/config/contentVersion';
 import { activeProject } from './project';
 
 export type AdminMode = 'full' | 'client';
@@ -43,20 +44,37 @@ async function readError(res: Response) {
   return json.error ?? `HTTP ${res.status}`;
 }
 
+/** Contenu ouvert par cette page (texte de content.json), lu dès l'ouverture : voir contentVersion. */
+const rawContent = import.meta.glob<string>('/projects/*/content.json', { query: '?raw', import: 'default' });
+let base: { slug: string; version: Promise<string> } | null = null;
+export function trackVersion(slug: string) {
+  if (base?.slug !== slug) base = { slug, version: rawContent[`/projects/${slug}/content.json`]().then(contentVersion, () => '') };
+  return base.version;
+}
+
 /** Publie le contenu : écrit content.json (local) ou fait un commit (en ligne). */
 export async function publishContent(patch: ContentPatch): Promise<PublishResult> {
   const project = encodeURIComponent(activeProject().slug);
   const url = `${LOCAL ? '/__admin/scene-config' : '/api/publish'}?project=${project}`;
   try {
-    const res = await fetch(url, {
+    const from = await trackVersion(activeProject().slug);
+    const send = (force: boolean) => fetch(`${url}&base=${from}${force ? '&force=1' : ''}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify(patch),
     });
+    let res = await send(false);
+    if (res.status === 409 && ((await res.clone().json().catch(() => ({}))) as { conflict?: boolean }).conflict) {
+      const ok = window.confirm(`${CONFLICT}\n\nOK : publier quand même, et remplacer ce qui a été publié entre-temps.\nAnnuler : ne rien publier. Vos modifications restent ouvertes ici.`);
+      if (!ok) return { ok: false, error: `${CONFLICT} Rien n’a été publié.` };
+      res = await send(true);
+    }
     if (res.status === 401) return { ok: false, error: 'Session expirée : reconnectez-vous.' };
     if (res.status === 404 && !LOCAL) return { ok: false, error: 'Publication en ligne pas encore configurée.' };
     if (!res.ok) return { ok: false, error: await readError(res) };
+    const { version } = (await res.json().catch(() => ({}))) as { version?: string };
+    if (version) base = { slug: activeProject().slug, version: Promise.resolve(version) };
     return { ok: true, pendingDeploy: !LOCAL };
   } catch (err) {
     return { ok: false, error: `${err instanceof Error ? err.message : String(err)}${LOCAL ? ' (serveur de dev lancé ?)' : ''}` };

@@ -1,4 +1,5 @@
-import { setContentDirty } from './draftState';
+import { ProjectCheck } from './ProjectCheck';
+import { setContentDirty, setUnsaved } from './draftState';
 import { createUsePuck, Puck, useGetPuck, type Data } from '@puckeditor/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
@@ -114,10 +115,17 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
     void flySpeed, void observerCut, void observerCutFly, void showTourHelpers;
     return JSON.stringify(rest);
   }, [props]);
+  const [, refresh] = useState(0);
   const savedJson = useRef<string | null>(null);
   if (savedJson.current === null) savedJson.current = json;
+  /** Contenu parti à la publication : ce qui est modifié pendant l'envoi reste « non publié ». */
+  const sentJson = useRef<string | null>(null);
+  if (save.kind === 'saving') sentJson.current ??= json;
   useEffect(() => {
-    if (save.kind === 'saved') savedJson.current = json;
+    if (save.kind === 'saving') return;
+    if (save.kind === 'saved' && sentJson.current !== null) savedJson.current = sentJson.current;
+    sentJson.current = null;
+    refresh((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save]);
   const contentDirty = json !== savedJson.current;
@@ -141,6 +149,8 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
   }, [viewerForGeo, selObject]);
   const dirty = contentDirty || structureDirty;
   useEffect(() => setContentDirty(contentDirty), [contentDirty]);
+  // Le serveur local recharge la page dès l'écriture : pas d'alerte pour ce qui vient d'être envoyé.
+  useEffect(() => setUnsaved(contentDirty && json !== sentJson.current), [contentDirty, json, save]);
 
   // Adresses du projet : bouton de l'en-tête, et rappel après chaque publication réussie.
   const [addresses, setAddresses] = useState<null | 'manual' | 'published'>(null);
@@ -287,6 +297,9 @@ export function AdminLayout({ onPublish, save }: { onPublish: (data: Data) => vo
             {tab === TOOLS_TAB && isFull && (
               <section className="bo-tools__structure">
                 <StructurePanel />
+                <Section title="Contrôle du projet" icon={<Icon.check size={16} />}>
+                  <ProjectCheck />
+                </Section>
               </section>
             )}
             <Puck.Fields />

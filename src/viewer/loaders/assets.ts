@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { AssetItem } from '../config/types';
+import { fitTextures, type MOBILE_TEXTURES } from './textureBudget';
 
 export interface LoadedAsset {
   item: AssetItem;
@@ -11,6 +12,8 @@ export interface LoadedAsset {
 
 export interface LoadCallbacks {
   onProgress?: (ratio: number) => void;
+  /** Limites des textures (mobile) ; absent : taille d'origine. */
+  textures?: typeof MOBILE_TEXTURES;
 }
 
 /** Vérifie qu'un asset optionnel existe avant de l'ajouter au chargement. */
@@ -34,7 +37,7 @@ export async function loadAssets(
   items: AssetItem[],
   renderer: WebGLRenderer,
   basisTranscoderPath: string,
-  { onProgress }: LoadCallbacks = {},
+  { onProgress, textures }: LoadCallbacks = {},
 ): Promise<LoadedAsset[]> {
   const available: AssetItem[] = [];
   for (const item of items) {
@@ -58,10 +61,22 @@ export async function loadAssets(
   const ktx2 = new KTX2Loader(manager).setTranscoderPath(basisTranscoderPath).detectSupport(renderer);
   const gltf = new GLTFLoader(manager).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 
+  // Réseau mobile : une coupure d'un instant ne doit pas arrêter tout le site.
+  const retry = async <T>(run: () => Promise<T>): Promise<T> => {
+    for (const wait of [800, 2500]) {
+      try {
+        return await run();
+      } catch (err) {
+        console.warn('[viewer] chargement à refaire', err);
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+    return run();
+  };
   const loaded = await Promise.all(
     available.map(
       (item) =>
-        new Promise<LoadedAsset>((resolve, reject) => {
+        retry(() => new Promise<LoadedAsset>((resolve, reject) => {
           bytes.set(item.url, { loaded: 0, total: 1 });
           gltf.load(
             item.url,
@@ -70,7 +85,10 @@ export async function loadAssets(
               b.loaded = b.total;
               report();
               res.scene.name = item.id;
-              resolve({ item, root: res.scene });
+              const done = () => resolve({ item, root: res.scene });
+              // Dès l'arrivée de chaque modèle : les grandes images ne s'accumulent pas.
+              if (textures) fitTextures([res.scene], textures).then(done, done);
+              else done();
             },
             (e) => {
               if (e.lengthComputable) bytes.set(item.url, { loaded: e.loaded, total: e.total });
@@ -78,11 +96,12 @@ export async function loadAssets(
             },
             reject,
           );
-        }),
+        })),
     ),
   );
 
   ktx2.dispose();
+  if (textures) await fitTextures(loaded.map((a) => a.root), textures);
   onProgress?.(1);
   return loaded;
 }

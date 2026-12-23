@@ -21,7 +21,7 @@ import { designField } from './designFields';
 import type { DesignConfig } from '../viewer/config/design';
 import { AdminLayout, type SaveState } from './AdminLayout';
 import { EDITOR_TAB, TOOLS_TAB } from './tabs';
-import { isFull, publishContent } from './backend';
+import { isFull, publishContent, trackVersion } from './backend';
 import { TimelinePanel } from './TimelinePanel';
 import { saveStructure, structureDirty } from './structureStore';
 import { activeProject, setActiveProject } from './project';
@@ -933,6 +933,7 @@ function initialDataFor(cfg: SceneConfig): Data<{}, Record<string, unknown>> {
 export default function SceneEditor({ project }: { project: string }) {
   setActiveProject(project);
   const initialData = useMemo(() => initialDataFor(activeProject().cfg), [project]);
+  useMemo(() => void trackVersion(project), [project]);
   const [save, setSave] = useState<SaveState>({ kind: 'idle' });
 
   async function publish(data: Data<{}, Record<string, unknown>>) {

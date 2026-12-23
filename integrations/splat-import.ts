@@ -9,6 +9,7 @@ import { join } from 'node:path';
  */
 
 import { SPLAT_EXT, SPLAT_PRESETS, type SplatImportOptions } from './splat-import-options';
+import { writeSafe } from './dev-guard.ts';
 import type { SplatCloud } from './splat-io.ts';
 import { toWorld } from './splat-classify.ts';
 export * from './splat-import-options';
@@ -194,6 +195,6 @@ export async function addToScene(sceneFile: string, file: string, idBase: string
     scene.objects.push({ id, name: o.objectName?.trim() || idBase, type: 'splat', material, file });
   }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  await writeFile(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol, 'utf8');
+  await writeSafe(sceneFile, JSON.stringify(scene, null, 2).replace(/\n/g, eol) + eol);
   return { id, file };
 }
