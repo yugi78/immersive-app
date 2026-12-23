@@ -1,4 +1,4 @@
-import { Box3, Color, FloatType, Group, HalfFloatType, MathUtils, RGIntegerFormat, Vector2, Vector3, WebGLRenderTarget, type Camera, type DataArrayTexture, type Object3D, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { Box3, Color, DataTexture, FloatType, Group, HalfFloatType, MathUtils, RGBAIntegerFormat, RGIntegerFormat, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, type Camera, type DataArrayTexture, type Object3D, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { splatLodOf, startTierIndex, type SplatLodDef, type SplatObject } from '../config/scene-model';
 
@@ -61,6 +61,7 @@ export function createSplats(o: SplatsOptions) {
       tick() {},
       worldBounds: (): Box3 | null => null,
       setEnabled() {},
+      release() {},
       dispose() {},
     };
 
@@ -98,6 +99,7 @@ export function createSplats(o: SplatsOptions) {
     o.onResolution?.(d.resolution ?? 1);
   }
   applyLod();
+  const stopRecycling = recycleSort(spark as unknown as SortInternals, o.renderer);
 
   // BUDGET ADAPTATIF : images par seconde mesurées sur des fenêtres de `downSeconds` ;
   // sous `minFps`, niveau suivant ; au-dessus de `upFps` pendant `upSeconds`, niveau
@@ -454,6 +456,16 @@ export function createSplats(o: SplatsOptions) {
       spark.visible = on;
       for (const m of meshes.values()) m.visible = on;
     },
+    /** Page quittée : les processus de calcul (≈ 150 Mo) sont rendus tout de suite. */
+    release() {
+      o.renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
+      stopRecycling();
+      const s = spark as unknown as SparkInternals;
+      // Les demandes en cours sont abandonnées : leur rejet n'est pas une erreur.
+      s.isDisposed = true;
+      s.sortWorker?.dispose();
+      s.lodWorker?.dispose();
+    },
     dispose() {
       o.renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
       for (const m of meshes.values()) m.dispose();
@@ -492,6 +504,7 @@ type SparkInternals = {
   lastSortTime: number;
   readback32: Uint32Array;
   setDirty(): void;
+  isDisposed: boolean;
 };
 /** État du budget adaptatif. */
 export type TierState = {
@@ -545,6 +558,136 @@ function installPickDepth(spark: SparkRenderer) {
 }
 
 /** Abandonne la copie en mémoire vive d'une texture déjà créée sur la carte graphique. */
+/** Rouages du tri de Spark 2.4 (non publics : à revoir à chaque mise à jour). */
+type SortPass = { mappingVersion: number; mappingChanged(): boolean; viewOrigin: Vector3; viewDirection: Vector3; numSplats: number; maxSplats: number };
+type SortInternals = {
+  driveSort(): Promise<void>;
+  dropErrorIfDisposed(e: unknown): void;
+  readbackDepth(a: { current: SortPass; renderer: WebGLRenderer; numSplats: number; readback: Uint32Array }): Promise<unknown>;
+  setDirty(): void;
+  isDisposed: boolean;
+  sorting: boolean;
+  sortDirty: boolean;
+  sortTimeoutId?: number;
+  lastSortTime: number;
+  minSortIntervalMs: number;
+  latestMappingVersion: number;
+  current: SortPass;
+  display: SortPass;
+  accumulators: SortPass[];
+  sortedCenter: Vector3;
+  sortedDir: Vector3;
+  maxSplats: number;
+  activeSplats: number;
+  readback32: Uint32Array;
+  orderingTexture: DataTexture | null;
+  sortWorker: { call(name: string, args: unknown): Promise<{ readback: Uint32Array; ordering: Uint32Array; activeSplats: number }> } | null;
+};
+/**
+ * TRI SANS DÉCHETS. À chaque tri, Spark crée un tableau neuf (≈ 4 Mo) puis l'abandonne : des
+ * dizaines de Mo par seconde tant que la caméra bouge. Safari les libère trop tard et la page
+ * enfle jusqu'au blocage (iPhone, descente au sol). Même déroulé que `driveSort` de Spark 2.4,
+ * mais le tableau est repris au tri suivant et seules les lignes utiles sont envoyées.
+ */
+function recycleSort(s: SortInternals, renderer: WebGLRenderer) {
+  const first = s.driveSort;
+  // Autre version de Spark : son propre tri, inchangé.
+  if (typeof first !== 'function' || typeof s.readbackDepth !== 'function') return () => {};
+  let spare: Uint32Array | null = null;
+  let stopped = false;
+  const off = () => stopped || s.isDisposed;
+  const again = () => void s.driveSort().catch((e: unknown) => s.dropErrorIfDisposed(e));
+  s.driveSort = async () => {
+    // Premier tri (ou processus relancé) : Spark crée lui-même son processus.
+    if (!s.sortWorker && !stopped) return first.call(s);
+    if (off() || s.sorting || !s.sortDirty || s.latestMappingVersion !== s.current.mappingVersion || s.current.mappingChanged()) return;
+    clearTimeout(s.sortTimeoutId);
+    s.sortTimeoutId = undefined;
+    const now = performance.now();
+    const next = s.lastSortTime ? s.lastSortTime + s.minSortIntervalMs : now;
+    if (now < next) {
+      s.sortTimeoutId = window.setTimeout(() => {
+        s.sortTimeoutId = undefined;
+        again();
+      }, next - now);
+      return;
+    }
+    s.sorting = true;
+    s.sortDirty = false;
+    s.lastSortTime = now;
+    const current = s.current;
+    s.sortedCenter.copy(current.viewOrigin);
+    s.sortedDir.copy(current.viewDirection);
+    const { numSplats, maxSplats } = current;
+    // Par paliers : le nombre de splats grandit pendant un trajet, les tableaux ne suivent pas.
+    const rows = Math.max(1, Math.ceil(maxSplats / ORDER_ROW / ROW_STEP)) * ROW_STEP;
+    s.maxSplats = Math.max(s.maxSplats, rows * ORDER_ROW);
+    const ordering: Uint32Array = spare && spare.length >= rows * ORDER_ROW ? spare : new Uint32Array(s.maxSplats);
+    spare = null;
+    const bytes = rows * ORDER_ROW * 4;
+    const readback = s.readback32.byteLength >= bytes ? s.readback32 : new Uint32Array(bytes / 4);
+    s.readback32 = readback;
+    await s.readbackDepth({ current, renderer, numSplats, readback });
+    if (off()) return;
+    const worker = s.sortWorker;
+    if (!worker) return;
+    const result = await worker.call('sortSplats32', { numSplats, readback, ordering });
+    if (off()) return;
+    s.readback32 = result.readback;
+    s.activeSplats = result.activeSplats;
+    if (s.orderingTexture && rows > s.orderingTexture.image.height) {
+      s.orderingTexture.dispose();
+      s.orderingTexture = null;
+    }
+    if (!s.orderingTexture) {
+      // Le premier tableau reste celui de la texture : il n'est pas repris.
+      const t = new DataTexture(result.ordering as Uint32Array<ArrayBuffer>, ORDER_ROW / 4, rows, RGBAIntegerFormat, UnsignedIntType);
+      t.internalFormat = 'RGBA32UI';
+      t.needsUpdate = true;
+      s.orderingTexture = t;
+    } else {
+      const used = Math.min(rows, Math.max(1, Math.ceil(result.activeSplats / ORDER_ROW)));
+      if (uploadRows(renderer, s.orderingTexture, used, result.ordering)) spare = result.ordering;
+      else {
+        s.orderingTexture.image.data = result.ordering;
+        s.orderingTexture.needsUpdate = true;
+      }
+    }
+    if (s.current.mappingVersion === current.mappingVersion && s.current.mappingVersion !== s.display.mappingVersion) {
+      s.accumulators.push(s.display);
+      s.display = s.current;
+    }
+    s.sorting = false;
+    s.setDirty();
+    again();
+  };
+  return () => {
+    stopped = true;
+  };
+}
+/** Splats par ligne de la texture d'ordre (4096 pixels de 4 nombres). */
+const ORDER_ROW = 16384;
+/** Palier d'agrandissement des tableaux de tri (lignes) : 262 144 splats, 1 Mo. */
+const ROW_STEP = 16;
+/** Envoie les premières lignes de la texture d'ordre ; false si elle n'existe pas encore. */
+function uploadRows(renderer: WebGLRenderer, t: Texture, rows: number, data: Uint32Array) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const tex = (renderer.properties as unknown as { get(x: unknown): { __webglTexture?: WebGLTexture } }).get(t).__webglTexture;
+  if (!tex) return false;
+  const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+  const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+  renderer.state.activeTexture(gl.TEXTURE0);
+  renderer.state.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORDER_ROW / 4, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
+  renderer.state.unbindTexture();
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+  return true;
+}
+
 function dropCopy(t: DataArrayTexture) {
   (t.image as { data: Uint32Array }).data = new Uint32Array(0);
   t.source.dataReady = false;

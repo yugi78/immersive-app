@@ -1607,6 +1607,22 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
 
   scenario.begin();
   const stopContextWatch = watchContext(container, renderer.domElement);
+  // PAGE QUITTÉE OU RECHARGÉE : Safari garde sinon l'ancienne scène (≈ 1 Go) pendant que la
+  // nouvelle se charge. Tout est rendu tout de suite ; retour arrière sur la page : rechargée.
+  const freesOnLeave = isMobile() && !opts.editor;
+  const onLeave = () => {
+    renderer.setAnimationLoop(null);
+    stopContextWatch();
+    splats.release();
+    renderer.forceContextLoss();
+  };
+  const onReturn = (e: PageTransitionEvent) => {
+    if (e.persisted) location.reload();
+  };
+  if (freesOnLeave) {
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('pageshow', onReturn);
+  }
   const timer = new Timer();
   timer.connect(document);
   /** Temps entre images (ms, moyenne glissante) pour le compteur du back-office. */
@@ -2966,6 +2982,8 @@ export async function createViewer(container: HTMLElement, opts: ViewerOptions =
       perf?.dispose();
       ro.disconnect();
       timer.dispose();
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('pageshow', onReturn);
       stopContextWatch();
       scenario.dispose();
       orbit.dispose();
